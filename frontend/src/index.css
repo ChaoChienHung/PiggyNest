@@ -257,6 +257,79 @@ a:hover {
   color: var(--text-muted);
 }
 
+/* Hide clunky native browser number input spinners globally */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* Custom pastel / dark-plum stepper for integer number fields */
+.number-stepper {
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  background-color: rgba(255, 255, 255, 0.9);
+  border: 2px solid rgba(255, 141, 161, 0.15);
+  border-radius: 16px;
+  overflow: hidden;
+  transition: all 0.25s ease;
+}
+
+.number-stepper:focus-within {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 4px rgba(255, 141, 161, 0.18);
+  background-color: #ffffff;
+}
+
+.number-stepper-btn {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.95rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 1.15rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.number-stepper-btn:hover {
+  background-color: var(--accent-light);
+  color: var(--accent-hover);
+}
+
+.number-stepper-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  color: var(--text-primary);
+  font-family: var(--font-main);
+  font-size: 1.05rem;
+  font-weight: 600;
+  outline: none;
+  padding: 0.6rem 0.25rem;
+}
+
+[data-theme="dark"] .number-stepper {
+  background-color: rgba(49, 36, 55, 0.92);
+  border-color: rgba(255, 141, 161, 0.22);
+}
+
+[data-theme="dark"] .number-stepper:focus-within {
+  background-color: #35273c;
+}
+
 .date-text-field {
   position: relative;
   display: flex;

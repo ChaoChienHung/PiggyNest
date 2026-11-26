@@ -777,14 +777,36 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
                         </div>
                         <div>
                             <label className="block text-xs font-medium text-text-secondary mb-1">Every N periods</label>
-                            <input
-                                type="number"
-                                min="1"
-                                max="365"
-                                className="input-field"
-                                value={recInterval}
-                                onChange={(e) => setRecInterval(e.target.value)}
-                            />
+                            <div className="number-stepper">
+                                <button
+                                    type="button"
+                                    className="number-stepper-btn"
+                                    aria-label="Decrease interval"
+                                    onClick={() =>
+                                        setRecInterval(String(Math.max(1, (parseInt(recInterval, 10) || 1) - 1)))
+                                    }
+                                >
+                                    −
+                                </button>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max="365"
+                                    className="number-stepper-input"
+                                    value={recInterval}
+                                    onChange={(e) => setRecInterval(e.target.value)}
+                                />
+                                <button
+                                    type="button"
+                                    className="number-stepper-btn"
+                                    aria-label="Increase interval"
+                                    onClick={() =>
+                                        setRecInterval(String(Math.min(365, (parseInt(recInterval, 10) || 1) + 1)))
+                                    }
+                                >
+                                    +
+                                </button>
+                            </div>
                         </div>
                         <DateTextField
                             id="tx-recurring-end"
