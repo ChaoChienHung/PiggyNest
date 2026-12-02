@@ -11,7 +11,7 @@ PiggyNest is a personal finance app for tracking money across separate PiggyBank
 - **Backups:** Export and import Excel backups. Import adds new PiggyBanks; it does not merge independently edited copies of an existing PiggyBank.
 - **Multiple locations:** Point browser and CLI clients at one shared backend to use the same ledger from different places.
 
-See the [feature guide](docs/features.md) for the implementation areas and links to each feature's detailed behavior.
+See the [feature guide](docs/specs/features-spec.md) for the implementation areas and links to each feature's detailed behavior.
 
 ## Quick start
 
@@ -34,7 +34,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. For account recovery email, configure the backend using [`.env.example`](backend/.env.example) and the [recovery guide](docs/account-recovery.md). To connect from multiple locations, use the [shared backend configuration](docs/data-sync.md#shared-backend-configuration); a reachable backend must be deployed separately.
+Open `http://localhost:5173`. For account recovery email, configure the backend using [`.env.example`](backend/.env.example) and the [recovery guide](docs/specs/account-recovery-spec.md). To connect from multiple locations, use the [shared backend configuration](docs/specs/data-sync-spec.md#shared-backend-configuration); a reachable backend must be deployed separately.
 
 ## CLI
 
@@ -71,20 +71,67 @@ Use these terms in issues, documentation, code reviews, and import discussions:
 | **Logical transaction ID** | The API's `transaction_id`: `entry:<id>` for a standalone transaction, or a shared UUID for the two sides of a PiggyBank transfer. |
 | **Type and category** | `type` determines transaction behavior; `category` is a user-facing label. A legacy category alone does not establish a transfer pair. |
 
-See [architecture](docs/architecture.md#transaction-identity-and-transfers) for transaction rules and [transfer repair](docs/transfer-repair.md) for older records without shared IDs.
+See [architecture](docs/specs/architecture-spec.md#transaction-identity-and-transfers) for transaction rules and [transfer repair](docs/workflows/transfer-repair-workflow.md) for older records without shared IDs.
 
-## Repository guide
+## Repository Map
 
-This README is the shared entry point for users and agents. [`AGENTS.md`](AGENTS.md) holds agent-specific rules and checks; [`docs/`](docs/) holds feature details, system contracts, and design rationale. This map lists folders rather than individual files so it stays useful as the repository grows.
+Shared folder-level map for readers and agents. It lists directory responsibilities rather than individual files so it stays useful as the repository grows; to find the docs and folders behind a specific feature, start from the feature navigation in [docs/README.md](docs/README.md).
 
-| Folder | Purpose |
-| --- | --- |
-| [`backend/`](backend/) | API, data model, migrations, import tools, and backend tests. |
-| [`frontend/`](frontend/) | Browser interface, API client, and visual assets. |
-| [`docs/`](docs/) | Feature guides, architecture, design decisions, and technology stack. |
-| `data/` | Git-ignored local database and import reports. |
+```text
+PiggyNest/
+├── backend/                   # FastAPI API, SQLAlchemy models, Alembic migrations, import/repair scripts
+│   └── tests/                 # Backend API & business-logic tests (isolated DB)
+├── frontend/                  # React/TypeScript browser interface, API client, and visual assets
+│   └── tests/                 # Node ledger-analytics and report-math tests
+├── docs/                      # specs/, rules/, workflows/, design/, tech/, agents/
+│   ├── agents/                # Portable agent pack: guardrails, failure log, Evals, workflows
+│   └── README.md              # docs/ classification, placement rules, and feature navigation
+├── data/                      # Git-ignored local database, import reports, and exported charts
+│
+├── cli.py                     # Root CLI client (same FastAPI routes as the browser)
+├── AGENTS.md                  # Root agent instructions and repo-wide invariants
+├── HANDOFF.md                 # Latest stopping point for agent handoff
+├── TODO.md                    # Unfinished and long-term tasks
+├── REVIEW.md                  # Completed work awaiting human review
+└── README.md                  # Project entry point and everyday workflow
+```
 
-Start with the [feature guide](docs/features.md) to find the folders behind a workflow. For deeper context, see the [architecture](docs/architecture.md), [design decisions](docs/design-decisions.md), [technology stack](docs/tech-stack.md), and [backlog](docs/backlog.md).
+## Everyday workflow
+
+1. Read the matching contract via [docs/README.md](docs/README.md) and edit the backend models/routes or frontend components.
+2. Run the backend tests and the frontend build and lint.
+3. Verify the affected flow in the browser (desktop and mobile when layout changes) using the [development test account](#development-test-account).
+
+### Common commands
+
+```bash
+cd backend && venv/bin/python -m pytest tests -q                   # Backend API & business-logic tests (isolated DB)
+cd backend && venv/bin/python -m uvicorn app.main:app --reload     # Run the local API
+cd frontend && npm run build && npm run lint                        # Frontend TypeScript/Vite build & lint
+cd frontend && node tests/ledgerAnalytics.test.mjs && node tests/reportMath.test.mjs   # Frontend calculation tests
+cd frontend && npm run dev                                          # Run the local frontend
+```
+
+For historical transfer classification, see the [transfer repair workflow](docs/workflows/transfer-repair-workflow.md); for multi-location setup, see [shared backend configuration](docs/specs/data-sync-spec.md#shared-backend-configuration).
+
+## Documentation ownership
+
+This is the only full map of which file owns what; other files link here in one line instead of copying it. `docs/` internal classification lives in [docs/README.md](docs/README.md).
+
+- **Project and documentation entry points**
+  - `README.md`: Shared entry point (features, quick start, CLI, terminology, repository map, everyday workflow, this map).
+  - [docs/README.md](docs/README.md): `docs/` classification, placement rules, and feature-to-doc navigation.
+  - `backend/README.md`, `frontend/README.md`: Short per-package setup notes that link back to `docs/`.
+
+- **Agent guidance and detailed docs**
+  - [AGENTS.md](AGENTS.md): Agent essentials, commands, boundaries, and repo-wide non-regression invariants.
+  - [docs/agents/](docs/agents/): Portable agent pack (guardrails, provenance, Evals, workflows).
+  - `docs/specs/`, `docs/rules/`, `docs/workflows/`, `docs/design/`, `docs/tech/`: Exact feature and system specs, must-follow rules, step-by-step procedures, design rationale, and technology/implementation notes.
+
+- **Work tracking**
+  - [HANDOFF.md](HANDOFF.md): Latest stopping point.
+  - [TODO.md](TODO.md): Unfinished and long-term tasks (including the former engineering backlog).
+  - [REVIEW.md](REVIEW.md): Completed work awaiting human review.
 
 ## Generative AI Acknowledgment
 

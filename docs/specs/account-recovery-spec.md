@@ -16,6 +16,6 @@ The application does not yet verify email ownership at registration. Recovery pr
 
 ## Implementation areas
 
-Start from the [repository guide](../README.md#repository-guide). The forms and routes are in [`frontend/`](../frontend/). Account, challenge, mail, and token checks are in [`backend/`](../backend/). Recovery state is stored in the local `data/` database; no codes are written to files.
+Start from the [Repository Map](../../README.md#repository-map). The forms and routes are in [`frontend/`](../../frontend/). Account, challenge, mail, and token checks are in [`backend/`](../../backend/). Recovery state is stored in the local `data/` database; no codes are written to files.
 
 The code and one-time use behavior follow the [OWASP Forgot Password Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html). Authentication response wording and token invalidation follow the [OWASP Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html).

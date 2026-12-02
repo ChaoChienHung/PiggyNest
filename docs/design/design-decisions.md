@@ -16,9 +16,9 @@ Monetary values use signed integer minor units in SQLite. This makes balances, p
 
 ## Multiple locations and account recovery
 
-Two independent SQLite databases can assign the same numeric transaction ID to different records. The Excel importer remaps these IDs safely but cannot merge separate edits to the same PiggyBank. The chosen multi-location path is one shared backend with one persistent database, configured through the frontend and CLI API URLs. This avoids introducing a conflict algorithm into the backup format. Offline synchronization remains a separate proposal in [data synchronization](data-sync.md).
+Two independent SQLite databases can assign the same numeric transaction ID to different records. The Excel importer remaps these IDs safely but cannot merge separate edits to the same PiggyBank. The chosen multi-location path is one shared backend with one persistent database, configured through the frontend and CLI API URLs. This avoids introducing a conflict algorithm into the backup format. Offline synchronization remains a separate proposal in [data synchronization](../specs/data-sync-spec.md).
 
-Email is the login identifier, while username is a display name. A reminder email helps users recover the latter; an eight-digit, short-lived code authorizes a password reset for a mailbox holder. The code is stored as a keyed digest, limited by time and attempts, and never returned by the API. Resetting the password increments the token version so old bearer tokens stop working. The flow and its remaining deployment requirements are in [account recovery](account-recovery.md).
+Email is the login identifier, while username is a display name. A reminder email helps users recover the latter; an eight-digit, short-lived code authorizes a password reset for a mailbox holder. The code is stored as a keyed digest, limited by time and attempts, and never returned by the API. Resetting the password increments the token version so old bearer tokens stop working. The flow and its remaining deployment requirements are in [account recovery](../specs/account-recovery-spec.md).
 
 ## Visual design
 
@@ -28,8 +28,8 @@ The pages use `.page-layout-container` and `.back-to-dashboard-link` for more sp
 
 ## Planned category vocabulary
 
-Category consolidation is tracked in [TODO.md](../TODO.md); these names are decisions, not yet a data migration. Use `Withdrawals` for the category because it names a group of transactions, while `Withdraw` is a verb. The transaction type remains `withdrawal`. Use `Other` as the singular fallback category label. Functional subscriptions such as Claude and Gemini Pro belong in `Software & Digital Services`; `Entertainment` describes leisure purchases, and subscription billing belongs in the transaction description rather than determining the category by itself.
+Category consolidation is tracked in [TODO.md](../../TODO.md); these names are decisions, not yet a data migration. Use `Withdrawals` for the category because it names a group of transactions, while `Withdraw` is a verb. The transaction type remains `withdrawal`. Use `Other` as the singular fallback category label. Functional subscriptions such as Claude and Gemini Pro belong in `Software & Digital Services`; `Entertainment` describes leisure purchases, and subscription billing belongs in the transaction description rather than determining the category by itself.
 
 ## Earlier proposals and current status
 
-The old notes proposed FastAPI, login, piggy banks, currencies, aggregate costs, and replacing CSV storage; the running app implements these through the React/FastAPI/SQLite path. They also proposed storing only monthly summaries. Monthly summaries alone would discard the transaction detail needed for edits, audit, and backup, so any future materialized summary should be derived from the ledger. Streamlit was suggested as a test UI but is not part of the current application. See [backlog](backlog.md) for actionable remaining work.
+The old notes proposed FastAPI, login, piggy banks, currencies, aggregate costs, and replacing CSV storage; the running app implements these through the React/FastAPI/SQLite path. They also proposed storing only monthly summaries. Monthly summaries alone would discard the transaction detail needed for edits, audit, and backup, so any future materialized summary should be derived from the ledger. Streamlit was suggested as a test UI but is not part of the current application. See [TODO.md](../../TODO.md) for actionable remaining work.
