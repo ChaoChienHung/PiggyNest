@@ -5,12 +5,33 @@
 - Write one task per checkbox with a clear outcome and acceptance criteria.
 - Record scope and dependencies only when they affect implementation.
 - Keep long-term ideas here until they are accepted, rejected, or completed. Completed work awaiting human review belongs in [REVIEW.md](REVIEW.md); the current stopping point belongs in [HANDOFF.md](HANDOFF.md).
+- Completed engineering backlog upgrades (Alembic migrations, configuration/legacy cleanup, frontend route-based code splitting, and bytecode cleanup) are recorded in [engineering optimizations](docs/tech/engineering-optimizations.md).
 
-## Agent-ready
+## Task classification
 
-*(No pending agent-ready tasks — see [REVIEW.md](REVIEW.md) for recently completed work awaiting human review.)*
+- `P0..P4` describe importance and impact, not implementation cost; the existing tasks record priority in prose under **Priority**.
+- `Agent-friendly`: clear rules and acceptance; can be delegated with little confirmation.
+- `Author-driven`: depends on the owner's judgment, taste, naming, direction, or writing intent.
+- Quick test: if the core is "build it", it leans Agent-friendly; if the core is "decide what it should be or say", it leans Author-driven. High priority does not imply Author-driven.
 
-## Owner-led
+## Agent-friendly
+
+- [ ] Verify email ownership at registration and add shared gateway rate limits before deploying account recovery across multiple API workers.
+  - **Context:** Recovery currently proves mailbox control only at reset time, and account-level cooldowns are per process; see [account recovery](docs/specs/account-recovery-spec.md#configuration-and-limits).
+  - **Scope:** Registration flow, recovery endpoints, and deployment gateway configuration.
+  - **Acceptance:** A newly registered email must be verified before it is treated as an established contact channel, and a multi-worker deployment applies one shared IP-based rate limit to recovery requests.
+
+## Author-driven
+
+- [ ] Review ambiguous legacy transfers with `backend/repair_transfer_ids.py`.
+  - **Context:** Automatic pairing only handles unique matches; unresolved `type=transfer` rows block edit/delete with HTTP 409.
+  - **Decision needed:** For each unresolved row, link a confirmed internal pair or classify it as an external bank transfer, following the [transfer repair workflow](docs/workflows/transfer-repair-workflow.md).
+  - **Acceptance:** The read-only audit reports no unresolved transaction IDs.
+
+- [ ] Decide whether to rewrite Git history to purge old SQLite databases and Python bytecode.
+  - **Context:** Earlier commits still contain SQLite databases (including the disposable Bob test account) and historical Python bytecode. `.gitignore` now ignores `__pycache__/` and `*.py[cod]`, and tracked `.pyc` files were removed from `HEAD`, but Git history still contains earlier copies.
+  - **Decision needed:** Whether a coordinated history rewrite (and force-push) is worth it.
+  - **Acceptance:** Either history no longer contains those files, or the decision to keep them is recorded.
 
 - [ ] Add monthly savings & budget planning with stateful email notifications.
   - **Priority:** Owner wants to design the detailed planning and notification rules before implementation.
@@ -47,3 +68,9 @@
   - **Priority:** Deferred by the owner until the basic features are settled.
   - **Decision needed:** Choose an AI provider, data-sharing boundary, and whether advice can use individual transactions.
   - **Acceptance:** Users can ask about spending and savings plans from the app; private ledger data is sent only under the agreed policy.
+
+## Discussion
+
+- Consider route-level service extraction when transaction workflows grow, and centralize shared authentication and ownership queries.
+- Decide whether bank transfers need a dedicated counterparty field. Cross-currency PiggyBank transfers already store the actual sent and received amounts entered by the user; automatic exchange rates for display remain a separate decision (see the automatic rate task above).
+- If offline multi-device editing becomes a requirement, follow the stable-ID and conflict design in [data synchronization](docs/specs/data-sync-spec.md#offline-sync-alternative); Excel backup is currently add-only.

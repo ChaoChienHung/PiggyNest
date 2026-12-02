@@ -1,0 +1,46 @@
+# Feature guide
+
+Use the [Repository Map](../../README.md#repository-map) for each folder's overall purpose. This page shows where a feature is implemented; [architecture](architecture-spec.md) holds the detailed contracts and [design decisions](../design/design-decisions.md) explains why they exist.
+
+## Accounts and sign-in
+
+Users register and sign in through the browser. The API authenticates requests and scopes PiggyBanks, categories, transactions, and backups to the signed-in user.
+
+The sign-in page also offers username reminders and email-code password resets. See [account recovery](account-recovery-spec.md) for the flow, mail configuration, and security limits.
+
+Look in [`frontend/`](../../frontend/) for the screens and API calls, and [`backend/`](../../backend/) for authentication, authorization, and tests.
+
+## PiggyBanks and transactions
+
+Each PiggyBank has one currency and a balance calculated from its signed transactions. Users can create, view, edit, and delete a transaction by its numeric ID. The root `cli.py` offers the same ID-based edit through the API.
+
+Look in [`frontend/`](../../frontend/) for the ledger and edit form, and [`backend/`](../../backend/) for the transaction routes, data model, and tests. See [transaction identity](architecture-spec.md#transaction-identity-and-transfers) for the shared logical ID used by PiggyBank transfers.
+
+## Transfers
+
+A PiggyBank transfer moves money between two owned PiggyBanks and keeps its two transactions linked. A bank transfer moves money to or from an account outside PiggyNest and has one transaction. The [terminology](../../README.md#terminology) and [transaction contract](architecture-spec.md#transaction-identity-and-transfers) define both cases. Historical records that need classification use the [transfer repair guide](../workflows/transfer-repair-workflow.md).
+
+Look in [`frontend/`](../../frontend/) for the transfer form and ledger actions, and [`backend/`](../../backend/) for pair creation, atomic edits and deletion, repair, and tests.
+
+## Backups and legacy imports
+
+Users can export and import an Excel backup from the browser. A separate backend import tool reads legacy CSV files, imports clear transactions, and leaves possible PiggyBank transfers in a local review report. See [persistence and backup](architecture-spec.md#persistence-and-backup), [Ludwig legacy import](../rules/legacy-import-rules.md), and [transfer repair](../workflows/transfer-repair-workflow.md).
+
+Excel import assigns new local numeric IDs. It does not merge two independently edited copies of the same PiggyBank. See [backup identity and future synchronization](data-sync-spec.md).
+
+Look in [`frontend/`](../../frontend/) for backup controls, [`backend/`](../../backend/) for validation and import logic, and `data/` for the local database and review reports. The `data/` directory is ignored by Git.
+
+## Statistics and reports
+
+The browser combines selected PiggyBanks in the account's display currency using each user's fixed NTD reference rates. The Dashboard shows one net worth total and combined balance, income, spending, and category charts. Graph Analysis filters by PiggyBank, category, and date; a single PiggyBank analysis filters by category and date. Category filters on Graph Analysis and Reports show every category selected by default; All categories selects every checkbox and Clear selects none. The Reports view shows numeric summaries by day, month, and year; empty calendar periods count in averages. Chart and report dates follow the user's Settings date format; monthly labels use numeric `YYYY/MM` or `MM/YYYY`. PiggyBank transfers are excluded from income and spending totals; bank transfers follow their signed direction. Conversion changes display values only, never stored ledger amounts.
+
+Look in [`frontend/`](../../frontend/) for charts and report views, and [`backend/`](../../backend/) for calculations and tests.
+
+## Pending cart, notifications, recurring schedules, and dark mode
+
+- **Pending Cart:** Users can stage delayed payments (such as credit-card authorizations with undecided settlement dates) without affecting PiggyBank balances, then confirm them with a final date and amount to post atomically to the ledger.
+- **In-App Notifications:** Pending actions and recurring postings deliver idempotent in-app notifications accessible from the header bell; clicking any notification opens a formatted popup letter.
+- **Recurring Schedules:** Users can attach daily, weekly, monthly, or yearly schedules (with custom intervals and optional end dates) when adding transactions or from the Recurring Schedules modal, and pause or stop future runs without deleting historical transactions.
+- **Dark Mode:** Users can toggle between Light (Soft Pastel) and Dark (Soft Dark-Plum) themes from the header, Login screen, or Settings → Display, persisted across reloads without flash.
+
+See [pending, notifications, recurring, and dark mode](pending-notifications-recurring-theme-spec.md) for the technical architecture, database contracts, and idempotency guarantees.
