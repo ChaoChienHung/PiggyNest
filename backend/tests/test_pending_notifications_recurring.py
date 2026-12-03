@@ -60,9 +60,13 @@ def test_pending_transaction_lifecycle_and_notifications(client, user_a, user_b)
     assert pending["expected_date"] is None
     assert pending["piggy_bank_name"] == "CardBank"
 
-    # Pending items must NOT affect PiggyBank balance before confirmation
+    # Pending items must NOT affect settled PiggyBank balance before confirmation,
+    # while Available Balance reflects staged pending totals.
     bal = client.get(f"/api/v1/piggy-banks/{pb_a['id']}/balance", headers=headers_a).json()
     assert bal["balance"] == 0.0
+    assert bal["pending_amount"] == -1250.5
+    assert bal["pending_count"] == 1
+    assert bal["available_balance"] == -1250.5
     assert bal["transaction_count"] == 0
 
     # Cross-user isolation
@@ -92,6 +96,12 @@ def test_pending_transaction_lifecycle_and_notifications(client, user_a, user_b)
     assert edit_res.json()["amount"] == -1300.0
     assert edit_res.json()["expected_date"] == "2026-11-25"
 
+    bal_edited = client.get(f"/api/v1/piggy-banks/{pb_a['id']}/balance", headers=headers_a).json()
+    assert bal_edited["balance"] == 0.0
+    assert bal_edited["pending_amount"] == -1300.0
+    assert bal_edited["pending_count"] == 1
+    assert bal_edited["available_balance"] == -1300.0
+
     # Confirm with final settlement date
     confirm_res = client.post(
         f"/api/v1/pending-transactions/{pending['id']}/confirm",
@@ -103,9 +113,12 @@ def test_pending_transaction_lifecycle_and_notifications(client, user_a, user_b)
     assert tx["amount"] == -1299.0
     assert tx["date"].startswith("2026-11-26")
 
-    # Balance now reflects the confirmed transaction
+    # Balance now reflects the confirmed transaction and clears pending totals
     bal_after = client.get(f"/api/v1/piggy-banks/{pb_a['id']}/balance", headers=headers_a).json()
     assert bal_after["balance"] == -1299.0
+    assert bal_after["pending_amount"] == 0.0
+    assert bal_after["pending_count"] == 0
+    assert bal_after["available_balance"] == -1299.0
     assert bal_after["transaction_count"] == 1
 
     # Pending list is now empty; double-confirming is rejected
@@ -251,3 +264,101 @@ def test_recurring_rule_idempotent_runs_pause_stop_and_history_preservation(clie
     future_txs = [tx for tx in all_txs if tx["description"] == "Future Mobile Plan"]
     assert len(future_txs) == 2
     assert all(tx["recurring_rule_id"] is None for tx in future_txs)
+
+
+def test_available_balance_with_multiple_pending_and_transfers(client, user_a, user_b):
+    headers_a, pb1 = user_a
+    headers_b, pb_b = user_b
+
+    pb2 = client.post(
+        "/api/v1/piggy-banks",
+        headers=headers_a,
+        json={"name": "CashReserve", "currency": "NTD"},
+    ).json()
+
+    # Settled ledger: income + PiggyBank transfer + external bank transfers
+    client.post(
+        f"/api/v1/piggy-banks/{pb1['id']}/transactions",
+        headers=headers_a,
+        json={"amount": 1000.0, "type": "income", "category": "Salary", "description": "Payday"},
+    )
+    client.post(
+        "/api/v1/transfers",
+        headers=headers_a,
+        json={"source_piggy_bank_id": pb1["id"], "target_piggy_bank_id": pb2["id"], "amount": 300.0},
+    )
+    client.post(
+        f"/api/v1/piggy-banks/{pb1['id']}/transactions",
+        headers=headers_a,
+        json={"amount": -50.0, "type": "transfer_out", "category": "Others", "description": "External send"},
+    )
+    client.post(
+        f"/api/v1/piggy-banks/{pb2['id']}/transactions",
+        headers=headers_a,
+        json={"amount": 25.0, "type": "transfer_in", "category": "Others", "description": "External receive"},
+    )
+    # pb1 settled = 1000 - 300 - 50 = 650.0; pb2 settled = 300 + 25 = 325.0
+
+    # Stage multiple pending items on pb1 (including cent-exact 0.1 + 0.2) and one on user_b
+    p_exp = client.post(
+        "/api/v1/pending-transactions",
+        headers=headers_a,
+        json={"piggy_bank_id": pb1["id"], "amount": -100.1, "type": "expense", "description": "Bill 1"},
+    ).json()
+    p_exp2 = client.post(
+        "/api/v1/pending-transactions",
+        headers=headers_a,
+        json={"piggy_bank_id": pb1["id"], "amount": -0.2, "type": "expense", "description": "Fee"},
+    ).json()
+    p_ref = client.post(
+        "/api/v1/pending-transactions",
+        headers=headers_a,
+        json={"piggy_bank_id": pb1["id"], "amount": 40.3, "type": "income", "description": "Refund"},
+    ).json()
+    client.post(
+        "/api/v1/pending-transactions",
+        headers=headers_b,
+        json={"piggy_bank_id": pb_b["id"], "amount": -999.0, "type": "expense", "description": "Other user"},
+    )
+
+    bal1 = client.get(f"/api/v1/piggy-banks/{pb1['id']}/balance", headers=headers_a).json()
+    assert bal1["balance"] == 650.0
+    assert bal1["pending_amount"] == -60.0
+    assert bal1["pending_count"] == 3
+    assert bal1["available_balance"] == 590.0
+
+    bal2 = client.get(f"/api/v1/piggy-banks/{pb2['id']}/balance", headers=headers_a).json()
+    assert bal2["balance"] == 325.0
+    assert bal2["pending_amount"] == 0.0
+    assert bal2["pending_count"] == 0
+    assert bal2["available_balance"] == 325.0
+
+    # Reassign one pending item from pb1 to pb2
+    move_res = client.put(
+        f"/api/v1/pending-transactions/{p_exp['id']}",
+        headers=headers_a,
+        json={"piggy_bank_id": pb2["id"]},
+    )
+    assert move_res.status_code == 200
+
+    bal1_moved = client.get(f"/api/v1/piggy-banks/{pb1['id']}/balance", headers=headers_a).json()
+    assert bal1_moved["balance"] == 650.0
+    assert bal1_moved["pending_amount"] == 40.1
+    assert bal1_moved["pending_count"] == 2
+    assert bal1_moved["available_balance"] == 690.1
+
+    bal2_moved = client.get(f"/api/v1/piggy-banks/{pb2['id']}/balance", headers=headers_a).json()
+    assert bal2_moved["balance"] == 325.0
+    assert bal2_moved["pending_amount"] == -100.1
+    assert bal2_moved["pending_count"] == 1
+    assert bal2_moved["available_balance"] == 224.9
+
+    # Delete a pending item and confirm Available Balance adjusts without touching settled balance
+    assert client.delete(f"/api/v1/pending-transactions/{p_exp2['id']}", headers=headers_a).status_code == 200
+    assert client.delete(f"/api/v1/pending-transactions/{p_ref['id']}", headers=headers_a).status_code == 200
+
+    bal1_cleared = client.get(f"/api/v1/piggy-banks/{pb1['id']}/balance", headers=headers_a).json()
+    assert bal1_cleared["balance"] == 650.0
+    assert bal1_cleared["pending_amount"] == 0.0
+    assert bal1_cleared["pending_count"] == 0
+    assert bal1_cleared["available_balance"] == 650.0

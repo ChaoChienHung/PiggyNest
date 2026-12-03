@@ -111,17 +111,43 @@ export const Dashboard = () => {
         acc[pb.currency] = (acc[pb.currency] || 0) + bal;
         return acc;
     }, {} as Record<string, number>);
+    const availableByCurrency = piggyBanks.reduce((acc, pb) => {
+        const avail = pb.details?.available_balance ?? pb.details?.balance ?? 0;
+        acc[pb.currency] = (acc[pb.currency] || 0) + avail;
+        return acc;
+    }, {} as Record<string, number>);
+    const pendingByCurrency = piggyBanks.reduce((acc, pb) => {
+        const pend = pb.details?.pending_amount || 0;
+        acc[pb.currency] = (acc[pb.currency] || 0) + pend;
+        return acc;
+    }, {} as Record<string, number>);
+    const totalPendingCount = piggyBanks.reduce((sum, pb) => sum + (pb.details?.pending_count ?? 0), 0);
+
     const displayCurrency = user?.display_currency ?? 'NTD';
     const currencyRows = Object.entries(balancesByCurrency).map(([currency, original]) => ({
         currency, original, converted: convertAmount(original, currency, displayCurrency, rates),
     })).sort((a, b) => (b.converted?.amount ?? -Infinity) - (a.converted?.amount ?? -Infinity));
     const missingRates = currencyRows.filter(row => !row.converted).map(row => row.currency);
     const netWorth = missingRates.length === 0 ? currencyRows.reduce((sum, row) => sum + (row.converted?.amount ?? 0), 0) : null;
+    const availableNetWorth = missingRates.length === 0
+        ? Object.entries(availableByCurrency).reduce((sum, [currency, amt]) => {
+            const conv = convertAmount(amt, currency, displayCurrency, rates);
+            return sum + (conv?.amount ?? 0);
+        }, 0)
+        : null;
+    const pendingNetWorth = missingRates.length === 0
+        ? Object.entries(pendingByCurrency).reduce((sum, [currency, amt]) => {
+            const conv = convertAmount(amt, currency, displayCurrency, rates);
+            return sum + (conv?.amount ?? 0);
+        }, 0)
+        : null;
     const hidden = user?.net_worth_hidden ?? false;
     const rateTooltip = currencyRows.map(row => row.converted && row.currency !== displayCurrency
         ? `${row.currency}: ${row.converted.explanation}; set ${row.converted.updatedAt}` : '').filter(Boolean).join('\n');
     const convertedByBank = new Map(piggyBanks.map(bank => [bank.id,
         convertAmount(bank.details?.balance ?? 0, bank.currency, displayCurrency, rates)]));
+    const convertedAvailableByBank = new Map(piggyBanks.map(bank => [bank.id,
+        convertAmount(bank.details?.available_balance ?? bank.details?.balance ?? 0, bank.currency, displayCurrency, rates)]));
 
     const changeDisplayCurrency = async (currency: string) => {
         try { updateUser(await authApi.updateDisplayCurrency(currency)); }
@@ -157,21 +183,54 @@ export const Dashboard = () => {
 
             <div className="glass-panel p-8 mb-10 networth-card">
                 <div className="networth-main">
-                    <p className="networth-label">Total Net Worth</p>
-                    <div className="networth-headline">
-                        <h2 className="networth-amount" title={!hidden ? rateTooltip : undefined}>
-                            {hidden ? '****' : ratesLoading ? 'Loading rates…' : netWorth === null ? 'Rate needed' : formatMoney(netWorth, displayCurrency)}
-                        </h2>
-                        <ThemedSelect
-                            ariaLabel="Net worth display currency"
-                            className="networth-currency-select"
-                            value={displayCurrency}
-                            onChange={changeDisplayCurrency}
-                            options={displayCurrencyOptions(piggyBanks.map(bank => bank.currency), displayCurrency)}
-                        />
-                        <button type="button" className="btn btn-secondary networth-eye" onClick={toggleNetWorth} aria-label={hidden ? 'Show net worth amounts' : 'Hide net worth amounts'}>
-                            {hidden ? <Eye size={18} /> : <EyeOff size={18} />}
-                        </button>
+                    <div className="networth-top-row">
+                        <div className="networth-metrics">
+                            <div className="networth-metric-col">
+                                <p className="networth-label">Total Net Worth</p>
+                                <div className="networth-headline">
+                                    <h2 className="networth-amount" title={!hidden ? rateTooltip : undefined}>
+                                        {hidden ? '****' : ratesLoading ? 'Loading rates…' : netWorth === null ? 'Rate needed' : formatMoney(netWorth, displayCurrency)}
+                                    </h2>
+                                </div>
+                            </div>
+                            <div className="networth-metric-col networth-metric-secondary">
+                                <p className="networth-label">Available Net Worth</p>
+                                <div className="networth-headline">
+                                    <h2 className="networth-amount" title={!hidden ? rateTooltip : undefined}>
+                                        {hidden ? '****' : ratesLoading ? 'Loading rates…' : availableNetWorth === null ? 'Rate needed' : formatMoney(availableNetWorth, displayCurrency)}
+                                    </h2>
+                                </div>
+                                <p className="balance-pending-note">
+                                    {hidden ? (
+                                        totalPendingCount > 0 ? 'Pending: ****' : <span className="text-muted">No pending items</span>
+                                    ) : totalPendingCount === 0 ? (
+                                        <span className="text-muted">No pending items</span>
+                                    ) : !ratesLoading && pendingNetWorth !== null ? (
+                                        <>
+                                            Pending:{' '}
+                                            <span className={pendingNetWorth < 0 ? 'text-danger' : pendingNetWorth > 0 ? 'text-success' : ''}>
+                                                {formatMoney(pendingNetWorth, displayCurrency, true)}
+                                            </span>{' '}
+                                            ({totalPendingCount} {totalPendingCount === 1 ? 'item' : 'items'})
+                                        </>
+                                    ) : !ratesLoading ? (
+                                        <span className="text-muted">{totalPendingCount} pending {totalPendingCount === 1 ? 'item' : 'items'} (rate needed)</span>
+                                    ) : null}
+                                </p>
+                            </div>
+                        </div>
+                        <div className="networth-controls">
+                            <ThemedSelect
+                                ariaLabel="Net worth display currency"
+                                className="networth-currency-select"
+                                value={displayCurrency}
+                                onChange={changeDisplayCurrency}
+                                options={displayCurrencyOptions(piggyBanks.map(bank => bank.currency), displayCurrency)}
+                            />
+                            <button type="button" className="btn btn-secondary networth-eye" onClick={toggleNetWorth} aria-label={hidden ? 'Show net worth amounts' : 'Hide net worth amounts'}>
+                                {hidden ? <Eye size={18} /> : <EyeOff size={18} />}
+                            </button>
+                        </div>
                     </div>
                     {!ratesLoading && missingRates.length > 0 && !hidden && <p className="text-sm text-danger">
                         Rate needed for {missingRates.join(', ')}. <button type="button" className="networth-settings-link" onClick={() => setSettingsOpen(true)}>Open Settings</button>
@@ -258,20 +317,45 @@ export const Dashboard = () => {
                                 key={pb.id}
                                 to={`/piggybanks/${pb.id}`}
                                 className={`glass-panel hover-bounce p-6 group block carousel-card${pb.is_pinned ? ' carousel-card-pinned' : ''}`}
-                                style={{ display: 'flex', flexDirection: 'column', minHeight: '190px' }}
+                                style={{ display: 'flex', flexDirection: 'column', minHeight: '250px' }}
                             >
                                 <div className="flex justify-between items-start mb-4">
                                     <h4 className="font-semibold text-text-primary" style={{ fontSize: '1.5rem' }}>{pb.name}</h4>
                                     <ArrowRight size={18} className="text-muted group-hover:text-accent-primary transition-colors" />
                                 </div>
 
-                                <p className="text-text-secondary mb-1" style={{ fontSize: '1.0rem', fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Current Balance</p>
-                                <p className="font-bold text-text-primary" style={{ fontSize: '1.65rem' }}>{formatMoney(pb.details?.balance ?? 0, pb.currency)}</p>
+                                <p className="text-text-secondary mb-1" style={{ fontSize: '0.9rem', fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Current Balance</p>
+                                <p className="font-bold text-text-primary" style={{ fontSize: '1.6rem' }}>{formatMoney(pb.details?.balance ?? 0, pb.currency)}</p>
                                 {pb.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedByBank.get(pb.id)?.explanation && convertedByBank.get(pb.id)?.updatedAt
                                     ? `${convertedByBank.get(pb.id)?.explanation}; set ${convertedByBank.get(pb.id)?.updatedAt}` : undefined}>
                                     {ratesLoading ? 'Loading rate…' : convertedByBank.get(pb.id)
                                         ? `≈ ${formatMoney(convertedByBank.get(pb.id)!.amount, displayCurrency)}` : 'Rate needed in Settings'}
                                 </p>}
+
+                                <div className="carousel-card-available">
+                                    <p className="carousel-card-available-label">Available Balance</p>
+                                    <p className="carousel-card-available-amount">
+                                        {formatMoney(pb.details?.available_balance ?? pb.details?.balance ?? 0, pb.currency)}
+                                    </p>
+                                    {pb.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedAvailableByBank.get(pb.id)?.explanation && convertedAvailableByBank.get(pb.id)?.updatedAt
+                                        ? `${convertedAvailableByBank.get(pb.id)?.explanation}; set ${convertedAvailableByBank.get(pb.id)?.updatedAt}` : undefined}>
+                                        {ratesLoading ? 'Loading rate…' : convertedAvailableByBank.get(pb.id)
+                                            ? `≈ ${formatMoney(convertedAvailableByBank.get(pb.id)!.amount, displayCurrency)}` : 'Rate needed in Settings'}
+                                    </p>}
+                                    <p className="carousel-card-pending-note">
+                                        {(pb.details?.pending_count ?? 0) > 0 ? (
+                                            <>
+                                                Pending:{' '}
+                                                <span className={(pb.details?.pending_amount ?? 0) < 0 ? 'text-danger' : (pb.details?.pending_amount ?? 0) > 0 ? 'text-success' : ''}>
+                                                    {formatMoney(pb.details?.pending_amount ?? 0, pb.currency, true)}
+                                                </span>{' '}
+                                                ({pb.details?.pending_count} {pb.details?.pending_count === 1 ? 'item' : 'items'})
+                                            </>
+                                        ) : (
+                                            <span className="text-muted">No pending items</span>
+                                        )}
+                                    </p>
+                                </div>
 
                                 <div className="flex justify-between items-center mt-auto pt-4" style={{ marginTop: 'auto' }}>
                                     <p className="text-muted" style={{ fontSize: '1.0rem' }}>

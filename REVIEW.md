@@ -2,6 +2,15 @@
 
 ## Awaiting review
 
+- [ ] Available Balance (`Current Balance + Pending`) across API, Dashboard, PiggyBankView, and CLI
+  - **Delivered:**
+    - **Backend (`backend/app/api/v1/transactions.py`):** Extended `GET /api/v1/piggy-banks/{pb_id}/balance` with integer-minor-unit `pending_amount`, `pending_count`, and `available_balance` (`settled_minor + pending_minor`), scoped strictly to `current_user.id` and `status == "pending"`, while keeping settled `balance`, charts, reports, and Excel backup queries untouched.
+    - **Frontend (`frontend/src/types/index.ts`, `frontend/src/pages/PiggyBankView.tsx`, `frontend/src/pages/Dashboard.tsx`, `frontend/src/index.css`):** Always displays `Available Balance` alongside `Current Balance` (and `Available Net Worth` alongside `Total Net Worth`) with a net pending summary (`Pending: ±... (N item/items)` or `No pending items`), currency conversion sublines, and `net_worth_hidden` privacy masking across desktop and mobile.
+    - **CLI (`cli.py`):** Updated `list_piggybanks()` to print per-bank `Available:` and combined `Available Net Worth` alongside `Total Net Worth` while preserving existing `Balance:` and `Total Net Worth` formatting.
+    - **Documentation & Tests:** Updated `docs/specs/pending-notifications-recurring-theme-spec.md`, extended `backend/tests/test_pending_notifications_recurring.py` (including PiggyBank transfers, bank transfers, reassignment, deletion, and cross-user isolation), and extended `backend/tests/test_cli.py`.
+  - **Evidence:** Backend pytest suite, `cd frontend && npm run lint && npm run build`, and Node `ledgerAnalytics` / `reportMath` tests passed; browser visual verification awaits human review.
+  - **Review focus:** Check `Current Balance` + `Available Balance` side-by-side layout on Dashboard Net Worth, Dashboard PiggyBank cards, and PiggyBankView (desktop & mobile, light & dark modes) with 0 pending items and with multiple pending items; toggle `Hide Net Worth` in Dashboard to verify pending net worth totals are masked too.
+
 - [ ] Pending Cart (delayed transactions), In-App Notification Center (popup letters), Recurring Transactions, Soft Dark-Plum Dark Mode, and Architecture Docs
   - **Delivered:**
     - **Database & Migration (`0003_pending_notif_recurring`):** Added `pending_transactions`, `notifications` (with `(user_id, event_key)` uniqueness for idempotency), `recurring_rules`, `recurring_executions` (with `(rule_id, scheduled_date)` uniqueness), and `transactions.recurring_rule_id`. Scoped pre-Alembic baseline bridging in `backend/app/db/migrations.py` to `BASELINE_TABLES` so legacy databases upgrade cleanly through `0002` and `0003`.

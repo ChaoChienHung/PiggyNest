@@ -93,5 +93,8 @@ export interface RecurringRule {
 
 export interface Balance {
   balance: number;
+  pending_amount: number;
+  pending_count: number;
+  available_balance: number;
   transaction_count: number;
 }

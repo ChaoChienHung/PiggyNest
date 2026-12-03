@@ -2,9 +2,9 @@
 
 ## Snapshot
 
-- Updated: 2026-12-02. Branch: `main`.
-- Stopping point: Documentation restructured to the portable documentation paradigm (classified `docs/specs|rules|workflows|design|tech|agents/`, `docs/backlog.md` merged into `TODO.md`, single ownership map in `README.md`). Before that, all agent-ready tasks were implemented and moved to `REVIEW.md` (latest: pending cart, notifications, recurring schedules, dark mode via Alembic `0003_pending_notif_recurring`; Daily/Monthly/Yearly analytics scale; pinned PiggyBanks via `0002_add_piggy_bank_pin`; transaction Type filter, search, and bulk actions; CLI in-process fallback with web parity; Batch 1 engineering optimizations). Each item's delivery and evidence lives in `REVIEW.md`.
-- Owner decisions already applied: default `1 SGD = 24.00 NTD` for new accounts, backfilled only where no SGD rate exists (custom rates preserved); mobile polish, automatic rates, finance chatbot, and monthly budgets are deferred in `TODO.md` (budget periods run from the first through the last day of each month).
+- Updated: 2026-12-03. Branch: `main`.
+- Stopping point: Implemented `Available Balance` (`Current Balance + Pending`) across `GET /api/v1/piggy-banks/{pb_id}/balance`, `Dashboard.tsx` (Total/Available Net Worth & PiggyBank cards), `PiggyBankView.tsx` (balance card), `cli.py`, and `docs/specs/pending-notifications-recurring-theme-spec.md`, plus backend/CLI tests and `REVIEW.md`.
+- Owner decisions already applied: label is `Available Balance` (with net pending summary or `No pending items`), shown across PiggyBankView, Dashboard cards, Total Net Worth, and CLI, always displayed side-by-side even when pending count is 0; default `1 SGD = 24.00 NTD` for new accounts; mobile polish, automatic rates, finance chatbot, and monthly budgets remain deferred in `TODO.md`.
 - Working tree: the owner's `.DS_Store` and `.vscode/settings.json` changes are unrelated; preserve them. Local `data/piggynest.db` and audit files are Git-ignored. Verify with `git status --short`; this handoff may be stale.
 
 ## In-progress work

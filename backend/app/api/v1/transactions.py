@@ -4,6 +4,8 @@ from sqlalchemy import func
 from typing import List, Optional
 
 from app.db.session import get_db
+from app.core.money import from_minor_units
+from app.models.pending_transaction import PendingTransaction
 from app.models.transaction import Transaction
 from app.models.piggy_bank import PiggyBank
 from app.schemas.transaction import (
@@ -228,16 +230,39 @@ def get_balance(
     current_user: User = Depends(get_current_user)
 ):
     """
-    Dynamically calculate and return the summation of all transactions 
-    to determine the active numeric balance of a PiggyBank.
+    Dynamically calculate and return the settled balance, staged pending totals,
+    and available balance (settled + pending) of a PiggyBank.
     """
     get_user_piggy_bank(db, pb_id, current_user.id)
-    total_minor = db.query(func.sum(Transaction.amount_minor)).filter(Transaction.piggy_bank_id == pb_id).scalar()
-    count = db.query(func.count(Transaction.id)).filter(Transaction.piggy_bank_id == pb_id).scalar()
-    
+    settled_minor = (
+        db.query(func.sum(Transaction.amount_minor))
+        .filter(Transaction.piggy_bank_id == pb_id)
+        .scalar()
+        or 0
+    )
+    count = db.query(func.count(Transaction.id)).filter(Transaction.piggy_bank_id == pb_id).scalar() or 0
+    pending_minor, pending_count = (
+        db.query(
+            func.coalesce(func.sum(PendingTransaction.amount_minor), 0),
+            func.count(PendingTransaction.id),
+        )
+        .filter(
+            PendingTransaction.piggy_bank_id == pb_id,
+            PendingTransaction.user_id == current_user.id,
+            PendingTransaction.status == "pending",
+        )
+        .one()
+    )
+    pending_minor = int(pending_minor or 0)
+    pending_count = int(pending_count or 0)
+    available_minor = settled_minor + pending_minor
+
     return {
-        "balance": (total_minor or 0) / 100,
-        "transaction_count": count or 0,
+        "balance": from_minor_units(settled_minor),
+        "pending_amount": from_minor_units(pending_minor),
+        "pending_count": pending_count,
+        "available_balance": from_minor_units(available_minor),
+        "transaction_count": count,
     }
 
 @router.put("/transactions/{transaction_id}", response_model=TransactionRead)

@@ -1694,10 +1694,23 @@ table tr:last-child td:last-child {
   width: 100%;
 }
 
+.balance-card-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem 2rem;
+  align-items: start;
+}
+
 .balance-card-body {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  min-width: 0;
+}
+
+.balance-card-metric-secondary {
+  border-left: 1px solid var(--glass-border);
+  padding-left: 2rem;
 }
 
 .balance-card-label {
@@ -1710,12 +1723,68 @@ table tr:last-child td:last-child {
 }
 
 .balance-card-amount {
-  font-size: 3.25rem;
+  font-size: clamp(2rem, 4vw, 3.25rem);
   font-weight: 750; /* Elegant semi-bold-bold weight, not too heavy, matching net worth amount */
   color: var(--accent-primary);
   margin: 0;
-  line-height: 1;
+  line-height: 1.05;
   text-shadow: 0 4px 12px rgba(255, 141, 161, 0.15);
+  overflow-wrap: anywhere;
+}
+
+.balance-card-amount-secondary {
+  color: var(--text-primary);
+  text-shadow: none;
+}
+
+.balance-pending-note {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin: 0.25rem 0 0;
+}
+
+.carousel-card-available {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--glass-border);
+}
+
+.carousel-card-available-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 0 0 0.2rem;
+}
+
+.carousel-card-available-amount {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.carousel-card-pending-note {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin: 0.25rem 0 0;
+}
+
+@media (max-width: 640px) {
+  .balance-card-metrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+
+  .balance-card-metric-secondary {
+    border-left: none;
+    border-top: 1px solid var(--glass-border);
+    padding-left: 0;
+    padding-top: 1.25rem;
+  }
 }
 
 /* Page Layout Container & Spacing Tweaks */
@@ -1787,11 +1856,57 @@ table tr:last-child td:last-child {
   min-width: 0;
 }
 
+.networth-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem 1.5rem;
+}
+
+.networth-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem 2rem;
+  flex: 1 1 26rem;
+  min-width: 0;
+}
+
+.networth-metric-col {
+  min-width: 0;
+}
+
+.networth-metric-secondary {
+  border-left: 1px solid var(--glass-border);
+  padding-left: 2rem;
+}
+
+.networth-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+
 .networth-headline {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .networth-metrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+
+  .networth-metric-secondary {
+    border-left: none;
+    border-top: 1px solid var(--glass-border);
+    padding-left: 0;
+    padding-top: 1.25rem;
+  }
 }
 
 .networth-currency-select {

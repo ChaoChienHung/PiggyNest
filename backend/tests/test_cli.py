@@ -455,6 +455,23 @@ def test_cli_register_and_net_worth_conversion(monkeypatch, client, capsys):
     cli.list_piggybanks()
     out = capsys.readouterr().out
     assert "Total Net Worth (NTD): 340.00" in out
+    assert "Available Net Worth (NTD): 340.00 (No pending items)" in out
+
+    # Stage pending items in both NTD (-40) and SGD (-2 -> -48 NTD), total pending -88 NTD
+    cli.api_post(
+        "/pending-transactions",
+        json_data={"piggy_bank_id": pb_ntd["id"], "amount": -40, "type": "expense", "description": "Pending NTD"},
+    )
+    cli.api_post(
+        "/pending-transactions",
+        json_data={"piggy_bank_id": pb_sgd["id"], "amount": -2, "type": "expense", "description": "Pending SGD"},
+    )
+    cli.list_piggybanks()
+    out_pending = capsys.readouterr().out
+    assert "Balance: 100.0 | Available: 60.00 (Pending: -40.00, 1 item)" in out_pending
+    assert "Balance: 10.0 | Available: 8.00 (Pending: -2.00, 1 item)" in out_pending
+    assert "Total Net Worth (NTD): 340.00" in out_pending
+    assert "Available Net Worth (NTD): 252.00 (Pending: -88.00, 2 items)" in out_pending
 
 
 def test_cli_transfer_same_and_cross_currency_and_edit_counterpart(monkeypatch, client, capsys):

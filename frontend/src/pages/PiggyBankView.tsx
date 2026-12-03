@@ -452,7 +452,11 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
 
     const transferTargets = allBanks.filter(b => b.id !== bank.id);
     const displayCurrency = user?.display_currency ?? 'NTD';
+    const availableBalance = balance?.available_balance ?? balance?.balance ?? 0;
+    const pendingAmount = balance?.pending_amount ?? 0;
+    const pendingCount = balance?.pending_count ?? 0;
     const convertedBalance = convertAmount(balance?.balance ?? 0, bank.currency, displayCurrency, rates);
+    const convertedAvailableBalance = convertAmount(availableBalance, bank.currency, displayCurrency, rates);
     const targetBank = allBanks.find(b => b.id === Number(targetBankId));
     const isCrossCurrencyCreate = type === 'transfer' && editingTxId === null && !!targetBank && targetBank.currency !== bank.currency;
     const counterpart = transferPair && editingTxId !== null
@@ -1117,17 +1121,45 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
 
                 <div className="balance-card-divider" />
 
-                <div className="balance-card-body">
-                    <p className="balance-card-label">Current Balance</p>
-                    <h2 className="balance-card-amount">
-                        {formatMoney(balance?.balance ?? 0, bank.currency)}
-                    </h2>
-                    {bank.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedBalance?.updatedAt
-                        ? `${convertedBalance.explanation}; set ${convertedBalance.updatedAt}` : undefined}>
-                        {ratesLoading ? 'Loading rate…' : convertedBalance
-                            ? `≈ ${formatMoney(convertedBalance.amount, displayCurrency)}`
-                            : <button type="button" className="networth-settings-link" onClick={() => setSettingsOpen(true)}>Rate needed — open Settings</button>}
-                    </p>}
+                <div className="balance-card-metrics">
+                    <div className="balance-card-body">
+                        <p className="balance-card-label">Current Balance</p>
+                        <h2 className="balance-card-amount">
+                            {formatMoney(balance?.balance ?? 0, bank.currency)}
+                        </h2>
+                        {bank.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedBalance?.updatedAt
+                            ? `${convertedBalance.explanation}; set ${convertedBalance.updatedAt}` : undefined}>
+                            {ratesLoading ? 'Loading rate…' : convertedBalance
+                                ? `≈ ${formatMoney(convertedBalance.amount, displayCurrency)}`
+                                : <button type="button" className="networth-settings-link" onClick={() => setSettingsOpen(true)}>Rate needed — open Settings</button>}
+                        </p>}
+                    </div>
+
+                    <div className="balance-card-body balance-card-metric-secondary">
+                        <p className="balance-card-label">Available Balance</p>
+                        <h2 className="balance-card-amount balance-card-amount-secondary">
+                            {formatMoney(availableBalance, bank.currency)}
+                        </h2>
+                        <p className="balance-pending-note">
+                            {pendingCount > 0 ? (
+                                <>
+                                    Pending:{' '}
+                                    <span className={pendingAmount < 0 ? 'text-danger' : pendingAmount > 0 ? 'text-success' : ''}>
+                                        {formatMoney(pendingAmount, bank.currency, true)}
+                                    </span>{' '}
+                                    ({pendingCount} {pendingCount === 1 ? 'item' : 'items'})
+                                </>
+                            ) : (
+                                <span className="text-muted">No pending items</span>
+                            )}
+                        </p>
+                        {bank.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedAvailableBalance?.updatedAt
+                            ? `${convertedAvailableBalance.explanation}; set ${convertedAvailableBalance.updatedAt}` : undefined}>
+                            {ratesLoading ? 'Loading rate…' : convertedAvailableBalance
+                                ? `≈ ${formatMoney(convertedAvailableBalance.amount, displayCurrency)}`
+                                : <button type="button" className="networth-settings-link" onClick={() => setSettingsOpen(true)}>Rate needed — open Settings</button>}
+                        </p>}
+                    </div>
                 </div>
             </div>
 
