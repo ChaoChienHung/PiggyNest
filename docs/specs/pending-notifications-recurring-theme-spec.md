@@ -12,7 +12,8 @@ Credit-card authorizations and online purchases often appear before the final se
 ### Design: Dedicated Staging Table vs. Status Column
 PiggyNest stores unconfirmed entries in a dedicated `pending_transactions` table (`backend/app/models/pending_transaction.py`) rather than adding a `status` flag to `transactions`:
 
-- **Zero leakage into ledger invariants:** Every balance calculation, chart aggregation, numeric report, transfer-pair validator, and Excel backup query reads `transactions` and remains 100% unaffected by unconfirmed items.
+- **Zero leakage into settled ledger invariants:** Every settled balance (`balance`), chart aggregation, numeric report, transfer-pair validator, and Excel backup query reads `transactions` and remains 100% unaffected by unconfirmed items.
+- **Available Balance visibility (`GET /api/v1/piggy-banks/{pb_id}/balance`):** Alongside settled `balance` and `transaction_count`, the balance endpoint computes `pending_amount` (`SUM(amount_minor)` where `status == "pending"` and scoped to `current_user.id`), `pending_count`, and `available_balance` (`settled_minor + pending_minor` converted via `from_minor_units`) in integer minor units. The Dashboard Net Worth card, Dashboard PiggyBank cards, PiggyBank detail card, and CLI display both `Current Balance` and `Available Balance` together (including when pending is 0) while respecting `net_worth_hidden`.
 - **Undecided dates:** `expected_date` is nullable (`YYYY-MM-DD` string), allowing users to stage charges before a settlement date exists.
 - **Exact minor-unit storage:** Just like `transactions`, amounts use `amount_minor: BigInteger` via `to_minor_units` / `from_minor_units` to avoid IEEE-754 floating-point drift.
 

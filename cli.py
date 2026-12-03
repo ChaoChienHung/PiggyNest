@@ -353,7 +353,7 @@ def account_recovery():
 # Section: PiggyBank Operations
 # -----------------------------
 def list_piggybanks():
-    """Fetch all owned PiggyBanks, print balances, and show Total Net Worth."""
+    """Fetch all owned PiggyBanks, print balances, and show Total & Available Net Worth."""
     print_header("Your PiggyBanks")
     banks = api_get("/piggy-banks")
 
@@ -365,32 +365,65 @@ def list_piggybanks():
         return
 
     by_currency = defaultdict(float)
+    available_by_currency = defaultdict(float)
+    pending_by_currency = defaultdict(float)
+    total_pending_count = 0
     for pb in banks:
         bal = api_get(f"/piggy-banks/{pb['id']}/balance")
         amount = float(bal.get("balance", 0)) if isinstance(bal, dict) else 0.0
+        available = float(bal.get("available_balance", amount)) if isinstance(bal, dict) else amount
+        pending_amount = float(bal.get("pending_amount", 0)) if isinstance(bal, dict) else 0.0
+        pending_count = int(bal.get("pending_count", 0)) if isinstance(bal, dict) else 0
         by_currency[pb["currency"]] += amount
-        print(f"ID [{pb['id']}] | Name: {pb['name']} | Currency: {pb['currency']} | Balance: {amount}")
+        available_by_currency[pb["currency"]] += available
+        pending_by_currency[pb["currency"]] += pending_amount
+        total_pending_count += pending_count
+        if pending_count > 0:
+            item_label = "item" if pending_count == 1 else "items"
+            pending_summary = f"Pending: {pending_amount:+,.2f}, {pending_count} {item_label}"
+        else:
+            pending_summary = "No pending"
+        print(
+            f"ID [{pb['id']}] | Name: {pb['name']} | Currency: {pb['currency']} "
+            f"| Balance: {amount} | Available: {available:,.2f} ({pending_summary})"
+        )
 
     # Combined Total Net Worth in display_currency
     print()
     if net_worth_hidden:
         print(f"Total Net Worth ({display_currency}): [Hidden in Settings]")
+        print(f"Available Net Worth ({display_currency}): [Hidden in Settings]")
         return banks
 
     rates_map = fetch_rates_map()
     missing = []
     total_converted = 0.0
+    total_available_converted = 0.0
+    total_pending_converted = 0.0
     for curr, curr_total in sorted(by_currency.items()):
         converted = convert_amount(curr_total, curr, display_currency, rates_map)
-        if converted is None:
+        converted_avail = convert_amount(available_by_currency[curr], curr, display_currency, rates_map)
+        converted_pend = convert_amount(pending_by_currency[curr], curr, display_currency, rates_map)
+        if converted is None or converted_avail is None or converted_pend is None:
             missing.append(curr)
         else:
             total_converted += converted
+            total_available_converted += converted_avail
+            total_pending_converted += converted_pend
 
     if missing:
         print(f"Total Net Worth ({display_currency}): Missing NTD exchange rate for {', '.join(missing)}. Set rates in Settings.")
+        print(f"Available Net Worth ({display_currency}): Missing NTD exchange rate for {', '.join(missing)}. Set rates in Settings.")
     else:
         print(f"Total Net Worth ({display_currency}): {total_converted:,.2f}")
+        if total_pending_count > 0:
+            item_label = "item" if total_pending_count == 1 else "items"
+            print(
+                f"Available Net Worth ({display_currency}): {total_available_converted:,.2f} "
+                f"(Pending: {total_pending_converted:+,.2f}, {total_pending_count} {item_label})"
+            )
+        else:
+            print(f"Available Net Worth ({display_currency}): {total_available_converted:,.2f} (No pending items)")
         if len(by_currency) > 1:
             parts = [f"{curr} {amt:,.2f}" for curr, amt in sorted(by_currency.items())]
             print("By currency: " + " | ".join(parts))
