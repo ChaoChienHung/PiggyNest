@@ -26,7 +26,7 @@ venv/bin/python -m uvicorn app.main:app --reload
 
 Use Python 3.12 for a new backend environment; the pinned SQLAlchemy version fails to import under Python 3.15. If `venv` already exists, run the last command with its working `venv/bin/python` instead of an `uvicorn` executable that may point to another Python version. The API runs at `http://127.0.0.1:8000`, with interactive documentation at `/docs`. Its default database is `data/piggynest.db` at the repository root; `data/` is ignored by Git.
 
-**Private data vault (optional):** To keep `PiggyNest` public while versioning your personal `piggynest.db` in a separate **Private GitHub repository** (e.g., `../PiggyBank`), copy `backend/.env.example` to `backend/.env` (already gitignored) and set `PIGGYNEST_VAULT_DIR=../PiggyBank`. Relative paths resolve from the repository root, and an explicit `DATABASE_URL` takes precedence. See [private SQLite vault](docs/specs/data-sync-spec.md#private-sqlite-vault-piggynest_vault_dir) for single-writer Git backup rules.
+**Private data vault (optional):** `PiggyNest` works standalone with `data/piggynest.db`, or you can mount a separate **Private** `PiggyBank` vault repository (`../PiggyBank`) so `piggynest.db` is versioned and pushed separately without risking leaks in this public repo. See [Private Data Vault (PiggyBank)](#private-data-vault-piggybank) below.
 
 Start the frontend in another terminal:
 
@@ -48,6 +48,52 @@ python3 cli.py
 ```
 
 Set `PIGGYNEST_API_URL` to use a shared backend. When pointing to a remote API, the CLI strictly uses HTTP and disables both local in-process fallback and the database inspector.
+
+## Private Data Vault (PiggyBank)
+
+### Relationship between `PiggyNest` and `PiggyBank`
+
+- **`PiggyNest` (this public repository)** is the application engine (FastAPI backend, React frontend, Alembic migrations, CLI, and docs). Its `.gitignore` ignores `data/` and `*.db`, so no personal ledger data is ever committed here.
+- **`PiggyBank` (optional private repository)** is a sibling personal data vault (e.g. `../PiggyBank`) where `piggynest.db` is intentionally **not** gitignored — it is tracked, committed, and pushed directly as your private Git backup (only `.DS_Store` and SQLite temporary journals `*.db-shm`, `*.db-wal`, `*.db-journal` are ignored).
+- **Connecting is optional:** You can run `PiggyNest` completely standalone using its default `data/piggynest.db`, or connect it to `../PiggyBank` via `PIGGYNEST_VAULT_DIR` in `backend/.env` (gitignored). An explicit `DATABASE_URL` always overrides `PIGGYNEST_VAULT_DIR`.
+
+### How to create and connect a `PiggyBank` vault
+
+1. Create a **Private** repository on GitHub (for example, `PiggyBank`).
+2. Create a sibling `../PiggyBank` directory next to `PiggyNest/` and configure its `.gitignore` so `piggynest.db` is tracked while SQLite temporary files are ignored:
+
+   ```bash
+   mkdir -p ../PiggyBank
+   printf ".DS_Store\n*.db-shm\n*.db-wal\n*.db-journal\n" > ../PiggyBank/.gitignore
+   ```
+
+3. Move your existing ledger into the vault (or skip this step to let `PiggyNest` create a fresh `piggynest.db` inside `../PiggyBank` on first startup):
+
+   ```bash
+   sqlite3 data/piggynest.db ".backup '../PiggyBank/piggynest.db'"
+   rm data/piggynest.db
+   ```
+
+4. Initialize and push the private vault repository:
+
+   ```bash
+   cd ../PiggyBank
+   git init -b main
+   git add .gitignore piggynest.db
+   git commit -m "chore: initialize PiggyBank vault with piggynest.db"
+   git remote add origin https://github.com/<your-username>/PiggyBank.git
+   git push -u origin main
+   ```
+
+5. Connect `PiggyNest` to the vault in `PiggyNest/backend/.env` (copied from [`backend/.env.example`](backend/.env.example), gitignored):
+
+   ```env
+   PIGGYNEST_VAULT_DIR=../PiggyBank
+   ```
+
+6. Restart the backend (`uvicorn`) or `cli.py`; both automatically target `../PiggyBank/piggynest.db`. To disconnect later and fall back to `data/piggynest.db`, remove or comment out `PIGGYNEST_VAULT_DIR` in `backend/.env`.
+
+For single-writer commit/pull rules when using a Git-backed SQLite vault across machines, see [private SQLite vault](docs/specs/data-sync-spec.md#private-sqlite-vault-piggynest_vault_dir).
 
 ## Development test account
 
