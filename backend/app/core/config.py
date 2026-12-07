@@ -1,10 +1,11 @@
 """Application configuration backed by environment variables and backend/.env."""
 
+import os
 from pathlib import Path
 import secrets
-from typing import List
+from typing import List, Optional
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -28,8 +29,35 @@ class Settings(BaseSettings):
 
     # Paths & Database
     BASE_DIR: Path = PROJECT_ROOT
-    DATA_BASE_DIR: str = str(LOCAL_DATA_DIR)
-    DATABASE_URL: str = f"sqlite:///{LOCAL_DATA_DIR / 'piggynest.db'}"
+    PIGGYNEST_VAULT_DIR: Optional[str] = None
+    VAULT_DIR: str = ""
+    DATA_BASE_DIR: Optional[str] = None
+    DATABASE_URL: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _resolve_paths(self) -> "Settings":
+        """Resolve VAULT_DIR, DATA_BASE_DIR, and default DATABASE_URL.
+
+        An explicit DATABASE_URL always takes precedence over PIGGYNEST_VAULT_DIR
+        so isolated test runs and remote DB configs are never redirected.
+        """
+        raw = (self.PIGGYNEST_VAULT_DIR or "").strip()
+        if raw:
+            expanded = Path(os.path.expanduser(raw))
+            vault_path = (
+                expanded.resolve()
+                if expanded.is_absolute()
+                else (PROJECT_ROOT / expanded).resolve()
+            )
+        else:
+            vault_path = LOCAL_DATA_DIR.resolve()
+
+        self.VAULT_DIR = str(vault_path)
+        if not (self.DATA_BASE_DIR or "").strip():
+            self.DATA_BASE_DIR = self.VAULT_DIR
+        if not (self.DATABASE_URL or "").strip():
+            self.DATABASE_URL = f"sqlite:///{vault_path / 'piggynest.db'}"
+        return self
 
     # Security & JWT
     ALGORITHM: str = "HS256"

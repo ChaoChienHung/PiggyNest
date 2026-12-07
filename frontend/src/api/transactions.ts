@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { Transaction } from '../types';
+import type { PendingTransaction, RecurrenceFrequency, RecurringRule, Transaction } from '../types';
 
 export interface TransactionChanges {
     amount?: number;
@@ -80,5 +80,40 @@ export const transactionsApi = {
             transaction_ids: transactionIds,
         });
         return data;
-    }
+    },
+    /**
+     * Moves a settled single transaction out of the ledger into the Pending Cart.
+     */
+    convertToPending: async (
+        transactionId: number,
+        payload: {
+            amount?: number;
+            type?: string;
+            category?: string | null;
+            description?: string | null;
+            expected_date?: string | null;
+        },
+    ): Promise<PendingTransaction> => {
+        const { data } = await apiClient.post(`/transactions/${transactionId}/convert-to-pending`, payload);
+        return data;
+    },
+    /**
+     * Updates a settled single transaction and attaches a recurring schedule starting from it.
+     */
+    convertToRecurring: async (
+        transactionId: number,
+        payload: {
+            amount?: number;
+            type?: string;
+            category?: string | null;
+            description?: string | null;
+            date?: string;
+            frequency: RecurrenceFrequency;
+            interval: number;
+            end_date?: string | null;
+        },
+    ): Promise<RecurringRule> => {
+        const { data } = await apiClient.post(`/transactions/${transactionId}/convert-to-recurring`, payload);
+        return data;
+    },
 };

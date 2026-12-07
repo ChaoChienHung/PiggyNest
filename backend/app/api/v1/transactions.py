@@ -6,17 +6,24 @@ from typing import List, Optional
 from app.db.session import get_db
 from app.core.money import from_minor_units
 from app.models.pending_transaction import PendingTransaction
+from app.models.recurring_rule import RecurringExecution, RecurringRule
 from app.models.transaction import Transaction
 from app.models.piggy_bank import PiggyBank
+from app.schemas.pending_transaction import PendingTransactionRead
+from app.schemas.recurring import RecurringRuleRead
 from app.schemas.transaction import (
     BulkCategoryUpdateRequest,
     BulkDeleteRequest,
+    TransactionConvertToPending,
+    TransactionConvertToRecurring,
     TransactionCreate,
     TransactionRead,
     TransactionUpdate,
 )
 from app.api.deps import get_current_user
 from app.models.user import User
+from app.domain.notifications import create_notification
+from app.domain.recurring import advance_date, parse_iso_date, process_due_recurring_rules
 from app.domain.transfer_links import legacy_transfer_pairs
 from app.domain.category_names import canonical_category
 
@@ -342,3 +349,200 @@ def update_transaction(
     db.commit()
     db.refresh(transaction)
     return transaction
+
+
+def _validate_external_transfer_direction(tx_type: str, amount: float) -> None:
+    if (tx_type == "transfer_out" and amount >= 0) or (tx_type == "transfer_in" and amount <= 0):
+        raise HTTPException(
+            status_code=400,
+            detail="External transfer direction must match the signed amount",
+        )
+
+
+@router.post("/transactions/{transaction_id}/convert-to-pending", response_model=PendingTransactionRead)
+def convert_transaction_to_pending(
+    transaction_id: int,
+    payload: TransactionConvertToPending,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Move a settled single transaction out of the ledger into the user's Pending Cart."""
+    transaction = get_user_transaction(db, transaction_id, current_user.id)
+    bank = transaction.piggy_bank
+    if transaction.transfer_group_id is not None or transaction.type == "transfer":
+        raise HTTPException(status_code=400, detail="PiggyBank transfers cannot be converted to pending")
+
+    final_type = payload.type or transaction.type
+    final_amount = payload.amount if payload.amount is not None else transaction.amount
+    _validate_external_transfer_direction(final_type, final_amount)
+
+    final_category = (
+        canonical_category(payload.category)
+        if "category" in payload.model_fields_set
+        else transaction.category
+    )
+    final_description = (
+        payload.description
+        if "description" in payload.model_fields_set
+        else transaction.description
+    )
+    final_expected_date = (
+        payload.expected_date
+        if "expected_date" in payload.model_fields_set
+        else (transaction.date.strftime("%Y-%m-%d") if transaction.date else None)
+    )
+
+    # Clear FK links explicitly before deleting the settled row (SQLite FK SET NULL may be off).
+    db.query(PendingTransaction).filter(
+        PendingTransaction.confirmed_transaction_id == transaction.id
+    ).update({PendingTransaction.confirmed_transaction_id: None})
+    db.query(RecurringExecution).filter(
+        RecurringExecution.transaction_id == transaction.id
+    ).update({RecurringExecution.transaction_id: None})
+
+    item = PendingTransaction(
+        user_id=current_user.id,
+        piggy_bank_id=transaction.piggy_bank_id,
+        type=final_type,
+        category=final_category,
+        description=final_description,
+        expected_date=final_expected_date,
+        status="pending",
+    )
+    item.amount = final_amount
+    db.add(item)
+    db.flush()
+
+    label = item.description or item.category or item.type.title()
+    sign = "+" if item.amount >= 0 else "-"
+    expected_line = f"Expected date: {item.expected_date}\n" if item.expected_date else "Expected date: Undecided\n"
+    create_notification(
+        db,
+        user_id=current_user.id,
+        kind="pending_created",
+        title=f"Moved to Pending Cart: {label}",
+        body=(
+            f"A settled transaction on {bank.name} was moved to your Pending Cart.\n\n"
+            f"Amount: {sign}{abs(item.amount):.2f} {bank.currency}\n"
+            f"Category: {item.category or 'Uncategorized'}\n"
+            f"{expected_line}"
+            f"Open your Pending Cart when you are ready to confirm and post it back to your ledger."
+        ),
+        event_key=f"pending_created:{item.id}",
+    )
+
+    db.delete(transaction)
+    db.commit()
+    db.refresh(item)
+
+    return PendingTransactionRead(
+        id=item.id,
+        piggy_bank_id=item.piggy_bank_id,
+        piggy_bank_name=bank.name,
+        piggy_bank_currency=bank.currency,
+        amount=item.amount,
+        type=item.type,
+        category=item.category,
+        description=item.description,
+        expected_date=item.expected_date,
+        status=item.status,
+        confirmed_transaction_id=item.confirmed_transaction_id,
+        created_at=item.created_at,
+        confirmed_at=item.confirmed_at,
+    )
+
+
+@router.post("/transactions/{transaction_id}/convert-to-recurring", response_model=RecurringRuleRead)
+def convert_transaction_to_recurring(
+    transaction_id: int,
+    payload: TransactionConvertToRecurring,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Update a settled single transaction and attach a new recurring schedule starting from it."""
+    transaction = get_user_transaction(db, transaction_id, current_user.id)
+    bank = transaction.piggy_bank
+    if transaction.transfer_group_id is not None or transaction.type == "transfer":
+        raise HTTPException(status_code=400, detail="PiggyBank transfers cannot be converted to recurring")
+    if transaction.recurring_rule_id is not None:
+        raise HTTPException(status_code=400, detail="Transaction already belongs to a recurring schedule")
+
+    final_type = payload.type or transaction.type
+    final_amount = payload.amount if payload.amount is not None else transaction.amount
+    _validate_external_transfer_direction(final_type, final_amount)
+
+    final_category = (
+        canonical_category(payload.category)
+        if "category" in payload.model_fields_set
+        else transaction.category
+    )
+    final_description = (
+        payload.description
+        if "description" in payload.model_fields_set
+        else transaction.description
+    )
+    final_date = payload.date if payload.date is not None else transaction.date
+    start_date = final_date.strftime("%Y-%m-%d")
+
+    if payload.end_date and payload.end_date < start_date:
+        raise HTTPException(status_code=400, detail="End date must be on or after start date")
+
+    transaction.amount = final_amount
+    transaction.type = final_type
+    transaction.category = final_category
+    transaction.description = final_description
+    transaction.date = final_date
+
+    anchor_day = parse_iso_date(start_date).day
+    next_run = advance_date(start_date, payload.frequency, payload.interval, anchor_day=anchor_day)
+    initial_status = "stopped" if (payload.end_date and next_run > payload.end_date) else "active"
+
+    rule = RecurringRule(
+        user_id=current_user.id,
+        piggy_bank_id=transaction.piggy_bank_id,
+        type=final_type,
+        category=final_category,
+        description=final_description,
+        frequency=payload.frequency,
+        interval=payload.interval,
+        start_date=start_date,
+        next_run_date=next_run,
+        end_date=payload.end_date,
+        status=initial_status,
+    )
+    rule.amount = final_amount
+    db.add(rule)
+    db.flush()
+
+    transaction.recurring_rule_id = rule.id
+    db.add(
+        RecurringExecution(
+            rule_id=rule.id,
+            scheduled_date=start_date,
+            transaction_id=transaction.id,
+        )
+    )
+
+    db.commit()
+    process_due_recurring_rules(db, current_user.id)
+    db.refresh(rule)
+    exec_count = db.query(RecurringExecution).filter(RecurringExecution.rule_id == rule.id).count()
+
+    return RecurringRuleRead(
+        id=rule.id,
+        piggy_bank_id=rule.piggy_bank_id,
+        piggy_bank_name=bank.name,
+        piggy_bank_currency=bank.currency,
+        amount=rule.amount,
+        type=rule.type,
+        category=rule.category,
+        description=rule.description,
+        frequency=rule.frequency,
+        interval=rule.interval,
+        start_date=rule.start_date,
+        next_run_date=rule.next_run_date,
+        end_date=rule.end_date,
+        status=rule.status,
+        execution_count=exec_count,
+        created_at=rule.created_at,
+    )

@@ -14,6 +14,12 @@ The frontend uses `VITE_API_BASE_URL` at build or development-server time; its d
 
 Do not start separate writable copies of the database and assume they will merge. The backup importer still rejects same-name PiggyBanks and does not combine independent changes.
 
+## Private SQLite Vault (`PIGGYNEST_VAULT_DIR`)
+
+To keep this repository clean while backing up `piggynest.db` in a separate **Private** Git repository (e.g., `../PiggyBank`), set `PIGGYNEST_VAULT_DIR=../PiggyBank` in `backend/.env` (or as an environment variable). Both the FastAPI backend (`backend/app/core/config.py`), Alembic (`backend/migrations/env.py`), and `cli.py` resolve `PIGGYNEST_VAULT_DIR` relative to the repository root and point the default SQLite URL to `<VAULT_DIR>/piggynest.db`. An explicit `DATABASE_URL` always overrides `PIGGYNEST_VAULT_DIR` (so isolated tests and deployed databases remain unaffected).
+
+Because SQLite binary files cannot be merged with `git merge`, treat a Git-backed vault strictly as a **single-writer** store: pull before starting the backend on a machine, and stop the backend (checking `sqlite3 -readonly piggynest.db "PRAGMA integrity_check;"`) before committing and pushing. For concurrent multi-device writes, use the [shared backend configuration](#shared-backend-configuration) above.
+
 ## Offline sync alternative
 
 If offline editing and later merging become a product requirement, add a stable UUID to every PiggyBank and transaction. Keep the PiggyBank transfer's shared UUID as a separate logical operation ID. Export both stable and local IDs; on import, map by stable UUID and allocate local numeric IDs only for unseen objects. Importing the same backup again should be idempotent. A stable ID with different contents is a conflict to resolve, not an overwrite. Track revisions or an update timestamp with a base version, and record deletions as tombstones so an old backup cannot resurrect deleted transactions. Apply both sides of a PiggyBank transfer as one unit.

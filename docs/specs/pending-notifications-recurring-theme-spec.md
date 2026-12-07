@@ -24,6 +24,9 @@ PiggyNest stores unconfirmed entries in a dedicated `pending_transactions` table
 3. Inserts the real `Transaction` row, flushes to obtain its `id`, sets `status = "confirmed"`, links `confirmed_transaction_id`, records `confirmed_at`, and writes an idempotent in-app `Notification` (`event_key = "pending_confirmed:{pending_id}"`).
 4. Commits atomically — if any step fails, nothing is partially written.
 
+### Moving a Settled Transaction Back to Pending
+When editing a single non-PiggyBank-transfer transaction in `PiggyBankView.tsx`, switching the mode tab to **Pending** calls `POST /api/v1/transactions/{id}/convert-to-pending`. Inside one database transaction, the backend validates ownership and direction, clears any `PendingTransaction.confirmed_transaction_id` / `RecurringExecution.transaction_id` references to the settled row, creates a new `PendingTransaction` (`status = "pending"`) with the edited fields and optional `expected_date`, writes a `pending_created` notification, and deletes the settled `Transaction` row (reversing its effect on settled `balance` while keeping `available_balance` updated). PiggyBank transfers are rejected with HTTP 400.
+
 ---
 
 ## 2. In-App Notification Center (with Popup Letter Modal)
@@ -55,6 +58,7 @@ All schedule dates are stored as ISO `YYYY-MM-DD` strings rather than UTC timest
 - **Stop (`status = "stopped"`):** Permanently halts future runs (also set automatically when `next_run_date > end_date`).
 - **Delete (`DELETE /api/v1/recurring/{id}`):** Clears `transactions.recurring_rule_id` explicitly before deleting the rule so all historical ledger entries remain intact.
 - **Initial-entry attachment:** When a user creates a transaction with "Repeat automatically" enabled, the frontend passes `initial_transaction_id` to `POST /api/v1/recurring`, recording `start_date` in `recurring_executions` and advancing `next_run_date` by one interval so the first occurrence is never double-posted.
+- **Converting an existing transaction during edit:** When editing a single non-PiggyBank-transfer transaction that does not already belong to a rule, switching the mode tab to **Recurring** in `PiggyBankView.tsx` calls `POST /api/v1/transactions/{id}/convert-to-recurring`. It atomically updates the settled transaction, creates the `RecurringRule`, attaches `transactions.recurring_rule_id`, and records the initial `RecurringExecution` for `start_date` so future runs proceed without duplicating that entry. Transactions already linked to a recurring rule disable the **Recurring** tab and show `Pause Schedule` / `Stop Schedule` in **One-time** mode.
 
 ---
 
