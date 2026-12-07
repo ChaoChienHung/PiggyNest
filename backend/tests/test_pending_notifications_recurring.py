@@ -362,3 +362,231 @@ def test_available_balance_with_multiple_pending_and_transfers(client, user_a, u
     assert bal1_cleared["pending_amount"] == 0.0
     assert bal1_cleared["pending_count"] == 0
     assert bal1_cleared["available_balance"] == 650.0
+
+
+def test_convert_transaction_to_pending_and_reject_invalid(client, user_a, user_b):
+    headers_a, pb_a = user_a
+    headers_b, _ = user_b
+
+    pb2 = client.post(
+        "/api/v1/piggy-banks",
+        headers=headers_a,
+        json={"name": "Savings", "currency": "NTD"},
+    ).json()
+
+    # Seed a settled expense and an external bank transfer_out
+    exp_tx = client.post(
+        f"/api/v1/piggy-banks/{pb_a['id']}/transactions",
+        headers=headers_a,
+        json={
+            "amount": -250.0,
+            "type": "expense",
+            "category": "Food",
+            "description": "Dinner",
+            "date": "2099-02-01T00:00:00",
+        },
+    ).json()
+    ext_tx = client.post(
+        f"/api/v1/piggy-banks/{pb_a['id']}/transactions",
+        headers=headers_a,
+        json={
+            "amount": -100.0,
+            "type": "transfer_out",
+            "category": "Others",
+            "description": "Wire out",
+            "date": "2099-02-02T00:00:00",
+        },
+    ).json()
+    # Create a PiggyBank transfer (must be rejected for conversion)
+    xfer = client.post(
+        "/api/v1/transfers",
+        headers=headers_a,
+        json={
+            "source_piggy_bank_id": pb_a["id"],
+            "target_piggy_bank_id": pb2["id"],
+            "amount": 50.0,
+            "description": "Internal move",
+            "date": "2099-02-03T00:00:00",
+        },
+    ).json()
+    xfer_debit_id, xfer_credit_id = xfer["entry_ids"]
+
+    # Cross-user isolation
+    assert client.post(
+        f"/api/v1/transactions/{exp_tx['id']}/convert-to-pending",
+        headers=headers_b,
+        json={},
+    ).status_code == 404
+
+    # Reject PiggyBank transfer conversion and keep both transfer legs intact
+    reject_xfer = client.post(
+        f"/api/v1/transactions/{xfer_debit_id}/convert-to-pending",
+        headers=headers_a,
+        json={},
+    )
+    assert reject_xfer.status_code == 400
+    assert client.get(f"/api/v1/transactions/{xfer_debit_id}", headers=headers_a).status_code == 200
+    assert client.get(f"/api/v1/transactions/{xfer_credit_id}", headers=headers_a).status_code == 200
+
+    # Reject mismatched external transfer direction
+    bad_dir = client.post(
+        f"/api/v1/transactions/{ext_tx['id']}/convert-to-pending",
+        headers=headers_a,
+        json={"amount": 100.0, "type": "transfer_out"},
+    )
+    assert bad_dir.status_code == 400
+
+    # Convert settled expense to pending with edited amount, category, description, and undecided date
+    conv_exp = client.post(
+        f"/api/v1/transactions/{exp_tx['id']}/convert-to-pending",
+        headers=headers_a,
+        json={
+            "amount": -275.0,
+            "type": "expense",
+            "category": "Entertainment",
+            "description": "Group dinner (unsettled)",
+            "expected_date": None,
+        },
+    )
+    assert conv_exp.status_code == 200, conv_exp.text
+    pending_exp = conv_exp.json()
+    assert pending_exp["status"] == "pending"
+    assert pending_exp["amount"] == -275.0
+    assert pending_exp["category"] == "Entertainment"
+    assert pending_exp["description"] == "Group dinner (unsettled)"
+    assert pending_exp["expected_date"] is None
+    assert pending_exp["piggy_bank_name"] == "CardBank"
+
+    # Settled transaction no longer exists
+    assert client.get(f"/api/v1/transactions/{exp_tx['id']}", headers=headers_a).status_code == 404
+
+    # Convert bank transfer_out to pending keeping/editing expected_date
+    conv_ext = client.post(
+        f"/api/v1/transactions/{ext_tx['id']}/convert-to-pending",
+        headers=headers_a,
+        json={
+            "amount": -120.0,
+            "type": "transfer_out",
+            "expected_date": "2099-02-10",
+        },
+    )
+    assert conv_ext.status_code == 200, conv_ext.text
+    assert conv_ext.json()["type"] == "transfer_out"
+    assert conv_ext.json()["expected_date"] == "2099-02-10"
+
+    # Settled balance only has the -50 transfer; pending reflects -275 + -120 = -395
+    bal = client.get(f"/api/v1/piggy-banks/{pb_a['id']}/balance", headers=headers_a).json()
+    assert bal["balance"] == -50.0
+    assert bal["pending_amount"] == -395.0
+    assert bal["pending_count"] == 2
+    assert bal["available_balance"] == -445.0
+
+    # Notification created for moved entry
+    notif_titles = [
+        item["title"]
+        for item in client.get("/api/v1/notifications", headers=headers_a).json()["items"]
+    ]
+    assert any("Moved to Pending Cart: Group dinner (unsettled)" in t for t in notif_titles)
+
+
+def test_convert_transaction_to_recurring_and_then_to_pending(client, user_a, user_b):
+    headers_a, pb_a = user_a
+    headers_b, _ = user_b
+
+    pb2 = client.post(
+        "/api/v1/piggy-banks",
+        headers=headers_a,
+        json={"name": "VaultBank", "currency": "NTD"},
+    ).json()
+
+    tx = client.post(
+        f"/api/v1/piggy-banks/{pb_a['id']}/transactions",
+        headers=headers_a,
+        json={
+            "amount": -500.0,
+            "type": "expense",
+            "category": "Others",
+            "description": "Gym",
+            "date": "2099-01-15T00:00:00",
+        },
+    ).json()
+    xfer = client.post(
+        "/api/v1/transfers",
+        headers=headers_a,
+        json={
+            "source_piggy_bank_id": pb_a["id"],
+            "target_piggy_bank_id": pb2["id"],
+            "amount": 100.0,
+            "date": "2099-01-15T00:00:00",
+        },
+    ).json()
+
+    # Cross-user isolation & PiggyBank transfer rejection
+    assert client.post(
+        f"/api/v1/transactions/{tx['id']}/convert-to-recurring",
+        headers=headers_b,
+        json={"frequency": "monthly", "interval": 1},
+    ).status_code == 404
+    assert client.post(
+        f"/api/v1/transactions/{xfer['entry_ids'][0]}/convert-to-recurring",
+        headers=headers_a,
+        json={"frequency": "monthly", "interval": 1},
+    ).status_code == 400
+
+    # Convert single transaction to recurring with edited fields and end_date
+    conv_res = client.post(
+        f"/api/v1/transactions/{tx['id']}/convert-to-recurring",
+        headers=headers_a,
+        json={
+            "amount": -550.0,
+            "type": "expense",
+            "category": "Health",
+            "description": "Gym Membership",
+            "date": "2099-01-15T00:00:00",
+            "frequency": "monthly",
+            "interval": 1,
+            "end_date": "2099-03-15",
+        },
+    )
+    assert conv_res.status_code == 200, conv_res.text
+    rule = conv_res.json()
+    assert rule["amount"] == -550.0
+    assert rule["category"] == "Health"
+    assert rule["description"] == "Gym Membership"
+    assert rule["start_date"] == "2099-01-15"
+    assert rule["next_run_date"] == "2099-02-15"
+    assert rule["end_date"] == "2099-03-15"
+    assert rule["execution_count"] == 1
+
+    # Original transaction is updated in-place and linked to the rule (not double-posted)
+    updated_tx = client.get(f"/api/v1/transactions/{tx['id']}", headers=headers_a).json()
+    assert updated_tx["amount"] == -550.0
+    assert updated_tx["recurring_rule_id"] == rule["id"]
+
+    # Reject converting an already-recurring transaction
+    assert client.post(
+        f"/api/v1/transactions/{tx['id']}/convert-to-recurring",
+        headers=headers_a,
+        json={"frequency": "monthly", "interval": 1},
+    ).status_code == 400
+
+    # Running due up to 2099-02-20 posts only the 2099-02-15 occurrence
+    run_res = client.post(
+        "/api/v1/recurring/run-due",
+        headers=headers_a,
+        json={"as_of": "2099-02-20"},
+    ).json()
+    assert run_res["posted_count"] == 1
+    second_tx_id = run_res["transaction_ids"][0]
+
+    # Converting a recurring-linked transaction to pending succeeds and keeps the rule intact
+    move_res = client.post(
+        f"/api/v1/transactions/{second_tx_id}/convert-to-pending",
+        headers=headers_a,
+        json={"expected_date": "2099-02-18"},
+    )
+    assert move_res.status_code == 200, move_res.text
+    assert move_res.json()["expected_date"] == "2099-02-18"
+    assert client.get(f"/api/v1/transactions/{second_tx_id}", headers=headers_a).status_code == 404
+    rules_after = client.get("/api/v1/recurring", headers=headers_a).json()
+    assert any(r["id"] == rule["id"] for r in rules_after)

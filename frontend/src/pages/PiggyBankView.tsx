@@ -188,7 +188,7 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
         if (['income', 'deposit', 'transfer_in'].includes(type)) finalAmount = Math.abs(finalAmount);
 
         const isoDate = txDate.trim() ? parseDate(txDate, dateFormat) : null;
-        if (addMode === 'pending' && editingTxId === null && type !== 'transfer') {
+        if (addMode === 'pending' && type !== 'transfer') {
             if (txDate.trim() && !isoDate) {
                 showModal({ title: 'Check the date', message: `Expected date must use ${dateFormat} (or leave blank if undecided).`, variant: 'warning', alertOnly: true, onConfirm: closeModal });
                 return;
@@ -228,6 +228,27 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
                         counterpart_amount: isCrossCurrencyEdit ? parseFloat(otherAmount) : undefined,
                         description: desc, date: finalDate,
                     });
+                } else if (addMode === 'pending') {
+                    await transactionsApi.convertToPending(editingTxId, {
+                        amount: finalAmount,
+                        type,
+                        category: finalCategoryName || null,
+                        description: desc || null,
+                        expected_date: isoDate,
+                    });
+                    setQuickToolsRefresh(v => v + 1);
+                } else if (addMode === 'recurring' && isoDate) {
+                    await transactionsApi.convertToRecurring(editingTxId, {
+                        amount: finalAmount,
+                        type,
+                        category: finalCategoryName || null,
+                        description: desc || null,
+                        date: `${isoDate}T00:00:00`,
+                        frequency: recFrequency,
+                        interval: Math.max(1, Number(recInterval) || 1),
+                        end_date: parsedRecEnd,
+                    });
+                    setQuickToolsRefresh(v => v + 1);
                 } else {
                     await transactionsApi.update(editingTxId, {
                         amount: finalAmount, type, description: desc,
@@ -575,7 +596,7 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
         >
             <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
                 <h3 className="text-lg font-semibold" style={{ marginBottom: 0 }}>{editingTxId ? 'Edit Transaction' : 'Add New Transaction'}</h3>
-                {editingTxId === null && (
+                {(editingTxId === null || editingTransaction?.type !== 'transfer') && (
                     <div className="tx-mode-tabs" role="tablist" aria-label="Transaction entry mode">
                         <button
                             type="button"
@@ -593,6 +614,8 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
                             type="button"
                             role="tab"
                             aria-selected={addMode === 'recurring'}
+                            disabled={editingTxId !== null && Boolean(editingTransaction?.recurring_rule_id)}
+                            title={editingTxId !== null && editingTransaction?.recurring_rule_id ? 'Already linked to a recurring schedule' : undefined}
                             className={`tx-mode-tab${addMode === 'recurring' ? ' is-active' : ''}`}
                             onClick={() => {
                                 setAddMode('recurring');
@@ -610,7 +633,7 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
                             onClick={() => {
                                 setAddMode('pending');
                                 if (type === 'transfer') setType('expense');
-                                setTxDate('');
+                                if (editingTxId === null) setTxDate('');
                             }}
                         >
                             Pending
@@ -642,11 +665,11 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
 
                 <DateTextField
                     id="transaction-date"
-                    label={addMode === 'pending' && editingTxId === null ? `Expected Date (optional, ${dateFormat})` : `Date (${dateFormat})`}
+                    label={addMode === 'pending' && type !== 'transfer' ? `Expected Date (optional, ${dateFormat})` : `Date (${dateFormat})`}
                     value={txDate}
                     onChange={setTxDate}
                     dateFormat={dateFormat}
-                    required={!(addMode === 'pending' && editingTxId === null)}
+                    required={!(addMode === 'pending' && type !== 'transfer')}
                 />
 
                 {type === 'transfer' && editingTxId === null && (
@@ -757,14 +780,27 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
                 </div>
             </div>
 
-            {editingTxId === null && addMode === 'pending' && (
+            {addMode === 'pending' && type !== 'transfer' && (
                 <div className="tx-extra-options text-sm text-text-secondary">
-                    This payment will be staged in your <strong>Pending Cart</strong> without changing your balance. Confirm it later once the final date and amount settle.
+                    {editingTxId !== null ? (
+                        <>
+                            This settled transaction will be moved out of the ledger into your <strong>Pending Cart</strong>, reversing its effect on Current Balance until you confirm it again.
+                        </>
+                    ) : (
+                        <>
+                            This payment will be staged in your <strong>Pending Cart</strong> without changing your balance. Confirm it later once the final date and amount settle.
+                        </>
+                    )}
                 </div>
             )}
 
-            {editingTxId === null && addMode === 'recurring' && (
+            {addMode === 'recurring' && type !== 'transfer' && (
                 <div className="tx-extra-options">
+                    {editingTxId !== null && (
+                        <p className="text-sm text-text-secondary mb-3">
+                            Saves any edits above and starts a recurring schedule with this transaction as the first occurrence.
+                        </p>
+                    )}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <div>
                             <label className="block text-xs font-medium text-text-secondary mb-1">Frequency</label>
@@ -823,7 +859,7 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
                 </div>
             )}
 
-            {editingTxId !== null && editingTransaction?.recurring_rule_id && (
+            {editingTxId !== null && editingTransaction?.recurring_rule_id && addMode === 'one-time' && (
                 <div className="tx-recurring-banner">
                     <div className="flex items-center gap-2 text-sm font-medium">
                         <Repeat size={16} className="text-accent-primary" />
@@ -889,7 +925,17 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
                     Cancel
                 </button>
                 <button type="submit" className="btn btn-primary text-sm">
-                    {editingTxId ? 'Save Changes' : addMode === 'pending' ? 'Add to Pending Cart' : addMode === 'recurring' ? 'Save Recurring Transaction' : 'Save Transaction'}
+                    {editingTxId !== null
+                        ? (addMode === 'pending'
+                            ? 'Move to Pending Cart'
+                            : addMode === 'recurring'
+                                ? 'Save & Make Recurring'
+                                : 'Save Changes')
+                        : addMode === 'pending'
+                            ? 'Add to Pending Cart'
+                            : addMode === 'recurring'
+                                ? 'Save Recurring Transaction'
+                                : 'Save Transaction'}
                 </button>
             </div>
         </form>
@@ -1194,6 +1240,11 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
                                 setIsCreatingCat(false);
                                 setType('expense');
                                 setTxDate(formatDate(todayIsoDate(), dateFormat));
+                                setAddMode('one-time');
+                                setRecFrequency('monthly');
+                                setRecInterval('1');
+                                setRecEndDate('');
+                                setRuleActionMsg('');
                                 setEditingTxId(null);
                             } else {
                                 setShowAdd(!showAdd);
@@ -1445,6 +1496,11 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
                                                         setType(tx.type);
                                                         setDesc(tx.type === 'transfer' ? transferNote(tx.description) : tx.description || '');
                                                         setTxDate(formatDate(tx.date, dateFormat));
+                                                        setAddMode('one-time');
+                                                        setRecFrequency('monthly');
+                                                        setRecInterval('1');
+                                                        setRecEndDate('');
+                                                        setRuleActionMsg('');
                                                         setIsCreatingCat(false);
                                                         setNewCatName('');
                                                     

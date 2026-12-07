@@ -15,7 +15,7 @@ import math
 import os
 import sqlite3
 import sys
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import httpx
 
@@ -28,7 +28,53 @@ RAW_API_URL = os.environ.get("PIGGYNEST_API_URL")
 BASE_URL = (RAW_API_URL or LOCAL_API_URL).rstrip("/")
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(ROOT_DIR, "data", "piggynest.db")
+
+
+def _read_backend_env(env_path: str) -> Dict[str, str]:
+    values: Dict[str, str] = {}
+    if not os.path.exists(env_path):
+        return values
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                if line.startswith("export "):
+                    line = line[len("export "):].strip()
+                key, val = line.split("=", 1)
+                key = key.strip()
+                val = val.strip()
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                    val = val[1:-1]
+                values[key] = val
+    except OSError:
+        return {}
+    return values
+
+
+def _resolve_local_db_path(env_path: Optional[str] = None) -> str:
+    """Resolve the local SQLite database path matching backend settings precedence."""
+    env_file = env_path or os.path.join(ROOT_DIR, "backend", ".env")
+    dotenv_values = _read_backend_env(env_file)
+
+    database_url = (os.environ.get("DATABASE_URL") or dotenv_values.get("DATABASE_URL") or "").strip()
+    if database_url.startswith("sqlite:///") and database_url != "sqlite:///:memory:":
+        raw_db_path = database_url[len("sqlite:///"):]
+        if os.path.isabs(raw_db_path):
+            return os.path.normpath(raw_db_path)
+        return os.path.normpath(os.path.join(ROOT_DIR, "backend", raw_db_path))
+
+    vault_dir = (os.environ.get("PIGGYNEST_VAULT_DIR") or dotenv_values.get("PIGGYNEST_VAULT_DIR") or "").strip()
+    if vault_dir:
+        expanded = os.path.expanduser(vault_dir)
+        resolved_vault = expanded if os.path.isabs(expanded) else os.path.join(ROOT_DIR, expanded)
+        return os.path.normpath(os.path.join(resolved_vault, "piggynest.db"))
+
+    return os.path.join(ROOT_DIR, "data", "piggynest.db")
+
+
+DB_PATH = _resolve_local_db_path()
 DIAGRAM_DIR = os.path.join(ROOT_DIR, "data", "diagram")
 BACKUP_DIR = os.path.join(ROOT_DIR, "data", "backups")
 
@@ -598,6 +644,14 @@ def list_transactions():
     print(f"\nShowing {len(shown)} of {len(txs)} transactions.")
 
 
+def _normalize_signed_amount(tx_type: str, amount: float) -> float:
+    if tx_type in ["expense", "withdrawal", "transfer_out"]:
+        return -abs(amount)
+    if tx_type in ["income", "deposit", "transfer_in"]:
+        return abs(amount)
+    return amount
+
+
 def add_transaction():
     """Create a new transaction entry with category selection and direction normalization."""
     print_header("Add New Transaction")
@@ -612,10 +666,7 @@ def add_transaction():
         desc = input("Description/Note: ")
         date_in = input(f"Date {date_format} (Enter for today): ").strip()
 
-        if tx_type in ["expense", "withdrawal", "transfer_out"]:
-            amount = -abs(amount)
-        elif tx_type in ["income", "deposit", "transfer_in"]:
-            amount = abs(amount)
+        amount = _normalize_signed_amount(tx_type, amount)
 
         payload = {
             "amount": amount,
@@ -639,7 +690,8 @@ def add_transaction():
 def edit_transaction():
     """
     Modify a transaction directly by its numeric ID through the authenticated API.
-    Supports cross-currency PiggyBank transfer counterpart_amount editing.
+    Supports cross-currency PiggyBank transfer counterpart_amount editing and converting
+    single non-transfer transactions to Pending Cart or Recurring schedules.
     Empty input keeps the current value; '-' clears a note or category.
     """
     print_header("Edit Existing Transaction")
@@ -702,6 +754,66 @@ def edit_transaction():
             payload["category"] = None if cat_in == "-" else cat_in
         if date_in:
             payload["date"] = parse_date(date_in)
+
+        if not is_piggybank_transfer:
+            has_recurring_rule = bool(target_tx.get("recurring_rule_id"))
+            if has_recurring_rule:
+                mode_in = input("Convert mode? [Enter = keep settled, p = move to Pending Cart]: ").strip().lower()
+            else:
+                mode_in = input("Convert mode? [Enter = keep settled, p = move to Pending Cart, r = make Recurring]: ").strip().lower()
+
+            if mode_in == "p":
+                conv_payload = {
+                    key: payload[key]
+                    for key in ("amount", "type", "description", "category")
+                    if key in payload
+                }
+                if "date" in payload:
+                    conv_payload["expected_date"] = payload["date"][:10]
+                else:
+                    exp_in = input(
+                        f"Expected date {date_format} (Enter = keep {format_date(target_tx['date'])}, '-' = undecided): "
+                    ).strip()
+                    if exp_in == "-":
+                        conv_payload["expected_date"] = None
+                    elif exp_in:
+                        conv_payload["expected_date"] = parse_date(exp_in)[:10]
+
+                res = api_post(f"/transactions/{tx_id}/convert-to-pending", json_data=conv_payload)
+                if isinstance(res, dict) and "id" in res:
+                    print(f"✅ Moved transaction #{tx_id} to Pending Cart (Pending ID {res['id']}).")
+                else:
+                    print("❌ Conversion failed:", res)
+                return
+
+            if mode_in == "r":
+                if has_recurring_rule:
+                    print("This transaction already belongs to a recurring schedule.")
+                    return
+                freq_in = (input("Frequency [daily/weekly/monthly/yearly] (Default 'monthly'): ").strip() or "monthly").lower()
+                interval_in = input("Interval (Every N periods, Default 1): ").strip()
+                interval = int(interval_in) if interval_in else 1
+                end_in = input(f"End date {date_format} (Enter for none): ").strip()
+
+                conv_payload = {
+                    key: payload[key]
+                    for key in ("amount", "type", "description", "category", "date")
+                    if key in payload
+                }
+                conv_payload["frequency"] = freq_in
+                conv_payload["interval"] = interval
+                conv_payload["end_date"] = parse_date(end_in)[:10] if end_in else None
+
+                res = api_post(f"/transactions/{tx_id}/convert-to-recurring", json_data=conv_payload)
+                if isinstance(res, dict) and "id" in res:
+                    print(f"✅ Converted to recurring schedule (Rule ID {res['id']}, next run: {res['next_run_date']}).")
+                else:
+                    print("❌ Conversion failed:", res)
+                return
+
+            if mode_in != "":
+                print("Invalid mode choice. Operation cancelled.")
+                return
 
         if not payload:
             print("No changes detected. Operation cancelled.")
@@ -1226,6 +1338,201 @@ def settings_and_backup():
 
 
 # ----------------------------------------
+# Section: Pending Cart & Recurring Rules
+# ----------------------------------------
+def manage_pending_transactions():
+    """List, add, confirm, or delete pending ("cart") transactions."""
+    print_header("Pending Cart")
+    items = api_get("/pending-transactions?status=pending")
+    if isinstance(items, list) and items:
+        for item in items:
+            curr = item.get("piggy_bank_currency") or ""
+            bank_name = item.get("piggy_bank_name") or f"PB#{item['piggy_bank_id']}"
+            expected = format_date(item["expected_date"]) if item.get("expected_date") else "Undecided"
+            cat = item.get("category") or "-"
+            desc = item.get("description") or "-"
+            print(
+                f"ID [{item['id']}] | {bank_name} | {item['amount']:+.2f} {curr} | "
+                f"{item['type']} | {cat} | {desc} | Expected: {expected}"
+            )
+    else:
+        print("(No pending transactions)")
+
+    print("\n(1) Add pending transaction")
+    print("(2) Confirm pending transaction")
+    print("(3) Delete pending transaction")
+    print("(b) Back")
+    choice = input("> ").strip().lower()
+
+    if choice == "1":
+        try:
+            pb_id = int(input("Target PiggyBank ID: "))
+            amount = float(input("Amount: "))
+            if not math.isfinite(amount):
+                raise ValueError("Amount must be finite")
+            tx_type = (input("Type [expense/income/transfer_out/transfer_in] (Default 'expense'): ").strip() or "expense").lower()
+            category = choose_category()
+            desc = input("Description/Note: ")
+            exp_in = input(f"Expected date {date_format} (Enter for undecided): ").strip()
+            expected_date = parse_date(exp_in)[:10] if exp_in else None
+
+            res = api_post(
+                "/pending-transactions",
+                json_data={
+                    "piggy_bank_id": pb_id,
+                    "amount": _normalize_signed_amount(tx_type, amount),
+                    "type": tx_type,
+                    "category": category,
+                    "description": desc or None,
+                    "expected_date": expected_date,
+                },
+            )
+            if isinstance(res, dict) and "id" in res:
+                print(f"✅ Added to Pending Cart (Pending ID {res['id']}).")
+            else:
+                print("❌ Failed:", res)
+        except ValueError as exc:
+            print(f"Input Error: Check PiggyBank ID, Amount, or date format {date_format}. ({exc})")
+
+    elif choice == "2":
+        try:
+            pending_id = int(input("Pending ID to confirm: "))
+            date_in = input(f"Final date {date_format} (Enter for expected/today): ").strip()
+            amt_in = input("Final signed amount (Enter to keep): ").strip()
+            cat_in = input("Category override (Enter to keep): ").strip()
+            desc_in = input("Description override (Enter to keep): ").strip()
+
+            payload: Dict[str, Any] = {}
+            if date_in:
+                payload["date"] = parse_date(date_in)
+            if amt_in:
+                amount = float(amt_in)
+                if not math.isfinite(amount):
+                    raise ValueError("Amount must be finite")
+                payload["amount"] = amount
+            if cat_in:
+                payload["category"] = cat_in
+            if desc_in:
+                payload["description"] = desc_in
+
+            res = api_post(f"/pending-transactions/{pending_id}/confirm", json_data=payload)
+            if isinstance(res, dict) and "id" in res:
+                print(f"✅ Confirmed and posted as Transaction #{res['id']}!")
+            else:
+                print("❌ Confirm failed:", res)
+        except ValueError as exc:
+            print(f"Input Error: Check Pending ID, Amount, or date format {date_format}. ({exc})")
+
+    elif choice == "3":
+        try:
+            pending_id = int(input("Pending ID to delete: "))
+        except ValueError:
+            print("Input Error: Enter a valid numeric Pending ID.")
+            return
+        res = api_delete(f"/pending-transactions/{pending_id}")
+        if isinstance(res, dict) and res.get("success"):
+            print("✅ Pending transaction deleted.")
+        else:
+            print("❌ Delete failed:", res)
+
+
+def manage_recurring_rules():
+    """List, create, pause/resume/stop, run due, or delete recurring schedules."""
+    print_header("Recurring Schedules")
+    rules = api_get("/recurring")
+    if isinstance(rules, list) and rules:
+        for rule in rules:
+            curr = rule.get("piggy_bank_currency") or ""
+            bank_name = rule.get("piggy_bank_name") or f"PB#{rule['piggy_bank_id']}"
+            end_str = format_date(rule["end_date"]) if rule.get("end_date") else "None"
+            desc = rule.get("description") or rule.get("category") or "-"
+            print(
+                f"ID [{rule['id']}] | [{rule['status']}] | {bank_name} | {rule['amount']:+.2f} {curr} | "
+                f"every {rule['interval']} {rule['frequency']} | Next: {format_date(rule['next_run_date'])} | "
+                f"End: {end_str} | {desc}"
+            )
+    else:
+        print("(No recurring schedules)")
+
+    print("\n(1) Create recurring schedule")
+    print("(2) Pause / Resume / Stop schedule")
+    print("(3) Run due schedules now")
+    print("(4) Delete recurring schedule")
+    print("(b) Back")
+    choice = input("> ").strip().lower()
+
+    if choice == "1":
+        try:
+            pb_id = int(input("Target PiggyBank ID: "))
+            amount = float(input("Amount: "))
+            if not math.isfinite(amount):
+                raise ValueError("Amount must be finite")
+            tx_type = (input("Type [expense/income/transfer_out/transfer_in] (Default 'expense'): ").strip() or "expense").lower()
+            category = choose_category()
+            desc = input("Description/Note: ")
+            freq = (input("Frequency [daily/weekly/monthly/yearly] (Default 'monthly'): ").strip() or "monthly").lower()
+            interval_in = input("Interval (Every N periods, Default 1): ").strip()
+            interval = int(interval_in) if interval_in else 1
+            start_in = input(f"Start date {date_format} (Enter for today): ").strip()
+            start_date = parse_date(start_in)[:10] if start_in else date.today().isoformat()
+            end_in = input(f"End date {date_format} (Enter for none): ").strip()
+            end_date = parse_date(end_in)[:10] if end_in else None
+
+            res = api_post(
+                "/recurring",
+                json_data={
+                    "piggy_bank_id": pb_id,
+                    "amount": _normalize_signed_amount(tx_type, amount),
+                    "type": tx_type,
+                    "category": category,
+                    "description": desc or None,
+                    "frequency": freq,
+                    "interval": interval,
+                    "start_date": start_date,
+                    "end_date": end_date,
+                },
+            )
+            if isinstance(res, dict) and "id" in res:
+                print(f"✅ Created recurring schedule (Rule ID {res['id']}, next run: {res['next_run_date']}).")
+            else:
+                print("❌ Failed:", res)
+        except ValueError as exc:
+            print(f"Input Error: Check numeric values or date format {date_format}. ({exc})")
+
+    elif choice == "2":
+        try:
+            rule_id = int(input("Recurring Rule ID: "))
+        except ValueError:
+            print("Input Error: Enter a valid numeric Rule ID.")
+            return
+        status = input("New status [active/paused/stopped]: ").strip().lower()
+        res = api_put(f"/recurring/{rule_id}", json_data={"status": status})
+        if isinstance(res, dict) and "id" in res:
+            print(f"✅ Schedule #{res['id']} status updated to '{res['status']}'.")
+        else:
+            print("❌ Update failed:", res)
+
+    elif choice == "3":
+        res = api_post("/recurring/run-due", json_data={})
+        if isinstance(res, dict) and "posted_count" in res:
+            print(f"✅ Posted {res['posted_count']} due recurring transaction(s).")
+        else:
+            print("❌ Run failed:", res)
+
+    elif choice == "4":
+        try:
+            rule_id = int(input("Recurring Rule ID to delete: "))
+        except ValueError:
+            print("Input Error: Enter a valid numeric Rule ID.")
+            return
+        res = api_delete(f"/recurring/{rule_id}")
+        if isinstance(res, dict) and res.get("success"):
+            print("✅ Recurring schedule deleted (past entries preserved).")
+        else:
+            print("❌ Delete failed:", res)
+
+
+# ----------------------------------------
 # Section: Debugging & Database Inspection
 # ----------------------------------------
 def inspect_db():
@@ -1310,8 +1617,10 @@ def main_loop():
                 print("(9) Manage Categories")
                 print("(10) Reports (Numeric Summary)")
                 print("(11) Export Charts (data/diagram/)")
-                print("(12) Settings & Backup")
-                print("(13) Inspect Raw Database (Debug)")
+                print("(12) Pending Cart")
+                print("(13) Recurring Schedules")
+                print("(14) Settings & Backup")
+                print("(15) Inspect Raw Database (Debug)")
                 print("(q) Logout & Exit")
 
                 choice = input("> ").strip().lower()
@@ -1339,14 +1648,18 @@ def main_loop():
                 elif choice == "11":
                     export_charts()
                 elif choice == "12":
-                    settings_and_backup()
+                    manage_pending_transactions()
                 elif choice == "13":
+                    manage_recurring_rules()
+                elif choice == "14":
+                    settings_and_backup()
+                elif choice == "15":
                     inspect_db()
                 elif choice == "q":
                     print("Goodbye!")
                     break
                 else:
-                    print("Invalid choice. Please pick (1-13) or (q).")
+                    print("Invalid choice. Please pick (1-15) or (q).")
     finally:
         close_client()
 

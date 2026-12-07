@@ -91,7 +91,7 @@ def test_cli_prefers_http_when_local_server_is_running(monkeypatch):
 
 def test_cli_edits_normal_transaction_by_id(monkeypatch):
     cli = load_cli()
-    answers = iter(["42", "-18", "expense", "New note", "Transport", "2025-03-01"])
+    answers = iter(["42", "-18", "expense", "New note", "Transport", "2025-03-01", ""])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     seen = {}
 
@@ -148,7 +148,7 @@ def test_cli_uses_account_date_format_for_prompts_and_parsing(monkeypatch):
     assert cli.parse_date("04/03/2025") == "2025-03-04T00:00:00"
 
     prompts = []
-    answers = iter(["42", "", "", "", "", "04/03/2025"])
+    answers = iter(["42", "", "", "", "", "04/03/2025", ""])
     monkeypatch.setattr("builtins.input", lambda prompt: prompts.append(prompt) or next(answers))
     monkeypatch.setattr(cli, "api_get", lambda _: {
         "id": 42, "transaction_id": "entry:42", "type": "expense", "amount": -12,
@@ -379,7 +379,7 @@ def test_cli_edit_transaction_end_to_end_and_clear_fields(monkeypatch, client, c
     )
     tx_id = tx["id"]
 
-    answers = iter([str(tx_id), "-8.5", "", "", "Meal", ""])
+    answers = iter([str(tx_id), "-8.5", "", "", "Meal", "", ""])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     cli.edit_transaction()
     assert "Update successful" in capsys.readouterr().out
@@ -390,13 +390,13 @@ def test_cli_edit_transaction_end_to_end_and_clear_fields(monkeypatch, client, c
     assert updated["description"] == "Red Ginger"
 
     # Pressing Enter on every prompt cancels without modifying
-    answers = iter([str(tx_id), "", "", "", "", ""])
+    answers = iter([str(tx_id), "", "", "", "", "", ""])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     cli.edit_transaction()
     assert "No changes detected" in capsys.readouterr().out
 
     # Clearing note and category with '-'
-    answers = iter([str(tx_id), "", "", "-", "-", ""])
+    answers = iter([str(tx_id), "", "", "-", "-", "", ""])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     cli.edit_transaction()
     cleared = cli.api_get(f"/transactions/{tx_id}")
@@ -621,3 +621,103 @@ def test_cli_settings_preferences_rates_and_excel_backup_roundtrip(monkeypatch, 
     assert [b["name"] for b in banks] == ["Travel"]
     txs = cli2.api_get(f"/piggy-banks/{banks[0]['id']}/transactions")
     assert len(txs) == 1 and txs[0]["description"] == "Laksa"
+
+
+def test_cli_edit_transaction_convert_to_pending_and_recurring(monkeypatch, client, capsys):
+    cli = make_inprocess_cli(monkeypatch, client, email="conv_cli@example.com")
+    login_cli(monkeypatch, cli, email="conv_cli@example.com")
+    pb = cli.api_post("/piggy-banks", json_data={"name": "MainCard", "currency": "NTD"})
+
+    tx1 = cli.api_post(
+        f"/piggy-banks/{pb['id']}/transactions",
+        json_data={"amount": -300, "type": "expense", "description": "Pending dinner", "date": "2099-03-01T00:00:00"},
+    )
+    tx2 = cli.api_post(
+        f"/piggy-banks/{pb['id']}/transactions",
+        json_data={"amount": -450, "type": "expense", "description": "Internet", "date": "2099-03-05T00:00:00"},
+    )
+
+    # Convert tx1 to pending with edited amount and undecided expected date ('-')
+    answers = iter([str(tx1["id"]), "-320", "", "", "", "", "p", "-"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.edit_transaction()
+    out = capsys.readouterr().out
+    assert "Moved transaction" in out
+    pending_items = cli.api_get("/pending-transactions?status=pending")
+    assert len(pending_items) == 1
+    assert pending_items[0]["amount"] == -320.0
+    assert pending_items[0]["expected_date"] is None
+
+    # Convert tx2 to recurring monthly schedule
+    answers = iter([str(tx2["id"]), "", "", "Fiber Plan", "", "", "r", "monthly", "1", "2099-06-05"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.edit_transaction()
+    out = capsys.readouterr().out
+    assert "Converted to recurring schedule" in out
+    rules = cli.api_get("/recurring")
+    assert len(rules) == 1
+    assert rules[0]["description"] == "Fiber Plan"
+    assert rules[0]["next_run_date"] == "2099-04-05"
+
+    # Attempting to convert already-recurring tx2 with 'r' is rejected cleanly
+    answers = iter([str(tx2["id"]), "", "", "", "", "", "r"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.edit_transaction()
+    assert "already belongs to a recurring schedule" in capsys.readouterr().out
+
+
+def test_cli_pending_cart_and_recurring_management(monkeypatch, client, capsys):
+    cli = make_inprocess_cli(monkeypatch, client, email="pr_cli@example.com")
+    login_cli(monkeypatch, cli, email="pr_cli@example.com")
+    pb = cli.api_post("/piggy-banks", json_data={"name": "Cash", "currency": "NTD"})
+
+    # 1) Add pending transaction via Pending Cart menu
+    answers = iter(["1", str(pb["id"]), "150", "expense", "", "Preorder", "2099-04-10"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.manage_pending_transactions()
+    assert "Added to Pending Cart" in capsys.readouterr().out
+    pending_items = cli.api_get("/pending-transactions?status=pending")
+    assert len(pending_items) == 1
+    pending_id = pending_items[0]["id"]
+
+    # 2) Confirm pending transaction
+    answers = iter(["2", str(pending_id), "2099-04-12", "-160", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.manage_pending_transactions()
+    assert "Confirmed and posted as Transaction" in capsys.readouterr().out
+    assert cli.api_get("/pending-transactions?status=pending") == []
+    assert len(cli.api_get(f"/piggy-banks/{pb['id']}/transactions")) == 1
+
+    # 3) Add and delete a pending item
+    answers = iter(["1", str(pb["id"]), "50", "expense", "", "Temp", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.manage_pending_transactions()
+    temp_id = cli.api_get("/pending-transactions?status=pending")[0]["id"]
+    answers = iter(["3", str(temp_id)])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.manage_pending_transactions()
+    assert "Pending transaction deleted" in capsys.readouterr().out
+    assert cli.api_get("/pending-transactions?status=pending") == []
+
+    # 4) Create recurring rule, pause it, run due, and delete it
+    answers = iter(["1", str(pb["id"]), "99", "expense", "", "Cloud", "monthly", "1", "2099-05-01", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.manage_recurring_rules()
+    assert "Created recurring schedule" in capsys.readouterr().out
+    rule_id = cli.api_get("/recurring")[0]["id"]
+
+    answers = iter(["2", str(rule_id), "paused"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.manage_recurring_rules()
+    assert "status updated to 'paused'" in capsys.readouterr().out
+
+    answers = iter(["3"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.manage_recurring_rules()
+    assert "Posted 0 due recurring transaction" in capsys.readouterr().out
+
+    answers = iter(["4", str(rule_id)])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.manage_recurring_rules()
+    assert "Recurring schedule deleted" in capsys.readouterr().out
+    assert cli.api_get("/recurring") == []

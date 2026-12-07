@@ -26,6 +26,8 @@ venv/bin/python -m uvicorn app.main:app --reload
 
 Use Python 3.12 for a new backend environment; the pinned SQLAlchemy version fails to import under Python 3.15. If `venv` already exists, run the last command with its working `venv/bin/python` instead of an `uvicorn` executable that may point to another Python version. The API runs at `http://127.0.0.1:8000`, with interactive documentation at `/docs`. Its default database is `data/piggynest.db` at the repository root; `data/` is ignored by Git.
 
+**Private data vault (optional):** To keep `PiggyNest` public while versioning your personal `piggynest.db` in a separate **Private GitHub repository** (e.g., `../PiggyBank`), copy `backend/.env.example` to `backend/.env` (already gitignored) and set `PIGGYNEST_VAULT_DIR=../PiggyBank`. Relative paths resolve from the repository root, and an explicit `DATABASE_URL` takes precedence. See [private SQLite vault](docs/specs/data-sync-spec.md#private-sqlite-vault-piggynest_vault_dir) for single-writer Git backup rules.
+
 Start the frontend in another terminal:
 
 ```bash
@@ -38,7 +40,7 @@ Open `http://localhost:5173`. For account recovery email, configure the backend 
 
 ## CLI
 
-Run the root CLI from the repository root using the backend virtual environment. It goes through the same FastAPI routes as the browser with feature parity across account registration/recovery, PiggyBanks & Net Worth, transactions (view/add/edit/delete with category menu), same- and cross-currency PiggyBank transfers, category management, numeric reports, PNG chart export to `data/diagram/`, Settings & exchange rates, Excel backup export/import, and local DB inspection. When no local server is running, it automatically loads the local FastAPI app in-process so you do not need to start `uvicorn` first; if the local server is already running, it connects over HTTP. Its database inspector reads only the local development database.
+Run the root CLI from the repository root using the backend virtual environment. It goes through the same FastAPI routes as the browser with feature parity across account registration/recovery, PiggyBanks & Net Worth, transactions (view/add/edit/delete with category menu and converting single edits to Pending or Recurring), same- and cross-currency PiggyBank transfers, Pending Cart, Recurring Schedules, category management, numeric reports, PNG chart export to `data/diagram/`, Settings & exchange rates, Excel backup export/import, and local DB inspection. When no local server is running, it automatically loads the local FastAPI app in-process so you do not need to start `uvicorn` first; if the local server is already running, it connects over HTTP. Its database inspector reads only the local development database.
 
 ```bash
 source backend/venv/bin/activate

@@ -2,18 +2,19 @@
 
 ## Snapshot
 
-- Updated: 2026-12-03. Branch: `main`.
-- Stopping point: Implemented `Available Balance` (`Current Balance + Pending`) across `GET /api/v1/piggy-banks/{pb_id}/balance`, `Dashboard.tsx` (Total/Available Net Worth & PiggyBank cards), `PiggyBankView.tsx` (balance card), `cli.py`, and `docs/specs/pending-notifications-recurring-theme-spec.md`, plus backend/CLI tests and `REVIEW.md`.
-- Owner decisions already applied: label is `Available Balance` (with net pending summary or `No pending items`), shown across PiggyBankView, Dashboard cards, Total Net Worth, and CLI, always displayed side-by-side even when pending count is 0; default `1 SGD = 24.00 NTD` for new accounts; mobile polish, automatic rates, finance chatbot, and monthly budgets remain deferred in `TODO.md`.
-- Working tree: the owner's `.DS_Store` and `.vscode/settings.json` changes are unrelated; preserve them. Local `data/piggynest.db` and audit files are Git-ignored. Verify with `git status --short`; this handoff may be stale.
+- Updated: 2026-12-08. Branch: `main`.
+- Stopping point:
+  1. Added `PIGGYNEST_VAULT_DIR` support in `backend/app/core/config.py`, `cli.py`, and `backend/.env.example`, initialized local sibling `../PiggyBank` private ledger vault (`ChaoChienHung/PiggyBank`) with `piggynest.db`, configured gitignored `backend/.env` (`PIGGYNEST_VAULT_DIR=../PiggyBank`), and deleted `data/ludwig-taiwan-reconcile-20261121-174205.json` (while preserving `data/piggynest.db` and `data/backups/piggynest-before-ludwig-taiwan-reconcile-20261121-172911.db` as local fallbacks).
+  2. Added single-transaction edit conversion to **Pending** (`POST /api/v1/transactions/{id}/convert-to-pending`) and **Recurring** (`POST /api/v1/transactions/{id}/convert-to-recurring`) across backend, frontend (`PiggyBankView.tsx`), and `cli.py` (which also gained Pending Cart and Recurring Schedules menus), plus spec/doc updates and tests.
+- Working tree: the owner's `.DS_Store` change is unrelated; preserve it. `backend/.env` and `data/` remain Git-ignored. Verify with `git status --short`.
 
 ## In-progress work
 
-None. Await human review of `REVIEW.md`; begin the author-driven tasks in `TODO.md` when the owner reprioritizes them.
+None.
 
 ## Verification notes
 
-- Backend: `cd backend && venv/bin/python -m pytest tests -q` and frontend `npm run build && npm run lint` are the gates (see `AGENTS.md`); Node `tests/ledgerAnalytics.test.mjs` and `tests/reportMath.test.mjs` cover conversion through NTD, PiggyBank and bank transfers, empty calendar periods, year boundaries, and day/month/year aggregation.
-- Earlier isolated Playwright checks at 1280px and 390px covered navigation, invalid jump input, live rate changes, net worth hiding after reload, Dashboard chips and charts, Reports figures and PiggyBank preselection, and horizontal overflow; fixtures wrote no database rows, and the 61-row Bob pagination check cleaned up and restored Bob's 20-row page size.
-- A browser fixture with eight PiggyBanks and 30 categories verified menu search, scroll, fixed filter height, bulk actions, and matching Type/Date widths on desktop. Mobile was not reviewed for those fixes, per the owner's priority.
-- The custom calendar, FAB, and analytics-route changes passed build/lint only; Playwright and browser control were unavailable, so they await visual review in `REVIEW.md`. The FAB renders at the document root so page animations do not move its fixed-position anchor.
+- Backend: `cd backend && venv/bin/python -m pytest tests -q` (includes `test_config.py`, `test_cli.py`, and `test_pending_notifications_recurring.py`).
+- Frontend: `cd frontend && npm run lint && npm run build` and `node tests/ledgerAnalytics.test.mjs && node tests/reportMath.test.mjs`.
+- Vault check: `settings.VAULT_DIR` resolves to `../PiggyBank`, `sqlite3 -readonly ../PiggyBank/piggynest.db "PRAGMA integrity_check;"` returns `ok`.
+- Browser visual check for the Edit Transaction mode tabs (`One-time | Recurring | Pending`) on desktop/mobile was not run in this session.

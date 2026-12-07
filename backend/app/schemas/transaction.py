@@ -1,9 +1,16 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from datetime import datetime
+from datetime import date as _date, datetime
 from typing import List, Optional, Literal
 from app.core.money import to_minor_units
 
 EntryType = Literal['expense', 'income', 'withdrawal', 'deposit', 'transfer_out', 'transfer_in']
+
+
+def _validate_iso_date_optional(value: Optional[str]) -> Optional[str]:
+    if value is None or value == "":
+        return None
+    _date.fromisoformat(value[:10])
+    return value[:10]
 
 class TransactionCreate(BaseModel):
     """
@@ -84,3 +91,48 @@ class BulkCategoryUpdateRequest(BaseModel):
 class BulkDeleteRequest(BaseModel):
     """Schema for deleting multiple transactions at once."""
     transaction_ids: List[int] = Field(min_length=1)
+
+
+class TransactionConvertToPending(BaseModel):
+    """Schema for moving a settled single transaction into the Pending Cart."""
+    amount: Optional[float] = Field(default=None, allow_inf_nan=False)
+    type: Optional[EntryType] = None
+    category: Optional[str] = None
+    description: Optional[str] = None
+    expected_date: Optional[str] = None
+
+    @field_validator("amount")
+    @classmethod
+    def valid_amount(cls, value: Optional[float]) -> Optional[float]:
+        if value is not None:
+            to_minor_units(value)
+        return value
+
+    @field_validator("expected_date")
+    @classmethod
+    def valid_expected_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_iso_date_optional(value)
+
+
+class TransactionConvertToRecurring(BaseModel):
+    """Schema for converting a settled single transaction into a recurring schedule."""
+    amount: Optional[float] = Field(default=None, allow_inf_nan=False)
+    type: Optional[EntryType] = None
+    category: Optional[str] = None
+    description: Optional[str] = None
+    date: Optional[datetime] = None
+    frequency: Literal["daily", "weekly", "monthly", "yearly"] = "monthly"
+    interval: int = Field(default=1, ge=1, le=365)
+    end_date: Optional[str] = None
+
+    @field_validator("amount")
+    @classmethod
+    def valid_amount(cls, value: Optional[float]) -> Optional[float]:
+        if value is not None:
+            to_minor_units(value)
+        return value
+
+    @field_validator("end_date")
+    @classmethod
+    def valid_end_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_iso_date_optional(value)

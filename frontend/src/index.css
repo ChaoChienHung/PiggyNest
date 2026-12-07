@@ -2728,6 +2728,11 @@ table tr:last-child td:last-child {
   box-shadow: 0 4px 12px rgba(255, 141, 161, 0.28);
 }
 
+.tx-mode-tab:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
 .utility-tab-count {
   display: inline-flex;
   align-items: center;
