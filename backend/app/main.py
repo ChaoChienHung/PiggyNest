@@ -11,6 +11,8 @@ from app.api.v1 import (
     pending_transactions,
     notifications,
     recurring,
+    planning,
+    notes,
 )
 from app.core.config import settings
 from app.db.base import engine
@@ -85,6 +87,16 @@ app.include_router(
     recurring.router,
     prefix=f"{settings.API_V1_PREFIX}/recurring",
     tags=["Recurring Transactions"],
+)
+app.include_router(
+    planning.router,
+    prefix=f"{settings.API_V1_PREFIX}/planning",
+    tags=["Monthly Planning"],
+)
+app.include_router(
+    notes.router,
+    prefix=f"{settings.API_V1_PREFIX}/notes",
+    tags=["Finance Notes"],
 )
 
 @app.get("/")

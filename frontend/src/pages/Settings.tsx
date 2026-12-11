@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/useAuth';
 import { useTheme, type ThemeMode } from '../context/ThemeContext';
 import { authApi } from '../api/auth';
-import { User, AlertTriangle, Download, Upload, LayoutList } from 'lucide-react';
+import { User, AlertTriangle, Download, Upload, LayoutList, SlidersHorizontal } from 'lucide-react';
 import { backupApi } from '../api/backup';
 import { getApiError } from '../api/client';
 import type { User as UserProfile } from '../types';
@@ -41,6 +41,27 @@ export const Settings = () => {
     const [displayMessage, setDisplayMessage] = useState('');
     const [displayError, setDisplayError] = useState('');
     const [isSavingDisplay, setIsSavingDisplay] = useState(false);
+    const [moduleMessage, setModuleMessage] = useState('');
+    const [moduleError, setModuleError] = useState('');
+    const [isSavingModule, setIsSavingModule] = useState(false);
+
+    const toggleModule = async (
+        field: 'monthly_planning_enabled' | 'finance_notes_enabled',
+        nextValue: boolean,
+    ) => {
+        setModuleMessage('');
+        setModuleError('');
+        setIsSavingModule(true);
+        try {
+            const updatedUser = await authApi.updateFeatureFlags({ [field]: nextValue });
+            updateUser(updatedUser);
+            setModuleMessage('Module preferences saved.');
+        } catch (err: unknown) {
+            setModuleError(getApiError(err, 'Could not update module setting.'));
+        } finally {
+            setIsSavingModule(false);
+        }
+    };
 
     const saveDisplay = async (save: () => Promise<UserProfile>) => {
         setDisplayMessage('');
@@ -282,6 +303,57 @@ export const Settings = () => {
                             {rateErrors[currency] && <span id={`rate-error-${currency}`} className="text-sm text-danger" role="alert">{rateErrors[currency]}</span>}
                         </div>;
                     })}
+                </div>
+            </div>
+
+            <div className="glass-panel p-8 mb-8">
+                <h2 className="text-xl font-semibold mb-2 flex items-center gap-2">
+                    <SlidersHorizontal size={20} className="text-accent-primary" /> Optional Modules
+                </h2>
+                <p className="text-text-secondary text-sm mb-6">
+                    Enable extra planning tools when you want them. Turning a module off only hides it; your saved data stays intact.
+                </p>
+                {moduleMessage && <p className="mb-4 text-success" role="status">{moduleMessage}</p>}
+                {moduleError && <p className="mb-4 text-danger" role="alert">{moduleError}</p>}
+                <div className="module-toggle-list">
+                    <label className="module-toggle-row" htmlFor="toggle-monthly-planning">
+                        <div>
+                            <div className="module-toggle-title">Monthly Savings &amp; Budget Planning</div>
+                            <p className="text-xs text-muted">
+                                Allocate monthly income percentages to savings and spending buckets with live progress bars.
+                            </p>
+                        </div>
+                        <span className="toggle-switch">
+                            <input
+                                id="toggle-monthly-planning"
+                                type="checkbox"
+                                role="switch"
+                                checked={Boolean(user?.monthly_planning_enabled)}
+                                disabled={isSavingModule}
+                                onChange={(event) => toggleModule('monthly_planning_enabled', event.target.checked)}
+                            />
+                            <span className="toggle-switch-slider" aria-hidden="true" />
+                        </span>
+                    </label>
+                    <label className="module-toggle-row" htmlFor="toggle-finance-notes">
+                        <div>
+                            <div className="module-toggle-title">Finance Notes</div>
+                            <p className="text-xs text-muted">
+                                Keep personal financial rules, monthly review reflections, and pin important notes to the top.
+                            </p>
+                        </div>
+                        <span className="toggle-switch">
+                            <input
+                                id="toggle-finance-notes"
+                                type="checkbox"
+                                role="switch"
+                                checked={Boolean(user?.finance_notes_enabled)}
+                                disabled={isSavingModule}
+                                onChange={(event) => toggleModule('finance_notes_enabled', event.target.checked)}
+                            />
+                            <span className="toggle-switch-slider" aria-hidden="true" />
+                        </span>
+                    </label>
                 </div>
             </div>
 

@@ -8,6 +8,8 @@ export interface User {
   date_format: string;
   display_currency: string;
   net_worth_hidden: boolean;
+  monthly_planning_enabled?: boolean;
+  finance_notes_enabled?: boolean;
 }
 
 export interface PiggyBank {
@@ -97,4 +99,49 @@ export interface Balance {
   pending_count: number;
   available_balance: number;
   transaction_count: number;
+}
+
+export type IncomeMode = 'actual' | 'manual';
+
+export interface PlanAllocation {
+  id?: number;
+  name: string;
+  percentage: number;
+  categories: string[];
+  sort_order?: number;
+}
+
+export interface MonthlyPlan {
+  exists: boolean;
+  income_mode: IncomeMode;
+  manual_income: number | null;
+  savings_target_pct: number;
+  allocations: PlanAllocation[];
+  updated_at?: string | null;
+}
+
+export interface MonthlyPlanPayload {
+  income_mode: IncomeMode;
+  manual_income: number | null;
+  savings_target_pct: number;
+  allocations: Array<{
+    name: string;
+    percentage: number;
+    categories: string[];
+  }>;
+}
+
+export interface FinanceNote {
+  id: number;
+  title: string;
+  content: string;
+  is_pinned: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface FinanceNotePayload {
+  title: string;
+  content: string;
+  is_pinned: boolean;
 }

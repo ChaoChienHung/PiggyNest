@@ -13,6 +13,8 @@ const PiggyBankView = lazy(() => import('./pages/PiggyBankView').then(m => ({ de
 const SettingsDialog = lazy(() => import('./components/SettingsDialog').then(m => ({ default: m.SettingsDialog })));
 const Reports = lazy(() => import('./pages/Reports').then(m => ({ default: m.Reports })));
 const Analysis = lazy(() => import('./pages/Analysis').then(m => ({ default: m.Analysis })));
+const Planning = lazy(() => import('./pages/Planning').then(m => ({ default: m.Planning })));
+const FinanceNotes = lazy(() => import('./pages/FinanceNotes').then(m => ({ default: m.FinanceNotes })));
 
 const RouteFallback = () => (
   <div className="container" style={{ textAlign: 'center', marginTop: '4rem' }}>
@@ -46,6 +48,8 @@ function App() {
                   <Route path="/settings" element={<SettingsRoute />} />
                   <Route path="/reports" element={<Reports />} />
                   <Route path="/analysis" element={<Analysis />} />
+                  <Route path="/planning" element={<Planning />} />
+                  <Route path="/notes" element={<FinanceNotes />} />
                 </Route>
 
                 {/* Fallback */}

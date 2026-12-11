@@ -2,10 +2,11 @@
 
 ## Snapshot
 
-- Updated: 2026-12-08. Branch: `main`.
+- Updated: 2026-12-11. Branch: `main`.
 - Stopping point:
-  1. Added `PIGGYNEST_VAULT_DIR` support in `backend/app/core/config.py`, `cli.py`, and `backend/.env.example`, initialized local sibling `../PiggyBank` private ledger vault (`ChaoChienHung/PiggyBank`) with `piggynest.db`, configured gitignored `backend/.env` (`PIGGYNEST_VAULT_DIR=../PiggyBank`), and deleted `data/ludwig-taiwan-reconcile-20261121-174205.json` (while preserving `data/piggynest.db` and `data/backups/piggynest-before-ludwig-taiwan-reconcile-20261121-172911.db` as local fallbacks).
-  2. Added single-transaction edit conversion to **Pending** (`POST /api/v1/transactions/{id}/convert-to-pending`) and **Recurring** (`POST /api/v1/transactions/{id}/convert-to-recurring`) across backend, frontend (`PiggyBankView.tsx`), and `cli.py` (which also gained Pending Cart and Recurring Schedules menus), plus spec/doc updates and tests.
+  1. Added optional **Monthly Savings & Budget Planning** and **Finance Notes** modules gated by two independent per-user Settings toggles (`monthly_planning_enabled`, `finance_notes_enabled`, defaulting to `false`).
+  2. Backend (`0004_planning_and_notes` Alembic migration): added `monthly_plans`, `plan_allocations`, and `finance_notes` tables, schemas (`backend/app/schemas/planning.py`), user-scoped routers (`/api/v1/planning/plan`, `/api/v1/notes`), `PUT /api/v1/auth/me` flag persistence, and `DELETE /api/v1/auth/me` cleanup, plus `backend/tests/test_planning_and_notes.py`.
+  3. Frontend: added Optional Modules toggles in `Settings.tsx`, conditional quick-links in `FloatingTools.tsx`, `/planning` (`Planning.tsx` + `planningMath.ts` excluding internal PiggyBank transfers), and `/notes` (`FinanceNotes.tsx` with search, pin/unpin, and delete confirmation).
 - Working tree: the owner's `.DS_Store` change is unrelated; preserve it. `backend/.env` and `data/` remain Git-ignored. Verify with `git status --short`.
 
 ## In-progress work
@@ -14,7 +15,6 @@ None.
 
 ## Verification notes
 
-- Backend: `cd backend && venv/bin/python -m pytest tests -q` (includes `test_config.py`, `test_cli.py`, and `test_pending_notifications_recurring.py`).
-- Frontend: `cd frontend && npm run lint && npm run build` and `node tests/ledgerAnalytics.test.mjs && node tests/reportMath.test.mjs`.
-- Vault check: `settings.VAULT_DIR` resolves to `../PiggyBank`, `sqlite3 -readonly ../PiggyBank/piggynest.db "PRAGMA integrity_check;"` returns `ok`.
-- Browser visual check for the Edit Transaction mode tabs (`One-time | Recurring | Pending`) on desktop/mobile was not run in this session.
+- Backend: `cd backend && venv/bin/python -m pytest tests -q` -> `94 passed` (includes `test_planning_and_notes.py` and `test_migrations.py` at revision `0004_planning_and_notes`).
+- Frontend: `cd frontend && node tests/planningMath.test.mjs && node tests/ledgerAnalytics.test.mjs && node tests/reportMath.test.mjs` passed; `npm run lint` and `npm run build` passed.
+- Browser visual check for Settings Optional Modules toggles, `/planning`, and `/notes` on desktop/mobile was not run in this session.

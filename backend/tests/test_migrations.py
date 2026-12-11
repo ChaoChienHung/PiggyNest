@@ -5,7 +5,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from app.db.migrations import _build_alembic_config, run_migrations
 
-HEAD_REVISION = "0003_pending_notif_recurring"
+HEAD_REVISION = "0004_planning_and_notes"
 
 
 EXPECTED_TABLES = {
@@ -19,6 +19,9 @@ EXPECTED_TABLES = {
     "notifications",
     "recurring_rules",
     "recurring_executions",
+    "monthly_plans",
+    "plan_allocations",
+    "finance_notes",
     "alembic_version",
 }
 
@@ -39,6 +42,8 @@ def test_run_migrations_on_fresh_database(tmp_path):
     assert version == HEAD_REVISION
     pb_cols = {col["name"] for col in inspect(engine).get_columns("piggy_banks")}
     assert "is_pinned" in pb_cols
+    user_cols = {col["name"] for col in inspect(engine).get_columns("users")}
+    assert {"monthly_planning_enabled", "finance_notes_enabled"}.issubset(user_cols)
     engine.dispose()
 
 

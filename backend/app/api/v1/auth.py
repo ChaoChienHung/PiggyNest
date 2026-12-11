@@ -17,6 +17,7 @@ from app.core.config import settings
 from app.core.recovery_email import mail_is_configured, send_recovery_email
 from app.models.recovery import RecoveryChallenge
 from app.models.currency_rate import CurrencyRate
+from app.models.planning import MonthlyPlan, PlanAllocation, FinanceNote
 from app.domain.default_rates import DEFAULT_SGD_TO_NTD
 from app.schemas.recovery import PasswordResetConfirm, RecoveryEmail
 from app.api.deps import get_current_user
@@ -205,6 +206,10 @@ def update_user(
         current_user.display_currency = user_in.display_currency
     if user_in.net_worth_hidden is not None:
         current_user.net_worth_hidden = user_in.net_worth_hidden
+    if user_in.monthly_planning_enabled is not None:
+        current_user.monthly_planning_enabled = user_in.monthly_planning_enabled
+    if user_in.finance_notes_enabled is not None:
+        current_user.finance_notes_enabled = user_in.finance_notes_enabled
     db.commit()
     db.refresh(current_user)
     return current_user
@@ -255,6 +260,14 @@ def delete_user(
     db.query(Category).filter(Category.user_id == current_user.id).delete(synchronize_session=False)
     db.query(CurrencyRate).filter(CurrencyRate.user_id == current_user.id).delete(synchronize_session=False)
     db.query(RecoveryChallenge).filter(RecoveryChallenge.user_id == current_user.id).delete(synchronize_session=False)
+    plan_ids = [
+        row[0]
+        for row in db.query(MonthlyPlan.id).filter(MonthlyPlan.user_id == current_user.id).all()
+    ]
+    if plan_ids:
+        db.query(PlanAllocation).filter(PlanAllocation.plan_id.in_(plan_ids)).delete(synchronize_session=False)
+        db.query(MonthlyPlan).filter(MonthlyPlan.user_id == current_user.id).delete(synchronize_session=False)
+    db.query(FinanceNote).filter(FinanceNote.user_id == current_user.id).delete(synchronize_session=False)
     
     db.delete(current_user)
     db.commit()
