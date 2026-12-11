@@ -79,6 +79,14 @@ export const authApi = {
         return data;
     },
 
+    updateFeatureFlags: async (flags: {
+        monthly_planning_enabled?: boolean;
+        finance_notes_enabled?: boolean;
+    }): Promise<User> => {
+        const { data } = await apiClient.put('/auth/me', flags);
+        return data;
+    },
+
     /**
      * Permanently deletes the authenticated user and ALL of their associated data.
      */
