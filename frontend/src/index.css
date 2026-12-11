@@ -1255,7 +1255,7 @@ table tr:last-child td:last-child {
 @media (min-width: 900px) and (max-width: 1363px) {
   .page-layout-container.with-floating-tools { padding-right: clamp(1.5rem, calc(706px - 50vw), 106px); }
 }
-.analysis-page > .dashboard-title { margin: 1.25rem 0 2rem; }
+.analysis-page > .dashboard-title { margin: 0 0 2rem; }
 
 .transaction-compact-select {
   width: fit-content;
@@ -1822,7 +1822,7 @@ table tr:last-child td:last-child {
   font-size: 2.5rem !important;
   font-weight: 800 !important;
   color: var(--text-primary) !important;
-  margin: 0 !important;
+  margin: 0;
   line-height: 1.2 !important;
 }
 
