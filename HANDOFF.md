@@ -8,7 +8,7 @@
 
 ## In-progress work
 
-None. Backups of the owner's vault DB before migrations are in `data/` (git-ignored): `piggynest-before-0005-repair-20261213.db`, `piggynest-before-0006-20261213.db`. See `docs/agents/provenance.md` for the `--reload` auto-migration pitfall.
+None. The only live DB is the vault `../PiggyBank/piggynest.db`; at the owner's request the stale `data/piggynest.db` and the pre-migration backups were moved to the macOS Trash on 2026-12-13. The `PiggyBank` GitHub repo was found public (its first commit holds `piggynest.db`); the owner made it private on 2026-12-13, and the vault was then pushed as `8329761`. See `docs/agents/provenance.md` for the `--reload` auto-migration pitfall.
 
 ## Verification notes
 
