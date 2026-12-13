@@ -2,19 +2,18 @@
 
 ## Snapshot
 
-- Updated: 2026-12-11. Branch: `main`.
-- Stopping point:
-  1. Added optional **Monthly Savings & Budget Planning** and **Finance Notes** modules gated by two independent per-user Settings toggles (`monthly_planning_enabled`, `finance_notes_enabled`, defaulting to `false`).
-  2. Backend (`0004_planning_and_notes` Alembic migration): added `monthly_plans`, `plan_allocations`, and `finance_notes` tables, schemas (`backend/app/schemas/planning.py`), user-scoped routers (`/api/v1/planning/plan`, `/api/v1/notes`), `PUT /api/v1/auth/me` flag persistence, and `DELETE /api/v1/auth/me` cleanup, plus `backend/tests/test_planning_and_notes.py`.
-  3. Frontend: added Optional Modules toggles in `Settings.tsx`, conditional quick-links in `FloatingTools.tsx`, `/planning` (`Planning.tsx` + `planningMath.ts` excluding internal PiggyBank transfers), and `/notes` (`FinanceNotes.tsx` with search, pin/unpin, and delete confirmation).
-- Working tree: the owner's `.DS_Store` change is unrelated; preserve it. `backend/.env` and `data/` remain Git-ignored. Verify with `git status --short`.
+- Updated: 2026-12-13. Branch: `main`. Nothing committed.
+- Stopping point: Budget Planning reworked (owner-approved design; contract in `docs/specs/planning-spec.md`):
+  1. Alembic `0005_plan_period_start_amounts`: plans get `name`, `period` (daily/weekly/monthly/yearly), `start_date`; `user_id` no longer unique (API still serves one plan); items are caps with `percentage` **or** `amount_minor`; old `savings_target_pct` folded into a `Savings` item.
+  2. Frontend: cycles counted from the start date, cumulative rollover report chart (surplus and overspend carry over), planned-share pie with Daily/Weekly/Monthly/Yearly conversion (year = 12 months = 365 days, week = 7 days), editor for cycle, start date, % or fixed amount (needs expected income).
+- Working tree: the owner's `.DS_Store` change is unrelated; preserve it. Verify with `git status --short`.
 
 ## In-progress work
 
-None.
+None. (2026-12-13: the owner's `uvicorn --reload` had auto-applied an abandoned intermediate `0005` revision to `../PiggyBank/piggynest.db`; with approval it was backed up to `data/piggynest-before-0005-repair-20261213.db` and repaired to `0005_plan_period_start_amounts`, with 2,767 transactions unchanged and integrity ok. The owner must restart that backend. See `docs/agents/provenance.md`.)
 
 ## Verification notes
 
-- Backend: `cd backend && venv/bin/python -m pytest tests -q` -> `94 passed` (includes `test_planning_and_notes.py` and `test_migrations.py` at revision `0004_planning_and_notes`).
-- Frontend: `cd frontend && node tests/planningMath.test.mjs && node tests/ledgerAnalytics.test.mjs && node tests/reportMath.test.mjs` passed; `npm run lint` and `npm run build` passed.
-- Browser visual check for Settings Optional Modules toggles, `/planning`, and `/notes` on desktop/mobile was not run in this session.
+- Backend `pytest tests -q` -> `96 passed`; frontend `npm run lint`, `npm run build`, `planningMath`/`ledgerAnalytics`/`reportMath` tests passed.
+- Browser (temp DB, separate ports 8765/5199): owner's example plan created through the editor; report, rollover, cycle switching, and pie conversion (monthly 5,000 -> weekly 1,150.68) checked on desktop and 375 px mobile; no console errors. Dark mode not checked.
+- README's Bob email `bob@piggynest.test` is rejected by the backend email validator (`.test` is reserved); manual testing used `bob@example.com`.

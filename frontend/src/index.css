@@ -3173,6 +3173,141 @@ table tr:last-child td:last-child {
   max-width: 22rem;
 }
 
+.planning-size-field {
+  flex: 0 1 11rem;
+}
+
+.planning-pie-card,
+.planning-report-card {
+  padding: 1.5rem;
+}
+
+.planning-pie-header,
+.planning-report-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.planning-pie-body {
+  display: grid;
+  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: center;
+}
+
+.planning-pie-plot {
+  height: 260px;
+  width: 100%;
+}
+
+.planning-pie-legend,
+.planning-report-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.planning-pie-legend li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 0.6rem;
+  align-items: center;
+  font-size: 0.92rem;
+}
+
+.planning-pie-legend li.is-unplanned {
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.planning-pie-legend-name,
+.planning-report-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planning-pie-legend-pct {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.planning-pie-legend-amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  min-width: 6.5rem;
+}
+
+.planning-report-total {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.15rem;
+}
+
+.planning-report-plot {
+  width: 100%;
+  margin-bottom: 1rem;
+}
+
+.planning-report-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--glass-border);
+  font-size: 0.92rem;
+}
+
+.planning-report-list li:last-child {
+  border-bottom: none;
+}
+
+@media (max-width: 640px) {
+  .planning-pie-card,
+  .planning-report-card {
+    padding: 1rem;
+  }
+
+  .planning-pie-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .planning-pie-plot {
+    height: 220px;
+  }
+
+  .planning-report-total {
+    align-items: flex-start;
+  }
+
+  .planning-report-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .planning-report-list li > .text-xs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .planning-pie-legend-amount {
+    min-width: 0;
+  }
+
+  .planning-size-field {
+    flex: 1 1 100%;
+  }
+}
+
 /* ==========================================================================
    Finance Notes
    ========================================================================== */

@@ -5,7 +5,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from app.db.migrations import _build_alembic_config, run_migrations
 
-HEAD_REVISION = "0004_planning_and_notes"
+HEAD_REVISION = "0005_plan_period_start_amounts"
 
 
 EXPECTED_TABLES = {
@@ -146,4 +146,66 @@ def test_alembic_downgrade_and_reupgrade(tmp_path):
         command.upgrade(cfg, "head")
 
     assert EXPECTED_TABLES.issubset(set(inspect(engine).get_table_names()))
+    engine.dispose()
+
+
+def test_0005_folds_savings_target_into_allocation_and_round_trips(tmp_path):
+    db_path = tmp_path / "plan0005.db"
+    engine = create_engine(f"sqlite:///{db_path}")
+    cfg = _build_alembic_config(engine)
+
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0004_planning_and_notes")
+        conn.exec_driver_sql(
+            "INSERT INTO users (id, username, email, hashed_password) VALUES (1, 'a', 'a@example.com', 'h')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO users (id, username, email, hashed_password) VALUES (2, 'b', 'b@example.com', 'h')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO monthly_plans (id, user_id, income_mode, savings_target_pct, created_at) "
+            "VALUES (1, 1, 'actual', 25, '2026-12-11 23:00:00')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO monthly_plans (id, user_id, income_mode, savings_target_pct) VALUES (2, 2, 'actual', 0)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO plan_allocations (plan_id, name, percentage, categories_json, sort_order) "
+            "VALUES (1, 'Essentials', 50, '[\"Food\"]', 0)"
+        )
+
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
+
+    with engine.connect() as conn:
+        plans = conn.execute(text("SELECT id, name, period, start_date FROM monthly_plans ORDER BY id")).fetchall()
+        items = conn.execute(
+            text("SELECT plan_id, name, percentage, amount_minor, sort_order FROM plan_allocations ORDER BY plan_id, sort_order")
+        ).fetchall()
+    assert [tuple(row[:3]) for row in plans] == [(1, "My Plan", "monthly"), (2, "My Plan", "monthly")]
+    assert str(plans[0][3]) == "2026-12-01"
+    assert all(str(row[3]).endswith("-01") for row in plans)
+    assert [(r[0], r[1], float(r[2]), r[3], r[4]) for r in items] == [
+        (1, "Savings", 25.0, None, 0),
+        (1, "Essentials", 50.0, None, 1),
+    ]
+    plan_cols = {col["name"] for col in inspect(engine).get_columns("monthly_plans")}
+    assert "savings_target_pct" not in plan_cols
+
+    # The schema now allows a second plan for the same user.
+    with engine.begin() as conn:
+        conn.exec_driver_sql("INSERT INTO monthly_plans (user_id, name, start_date) VALUES (1, 'Second', '2027-01-01')")
+        conn.exec_driver_sql("DELETE FROM monthly_plans WHERE name = 'Second'")
+
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0004_planning_and_notes")
+
+    with engine.connect() as conn:
+        restored = conn.execute(text("SELECT id, savings_target_pct FROM monthly_plans ORDER BY id")).fetchall()
+        names = conn.execute(text("SELECT name FROM plan_allocations ORDER BY sort_order")).scalars().all()
+    assert [(r[0], float(r[1])) for r in restored] == [(1, 25.0), (2, 0.0)]
+    assert names == ["Essentials"]
     engine.dispose()

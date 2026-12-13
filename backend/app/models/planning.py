@@ -1,8 +1,8 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -10,19 +10,23 @@ from app.db.base import Base
 
 
 class MonthlyPlan(Base):
-    """Per-user monthly income allocation and savings goal configuration."""
+    """Per-user budget plan with a cadence (daily/weekly/monthly/yearly) counted from ``start_date``.
+
+    The table keeps its historical ``monthly_plans`` name. ``user_id`` is not unique so a user
+    may own several plans later; the API currently serves one plan per user.
+    """
 
     __tablename__ = "monthly_plans"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True, nullable=False
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
+    name: Mapped[str] = mapped_column(String(100), nullable=False, default="My Plan", server_default="My Plan")
+    period: Mapped[str] = mapped_column(String(20), nullable=False, default="monthly", server_default="monthly")
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
     income_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="actual", server_default="actual")
     manual_income_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
-    savings_target_pct: Mapped[Decimal] = mapped_column(
-        Numeric(5, 2), nullable=False, default=Decimal("20.00"), server_default="20.00"
-    )
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -35,7 +39,11 @@ class MonthlyPlan(Base):
 
 
 class PlanAllocation(Base):
-    """Named spending bucket with percentage target and mapped transaction categories."""
+    """One plan item: a budget cap ("at most") per plan period, measured by mapped categories.
+
+    Exactly one of ``percentage`` (share of the period's income base) or ``amount_minor``
+    (fixed amount per plan period; requires a manual expected income) is set.
+    """
 
     __tablename__ = "plan_allocations"
 
@@ -44,7 +52,8 @@ class PlanAllocation(Base):
         Integer, ForeignKey("monthly_plans.id", ondelete="CASCADE"), index=True, nullable=False
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
-    percentage: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    percentage: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2), nullable=True)
+    amount_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     categories_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Optional
 
@@ -7,6 +7,9 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from app.core.money import to_minor_units
 
 IncomeMode = Literal["actual", "manual"]
+PlanPeriod = Literal["daily", "weekly", "monthly", "yearly"]
+
+HUNDRED = Decimal("100")
 
 
 def _validate_percentage(value: Decimal, *, allow_zero: bool) -> Decimal:
@@ -15,33 +18,52 @@ def _validate_percentage(value: Decimal, *, allow_zero: bool) -> Decimal:
     if value != value.quantize(Decimal("0.01")):
         raise ValueError("Percentage must have at most two decimal places")
     if allow_zero:
-        if value < Decimal("0") or value > Decimal("100"):
+        if value < Decimal("0") or value > HUNDRED:
             raise ValueError("Percentage must be between 0 and 100")
     else:
-        if value <= Decimal("0") or value > Decimal("100"):
+        if value <= Decimal("0") or value > HUNDRED:
             raise ValueError("Percentage must be greater than 0 and at most 100")
     return value
 
 
+def _trim_name(value: str, label: str) -> str:
+    trimmed = value.strip()
+    if not trimmed:
+        raise ValueError(f"{label} cannot be empty")
+    if len(trimmed) > 100:
+        raise ValueError(f"{label} must be at most 100 characters")
+    return trimmed
+
+
 class PlanAllocationIn(BaseModel):
+    """A budget cap sized either as a percentage of income or as a fixed amount per plan period."""
+
     name: str = Field(..., max_length=100)
-    percentage: Decimal
+    percentage: Optional[Decimal] = None
+    amount: Optional[Decimal] = None
     categories: list[str] = Field(default_factory=list)
 
     @field_validator("name")
     @classmethod
     def validate_name(cls, value: str) -> str:
-        trimmed = value.strip()
-        if not trimmed:
-            raise ValueError("Allocation name cannot be empty")
-        if len(trimmed) > 100:
-            raise ValueError("Allocation name must be at most 100 characters")
-        return trimmed
+        return _trim_name(value, "Allocation name")
 
     @field_validator("percentage")
     @classmethod
-    def validate_percentage(cls, value: Decimal) -> Decimal:
+    def validate_percentage(cls, value: Optional[Decimal]) -> Optional[Decimal]:
+        if value is None:
+            return None
         return _validate_percentage(value, allow_zero=False)
+
+    @field_validator("amount")
+    @classmethod
+    def validate_amount(cls, value: Optional[Decimal]) -> Optional[Decimal]:
+        if value is None:
+            return None
+        if value <= Decimal("0"):
+            raise ValueError("Allocation amount must be greater than 0")
+        to_minor_units(value)
+        return value
 
     @field_validator("categories")
     @classmethod
@@ -58,20 +80,34 @@ class PlanAllocationIn(BaseModel):
                 cleaned.append(trimmed)
         return cleaned
 
+    @model_validator(mode="after")
+    def validate_size(self) -> "PlanAllocationIn":
+        if (self.percentage is None) == (self.amount is None):
+            raise ValueError(f"Allocation '{self.name}' needs exactly one of percentage or amount")
+        return self
+
 
 class PlanAllocationResponse(BaseModel):
     id: int
     name: str
-    percentage: float
+    percentage: Optional[float]
+    amount: Optional[float]
     categories: list[str]
     sort_order: int
 
 
 class MonthlyPlanUpdate(BaseModel):
+    name: str = Field(default="My Plan", max_length=100)
+    period: PlanPeriod = "monthly"
+    start_date: date = Field(default_factory=date.today)
     income_mode: IncomeMode = "actual"
     manual_income: Optional[Decimal] = None
-    savings_target_pct: Decimal = Decimal("20.00")
     allocations: list[PlanAllocationIn] = Field(default_factory=list)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return _trim_name(value, "Plan name")
 
     @field_validator("manual_income")
     @classmethod
@@ -83,22 +119,24 @@ class MonthlyPlanUpdate(BaseModel):
         to_minor_units(value)
         return value
 
-    @field_validator("savings_target_pct")
-    @classmethod
-    def validate_savings_target(cls, value: Decimal) -> Decimal:
-        return _validate_percentage(value, allow_zero=True)
-
     @model_validator(mode="after")
     def validate_plan_totals_and_uniqueness(self) -> "MonthlyPlanUpdate":
         if self.income_mode == "manual":
             if self.manual_income is None or self.manual_income <= Decimal("0"):
                 raise ValueError("Manual income must be greater than 0 when income_mode is 'manual'")
 
-        total_pct = self.savings_target_pct + sum(
-            (item.percentage for item in self.allocations), Decimal("0")
-        )
-        if total_pct > Decimal("100.00"):
-            raise ValueError("Savings target plus allocation percentages cannot exceed 100%")
+        has_fixed = any(item.amount is not None for item in self.allocations)
+        if has_fixed and self.income_mode != "manual":
+            raise ValueError("Fixed-amount allocations require income_mode 'manual' with an expected income")
+
+        total_pct = Decimal("0")
+        for item in self.allocations:
+            if item.percentage is not None:
+                total_pct += item.percentage
+            elif item.amount is not None and self.manual_income:
+                total_pct += item.amount * HUNDRED / self.manual_income
+        if total_pct > HUNDRED:
+            raise ValueError("Allocations cannot exceed 100% of the income base")
 
         seen_names: set[str] = set()
         seen_categories: dict[str, str] = {}
@@ -121,9 +159,12 @@ class MonthlyPlanUpdate(BaseModel):
 
 class MonthlyPlanResponse(BaseModel):
     exists: bool
+    id: Optional[int] = None
+    name: str
+    period: PlanPeriod
+    start_date: date
     income_mode: IncomeMode
     manual_income: Optional[float]
-    savings_target_pct: float
     allocations: list[PlanAllocationResponse]
     updated_at: Optional[datetime] = None
 

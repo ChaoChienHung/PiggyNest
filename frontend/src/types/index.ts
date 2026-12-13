@@ -102,31 +102,41 @@ export interface Balance {
 }
 
 export type IncomeMode = 'actual' | 'manual';
+export type PlanPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
+/** One plan item, a budget cap: exactly one of `percentage` (share of income) or `amount` (per plan period). */
 export interface PlanAllocation {
   id?: number;
   name: string;
-  percentage: number;
+  percentage: number | null;
+  amount: number | null;
   categories: string[];
   sort_order?: number;
 }
 
 export interface MonthlyPlan {
   exists: boolean;
+  id?: number | null;
+  name: string;
+  period: PlanPeriod;
+  /** `YYYY-MM-DD`; cycles are counted from this date. */
+  start_date: string;
   income_mode: IncomeMode;
   manual_income: number | null;
-  savings_target_pct: number;
   allocations: PlanAllocation[];
   updated_at?: string | null;
 }
 
 export interface MonthlyPlanPayload {
+  name: string;
+  period: PlanPeriod;
+  start_date: string;
   income_mode: IncomeMode;
   manual_income: number | null;
-  savings_target_pct: number;
   allocations: Array<{
     name: string;
-    percentage: number;
+    percentage: number | null;
+    amount: number | null;
     categories: string[];
   }>;
 }

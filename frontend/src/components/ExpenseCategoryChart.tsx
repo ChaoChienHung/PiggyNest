@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { formatMoney } from '../utils/money';
+import { CATEGORY_COLORS } from '../utils/chartColors';
 import { categoryPercentTenths, type CategoryAmount } from '../utils/categoryPercentages';
 
-const COLORS = ['#ff8da1', '#ffd166', '#ffb703', '#ff5e7e', '#ffc2d1', '#f59e0b', '#ec4899', '#8b5cf6'];
+const COLORS = CATEGORY_COLORS;
 
 interface ExpenseCategoryChartProps {
     data: CategoryAmount[];
