@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { NotebookPen, Pin, Plus, Save, Search, Target, Trash2 } from 'lucide-react';
+import { NotebookPen, Pencil, Pin, Plus, Save, Search, Target, Trash2, X } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
-import { authApi } from '../api/auth';
 import { getApiError } from '../api/client';
 import { notesApi } from '../api/notes';
 import type { FinanceNote } from '../types';
 import { asDateFormat, formatDate } from '../utils/dates';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { FloatingTools } from '../components/FloatingTools';
+import { MarkdownView } from '../components/MarkdownView';
+import { markdownPreview } from '../utils/markdown';
 
 const sortNotes = (items: FinanceNote[]) =>
     [...items].sort((a, b) => {
@@ -20,9 +21,8 @@ const sortNotes = (items: FinanceNote[]) =>
     });
 
 export const FinanceNotes = () => {
-    const { user, updateUser } = useAuth();
+    const { user } = useAuth();
     const dateFormat = asDateFormat(user?.date_format);
-    const isEnabled = Boolean(user?.finance_notes_enabled);
 
     const [notes, setNotes] = useState<FinanceNote[]>([]);
     const [loading, setLoading] = useState(true);
@@ -33,11 +33,11 @@ export const FinanceNotes = () => {
     const [draftTitle, setDraftTitle] = useState('');
     const [draftContent, setDraftContent] = useState('');
     const [draftPinned, setDraftPinned] = useState(false);
+    const [editing, setEditing] = useState(false);
 
     const [saving, setSaving] = useState(false);
     const [saveMessage, setSaveMessage] = useState('');
     const [saveError, setSaveError] = useState('');
-    const [enabling, setEnabling] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState<FinanceNote | null>(null);
 
     const loadNoteIntoEditor = useCallback((note: FinanceNote) => {
@@ -45,6 +45,7 @@ export const FinanceNotes = () => {
         setDraftTitle(note.title);
         setDraftContent(note.content);
         setDraftPinned(note.is_pinned);
+        setEditing(false);
         setSaveError('');
         setSaveMessage('');
     }, []);
@@ -54,15 +55,12 @@ export const FinanceNotes = () => {
         setDraftTitle('');
         setDraftContent('');
         setDraftPinned(false);
+        setEditing(true);
         setSaveError('');
         setSaveMessage('');
     }, []);
 
     useEffect(() => {
-        if (!isEnabled) {
-            setLoading(false);
-            return;
-        }
         let active = true;
         setLoading(true);
         setError('');
@@ -84,7 +82,7 @@ export const FinanceNotes = () => {
                 if (active) setLoading(false);
             });
         return () => { active = false; };
-    }, [isEnabled, loadNoteIntoEditor]);
+    }, [loadNoteIntoEditor]);
 
     const selectedNote = useMemo(
         () => (typeof selectedId === 'number' ? notes.find(n => n.id === selectedId) ?? null : null),
@@ -116,14 +114,14 @@ export const FinanceNotes = () => {
     const pinnedNotes = useMemo(() => filteredNotes.filter(n => n.is_pinned), [filteredNotes]);
     const regularNotes = useMemo(() => filteredNotes.filter(n => !n.is_pinned), [filteredNotes]);
 
-    const handleEnableModule = async () => {
-        setEnabling(true);
-        try {
-            updateUser(await authApi.updateFeatureFlags({ finance_notes_enabled: true }));
-        } catch (err) {
-            setError(getApiError(err, 'Could not enable Finance Notes.'));
-        } finally {
-            setEnabling(false);
+    const handleCancelEdit = () => {
+        if (selectedNote) {
+            loadNoteIntoEditor(selectedNote);
+        } else if (notes.length > 0) {
+            loadNoteIntoEditor(notes[0]);
+        } else {
+            setSelectedId(null);
+            setEditing(false);
         }
     };
 
@@ -164,7 +162,7 @@ export const FinanceNotes = () => {
     }, [draftTitle, draftContent, draftPinned, selectedId, loadNoteIntoEditor]);
 
     useEffect(() => {
-        if (!isEnabled || selectedId === null) return;
+        if (!editing || selectedId === null) return;
         const onKeyDown = (event: KeyboardEvent) => {
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
                 event.preventDefault();
@@ -173,7 +171,7 @@ export const FinanceNotes = () => {
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [isEnabled, selectedId, saving, handleSave]);
+    }, [editing, selectedId, saving, handleSave]);
 
     const handleTogglePin = async () => {
         const nextPinned = !draftPinned;
@@ -220,7 +218,7 @@ export const FinanceNotes = () => {
 
     const renderNoteRow = (note: FinanceNote) => {
         const isActive = selectedId === note.id;
-        const preview = note.content.trim().split('\n')[0] || 'No additional text';
+        const preview = markdownPreview(note.content) || 'No additional text';
         const stamp = note.updated_at || note.created_at;
         return (
             <button
@@ -254,11 +252,9 @@ export const FinanceNotes = () => {
                     </p>
                 </div>
                 <div className="planning-header-controls">
-                    {isEnabled && (
-                        <button type="button" className="btn btn-primary" onClick={startNewNote}>
-                            <Plus size={16} aria-hidden="true" /> New Note
-                        </button>
-                    )}
+                    <button type="button" className="btn btn-primary" onClick={startNewNote}>
+                        <Plus size={16} aria-hidden="true" /> New Note
+                    </button>
                     {user?.monthly_planning_enabled && (
                         <Link to="/planning" className="btn btn-secondary">
                             <Target size={16} aria-hidden="true" /> Monthly Planning
@@ -267,22 +263,7 @@ export const FinanceNotes = () => {
                 </div>
             </header>
 
-            {!isEnabled ? (
-                <section className="glass-panel p-8 planning-disabled-card">
-                    <NotebookPen size={28} className="text-accent-primary mb-3" aria-hidden="true" />
-                    <h2 className="text-xl font-bold mb-2">Finance Notes is turned off</h2>
-                    <p className="text-text-secondary mb-6">
-                        Enable this optional module to write and pin personal financial planning notes.
-                    </p>
-                    {error && <p className="text-danger mb-4" role="alert">{error}</p>}
-                    <div className="flex flex-wrap gap-3">
-                        <button type="button" className="btn btn-primary" disabled={enabling} onClick={handleEnableModule}>
-                            {enabling ? 'Enabling...' : 'Enable Finance Notes'}
-                        </button>
-                        <Link to="/settings" className="btn btn-secondary">Open Settings</Link>
-                    </div>
-                </section>
-            ) : loading ? (
+            {loading ? (
                 <p className="text-muted">Loading finance notes…</p>
             ) : error ? (
                 <p className="text-danger" role="alert">{error}</p>
@@ -344,16 +325,20 @@ export const FinanceNotes = () => {
                                 }}
                             >
                                 <div className="notes-editor-toolbar">
-                                    <input
-                                        type="text"
-                                        maxLength={200}
-                                        className="input-field notes-title-input"
-                                        placeholder="Note title (e.g. 2026-12 Monthly Review)"
-                                        value={draftTitle}
-                                        onChange={(e) => setDraftTitle(e.target.value)}
-                                        aria-label="Note title"
-                                        required
-                                    />
+                                    {editing ? (
+                                        <input
+                                            type="text"
+                                            maxLength={200}
+                                            className="input-field notes-title-input"
+                                            placeholder="Note title (e.g. 2026-12 Monthly Review)"
+                                            value={draftTitle}
+                                            onChange={(e) => setDraftTitle(e.target.value)}
+                                            aria-label="Note title"
+                                            required
+                                        />
+                                    ) : (
+                                        <h2 className="notes-view-title">{draftTitle}</h2>
+                                    )}
                                     <div className="notes-editor-actions">
                                         <button
                                             type="button"
@@ -376,26 +361,60 @@ export const FinanceNotes = () => {
                                                 <Trash2 size={16} aria-hidden="true" />
                                             </button>
                                         )}
-                                        <button
-                                            type="submit"
-                                            className="btn btn-primary"
-                                            disabled={saving || !isDirty}
-                                        >
-                                            <Save size={16} aria-hidden="true" /> {saving ? 'Saving...' : 'Save'}
-                                        </button>
+                                        {editing ? (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-secondary"
+                                                    onClick={handleCancelEdit}
+                                                    disabled={saving}
+                                                    aria-label="Cancel editing"
+                                                    title="Cancel editing"
+                                                >
+                                                    <X size={16} aria-hidden="true" />
+                                                </button>
+                                                <button
+                                                    type="submit"
+                                                    className="btn btn-primary"
+                                                    disabled={saving || !isDirty}
+                                                >
+                                                    <Save size={16} aria-hidden="true" /> {saving ? 'Saving...' : 'Save'}
+                                                </button>
+                                            </>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                className="btn btn-primary"
+                                                onClick={() => {
+                                                    setSaveMessage('');
+                                                    setEditing(true);
+                                                }}
+                                            >
+                                                <Pencil size={16} aria-hidden="true" /> Edit
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
 
                                 {saveMessage && <p className="text-sm text-success" role="status">{saveMessage}</p>}
                                 {saveError && <p className="text-sm text-danger" role="alert">{saveError}</p>}
 
-                                <textarea
-                                    className="input-field notes-content-textarea"
-                                    placeholder="Write your financial plan, monthly reflection, or reminders here..."
-                                    value={draftContent}
-                                    onChange={(e) => setDraftContent(e.target.value)}
-                                    aria-label="Note content"
-                                />
+                                {editing ? (
+                                    <textarea
+                                        className="input-field notes-content-textarea"
+                                        placeholder={'Write in Markdown, e.g.\n## Monthly split\n1. Savings: **30%**\n- [ ] Review subscriptions'}
+                                        value={draftContent}
+                                        onChange={(e) => setDraftContent(e.target.value)}
+                                        aria-label="Note content (Markdown)"
+                                        autoFocus={selectedId !== 'new'}
+                                    />
+                                ) : draftContent.trim() ? (
+                                    <MarkdownView source={draftContent} className="notes-markdown-view" />
+                                ) : (
+                                    <p className="notes-markdown-view notes-markdown-empty text-muted">
+                                        This note is empty. Select Edit to add content.
+                                    </p>
+                                )}
 
                                 <div className="notes-editor-footer">
                                     <span className="text-xs text-muted">
@@ -403,7 +422,9 @@ export const FinanceNotes = () => {
                                             ? `Updated ${formatDate(selectedNote.updated_at, dateFormat)}`
                                             : 'Unsaved draft'}
                                     </span>
-                                    <span className="text-xs text-muted">Tip: Ctrl/Cmd + S to save</span>
+                                    {editing && (
+                                        <span className="text-xs text-muted">Markdown supported · Ctrl/Cmd + S to save</span>
+                                    )}
                                 </div>
                             </form>
                         )}

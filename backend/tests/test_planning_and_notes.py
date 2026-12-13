@@ -24,24 +24,36 @@ def test_feature_toggles_default_false_and_persist(client):
 
     me_a = client.post("/api/v1/auth/test-token", headers=headers_a).json()
     assert me_a["monthly_planning_enabled"] is False
-    assert me_a["finance_notes_enabled"] is False
+    # Finance Notes is a built-in feature: no toggle is exposed.
+    assert "finance_notes_enabled" not in me_a
 
     upd = client.put(
         "/api/v1/auth/me",
         headers=headers_a,
-        json={"monthly_planning_enabled": True, "finance_notes_enabled": True},
+        # Legacy clients may still send the old notes flag; it is ignored.
+        json={"monthly_planning_enabled": True, "finance_notes_enabled": False},
     )
     assert upd.status_code == 200
     assert upd.json()["monthly_planning_enabled"] is True
-    assert upd.json()["finance_notes_enabled"] is True
+    assert "finance_notes_enabled" not in upd.json()
 
     me_a_after = client.post("/api/v1/auth/test-token", headers=headers_a).json()
     assert me_a_after["monthly_planning_enabled"] is True
-    assert me_a_after["finance_notes_enabled"] is True
 
     me_b = client.post("/api/v1/auth/test-token", headers=headers_b).json()
     assert me_b["monthly_planning_enabled"] is False
-    assert me_b["finance_notes_enabled"] is False
+
+
+def test_finance_notes_available_without_any_toggle(client):
+    headers = _register_and_login(client, "notes_default", "notes_default@example.com")
+    assert client.get("/api/v1/notes", headers=headers).status_code == 200
+    created = client.post(
+        "/api/v1/notes",
+        headers=headers,
+        json={"title": "Plan", "content": "1. Savings: **30%**\n- [ ] Review"},
+    )
+    assert created.status_code == 201
+    assert created.json()["content"] == "1. Savings: **30%**\n- [ ] Review"
 
 
 def test_monthly_plan_default_and_upsert(client):

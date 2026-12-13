@@ -9,7 +9,6 @@ export interface User {
   display_currency: string;
   net_worth_hidden: boolean;
   monthly_planning_enabled?: boolean;
-  finance_notes_enabled?: boolean;
 }
 
 export interface PiggyBank {

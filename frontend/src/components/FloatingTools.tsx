@@ -33,12 +33,10 @@ export const FloatingTools = ({ bankId }: FloatingToolsProps) => {
                     <Target size={23} aria-hidden="true" />
                 </Link>
             )}
-            {user?.finance_notes_enabled && (
-                <Link to="/notes" state={{ from: backTarget }}
-                    className="floating-tools-action" aria-label="Finance Notes" title="Finance Notes" onClick={() => setOpen(false)}>
-                    <NotebookPen size={23} aria-hidden="true" />
-                </Link>
-            )}
+            <Link to="/notes" state={{ from: backTarget }}
+                className="floating-tools-action" aria-label="Finance Notes" title="Finance Notes" onClick={() => setOpen(false)}>
+                <NotebookPen size={23} aria-hidden="true" />
+            </Link>
             <Link to={`/analysis${suffix}`} state={{ from: backTarget }}
                 className="floating-tools-action" aria-label="Graph Analysis" title="Graph Analysis" onClick={() => setOpen(false)}>
                 <BarChart3 size={23} aria-hidden="true" />

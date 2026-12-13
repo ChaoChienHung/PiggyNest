@@ -48,6 +48,6 @@ See [pending, notifications, recurring, and dark mode](pending-notifications-rec
 ## Budget planning and finance notes
 
 - **Budget Planning** (`/planning`, optional; Settings toggle `monthly_planning_enabled`): one plan per user counted from a start date. Each item has its own cycle (daily, weekly, monthly, yearly) and is sized as a percentage of income or a fixed amount. A cap limits spending in linked categories and rolls its balance into the next cycle; a target counts transfers into one or more chosen PiggyBanks and carries any shortfall forward. A report compares each item's current cycle with what carried over, and a pie chart shows the planned shares in any period.
-- **Finance Notes** (`/notes`, optional; Settings toggle `finance_notes_enabled`): searchable freeform notes with pin/unpin.
+- **Finance Notes** (`/notes`, always available; reachable from the floating tools menu and Budget Planning): searchable notes with pin/unpin, written in Markdown. A note opens as rendered Markdown (headings, lists, task lists, tables, quotes, code, links) and switches to a plain-text editor with **Edit**; Save or Cancel returns to the view. Rendering is done by a small built-in parser (`frontend/src/utils/markdown.ts`, tested in `frontend/tests/markdown.test.mjs`) that never injects raw HTML and only links `http(s):`/`mailto:` URLs. The legacy `users.finance_notes_enabled` column is kept but no longer exposed or read.
 
 See [budget planning](planning-spec.md) for the cycle, conversion, and rollover rules.

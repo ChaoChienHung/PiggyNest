@@ -451,11 +451,9 @@ export const Planning = () => {
                         }}
                         options={displayCurrencyOptions(banks.map(bank => bank.currency), displayCurrency)}
                     />
-                    {user?.finance_notes_enabled && (
-                        <Link to="/notes" className="btn btn-secondary">
-                            <NotebookPen size={16} aria-hidden="true" /> Finance Notes
-                        </Link>
-                    )}
+                    <Link to="/notes" className="btn btn-secondary">
+                        <NotebookPen size={16} aria-hidden="true" /> Finance Notes
+                    </Link>
                 </div>
             </header>
 

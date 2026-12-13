@@ -81,7 +81,6 @@ export const authApi = {
 
     updateFeatureFlags: async (flags: {
         monthly_planning_enabled?: boolean;
-        finance_notes_enabled?: boolean;
     }): Promise<User> => {
         const { data } = await apiClient.put('/auth/me', flags);
         return data;
