@@ -1,35 +1,45 @@
 # Budget planning spec
 
-The optional **Budget Planning** module (`/planning`) lets a user set budget caps on parts of their income and track them from a start date. It is enabled per user by the `monthly_planning_enabled` flag (the name predates the cycle setting). Feature overview: [features-spec.md](features-spec.md#budget-planning-and-finance-notes).
+The optional **Budget Planning** module (`/planning`) lets a user cap what they spend and set what they save, as parts of their income, and track both from a start date. It is enabled per user by the `monthly_planning_enabled` flag (the name predates the cycle setting). Feature overview: [features-spec.md](features-spec.md#budget-planning-and-finance-notes).
 
 ## Data model
 
-Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revision `0005_plan_period_start_amounts`):
+Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revision `0006_plan_item_kind_period_banks`):
 
 | Table | Field | Meaning |
 | --- | --- | --- |
 | `monthly_plans` | `user_id` | Owner. Not unique: the schema allows several plans per user, but the API serves only the oldest plan (`GET`/`PUT /api/v1/planning/plan`). |
 | | `name` | Plan name (default `My Plan`). |
-| | `period` | `daily`, `weekly`, `monthly`, or `yearly`. |
-| | `start_date` | First day of cycle 0. |
-| | `income_mode`, `manual_income_minor` | `actual`: all income recorded in each cycle; `manual`: a fixed expected income per cycle. |
-| `plan_allocations` | `name`, `sort_order`, `categories_json` | One item and the spending categories that count against it (each category belongs to at most one item). |
-| | `percentage` **or** `amount_minor` | Exactly one is set: a share of the cycle's income base, or a fixed amount per cycle. |
+| | `period` | The plan cycle: `daily`, `weekly`, `monthly`, or `yearly`. It sets the income period and the report's cycle navigator; new items start with it. |
+| | `start_date` | First day of cycle 0, for the plan and every item. |
+| | `income_mode`, `manual_income_minor` | `actual`: all income recorded in each plan cycle; `manual`: a fixed expected income per plan cycle. |
+| `plan_allocations` | `name`, `sort_order` | One item. |
+| | `kind` | `cap` ("at most", measured by spending) or `target` ("at least", measured by saving). |
+| | `period` | The item's own cycle (`daily` … `yearly`), counted from the plan's `start_date`. |
+| | `percentage` **or** `amount_minor` | Exactly one is set: a share of income, or a fixed amount per item cycle. |
+| | `categories_json` | Caps only: the spending categories that count against the item (each category belongs to at most one cap). |
+| | `piggy_bank_ids_json` | Targets only: one or more PiggyBanks the item saves into (at least one; each PiggyBank belongs to at most one target). Deleted PiggyBanks drop out of the list. |
 
-Every item is a **cap** ("at most"); there are no savings or spending kinds. A fixed amount requires `income_mode = manual`; its share is `amount / manual_income`. The total share of all items cannot exceed 100%; the rest is **Unplanned**.
+A fixed amount requires `income_mode = manual`; its share is the amount converted to the plan period divided by the expected income. The total share of all items, caps and targets, cannot exceed 100%; the rest is **Unplanned**.
 
 ## Cycles
 
 - Cycle `n` starts `n` periods after `start_date`: daily +n days, weekly +7n days, monthly and yearly keep the start's day of month, clamped to shorter months and always measured from the original start (a plan starting Jan 31 has cycles Feb 28, Mar 31, …).
+- Plan cycles give the income base; each item runs its own cycles from the same start date. A percentage item's budget for one of its cycles is its share of the income base of the plan cycle that cycle starts in, converted to the item's period.
+- The report counts through a report date: the selected plan cycle's last day, or today if earlier. Each item shows its own cycle containing that date.
 - Entries before `start_date` are ignored. PiggyBank internal transfers are excluded from income and spending, as everywhere else.
 
-## Budget rollover
+## Caps: rollover
 
-For each item, every cycle adds its budget (percentage × that cycle's income base, or the fixed amount) and subtracts spending in its linked categories. The running balance carries into the next cycle in both directions: unspent budget is added, and overspending is deducted. So the amount left after cycle `n` equals the total budget minus the total spending from `start_date` through cycle `n`. An item with no linked categories accumulates its whole budget (money set aside).
+Every cycle of a cap adds its budget and subtracts spending in its linked categories. The running balance carries into the next cycle in both directions: unspent budget is added and overspending is deducted, so what is left equals the total budget minus the total spending since `start_date`. A cap with no linked categories accumulates its whole budget (money set aside).
+
+## Targets: saving
+
+A target counts transfers (`type = transfer`) into its PiggyBanks from PiggyBanks outside the target as saved, and transfers out to them as withdrawn; transfers between its own PiggyBanks count for nothing. Income and expenses recorded directly on those PiggyBanks do not count. Each cycle requires its target plus any shortfall carried from earlier cycles; saving more than required does not lower later targets. Status: **Met** when this cycle's requirement is saved, **Behind** while a shortfall from earlier cycles remains, otherwise **In progress**.
 
 ## Period conversion
 
-The pie chart shows **planned** shares only (actual spending charts live in Graph Analysis). Its dropdown converts the per-cycle amounts through their yearly total with 1 year = 12 months = 365 days and 1 week = 7 days (`PERIODS_PER_YEAR` in `frontend/src/utils/planningMath.ts`).
+The pie chart shows **planned** shares only (actual spending charts live in Graph Analysis). Its dropdown converts every item's amount (per its own cycle) through their yearly total with 1 year = 12 months = 365 days and 1 week = 7 days (`PERIODS_PER_YEAR` in `frontend/src/utils/planningMath.ts`).
 
 ## Implementation and tests
 

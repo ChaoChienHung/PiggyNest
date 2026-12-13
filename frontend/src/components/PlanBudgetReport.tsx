@@ -1,6 +1,6 @@
 import { Bar, BarChart, CartesianGrid, Cell, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { formatMoney } from '../utils/money';
-import type { PlanReport } from '../utils/planningMath';
+import type { ItemReport, PlanReport } from '../utils/planningMath';
 
 interface PlanBudgetReportProps {
     report: PlanReport;
@@ -10,30 +10,49 @@ interface PlanBudgetReportProps {
     throughLabel: string;
 }
 
-/** Cumulative budget vs actual spending per item from the plan's start date. */
+const actualColor = (item: ItemReport) => {
+    if (item.kind === 'target') return item.status === 'met' ? 'var(--success)' : 'var(--accent-primary)';
+    return item.remaining < 0 ? 'var(--danger)' : 'var(--accent-primary)';
+};
+
+/**
+ * Each item's current cycle, with everything carried in since the plan's start date:
+ * caps compare spending with what may be spent, targets compare savings with what must be saved.
+ */
 export const PlanBudgetReport = ({ report, currency, hidden, sinceLabel, throughLabel }: PlanBudgetReportProps) => {
     const money = (value: number) => (hidden ? '****' : formatMoney(value, currency));
     const data = report.items.map(item => ({
         name: item.name,
-        budget: item.cumulativeBudget,
-        spent: item.cumulativeSpent,
-        remaining: item.remaining,
+        limit: item.available,
+        actual: item.cycleActual,
+        item,
     }));
-    const overall = report.totalRemaining;
+    const caps = report.items.filter(item => item.kind === 'cap');
+    const targets = report.items.filter(item => item.kind === 'target');
+    const capLeft = report.capRemaining;
 
     return (
-        <section className="glass-panel planning-report-card mb-8" aria-label="Budget report since start date">
+        <section className="glass-panel planning-report-card mb-8" aria-label="Plan report since start date">
             <div className="planning-report-header">
                 <div>
-                    <h2 className="text-xl font-bold">Budget Report</h2>
+                    <h2 className="text-xl font-bold">Plan Report</h2>
                     <p className="text-sm text-text-secondary">
-                        {sinceLabel} – {throughLabel} · {report.cycleCount} {report.cycleCount === 1 ? 'cycle' : 'cycles'} · unspent budget rolls over
+                        {sinceLabel} – {throughLabel} · each item's current cycle, including what carried over
                     </p>
                 </div>
-                <div className="planning-report-total">
-                    <span className="planning-kpi-label">{overall >= 0 ? 'Left overall' : 'Over overall'}</span>
-                    <strong className={`planning-kpi-value ${overall < 0 ? 'text-danger' : ''}`}>{money(Math.abs(overall))}</strong>
-                    <span className="text-xs text-muted">Spent {money(report.totalSpent)} of {money(report.totalBudget)}</span>
+                <div className="planning-report-totals">
+                    {caps.length > 0 && (
+                        <div className="planning-report-total">
+                            <span className="planning-kpi-label">{capLeft >= 0 ? 'Caps: left' : 'Caps: over'}</span>
+                            <strong className={`planning-kpi-value ${capLeft < 0 ? 'text-danger' : ''}`}>{money(Math.abs(capLeft))}</strong>
+                        </div>
+                    )}
+                    {targets.length > 0 && (
+                        <div className="planning-report-total">
+                            <span className="planning-kpi-label">Targets: to save</span>
+                            <strong className="planning-kpi-value">{money(report.targetToGo)}</strong>
+                        </div>
+                    )}
                 </div>
             </div>
 
@@ -54,11 +73,9 @@ export const PlanBudgetReport = ({ report, currency, hidden, sinceLabel, through
                                         formatter={value => formatMoney(Number(value), currency)}
                                     />
                                     <Legend />
-                                    <Bar dataKey="budget" name="Budget" fill="var(--coin-gold)" radius={[0, 6, 6, 0]} isAnimationActive={false} />
-                                    <Bar dataKey="spent" name="Spent" fill="var(--accent-primary)" radius={[0, 6, 6, 0]} isAnimationActive={false}>
-                                        {data.map(item => (
-                                            <Cell key={item.name} fill={item.remaining < 0 ? 'var(--danger)' : 'var(--accent-primary)'} />
-                                        ))}
+                                    <Bar dataKey="limit" name="Cap / Target" fill="var(--coin-gold)" radius={[0, 6, 6, 0]} isAnimationActive={false} />
+                                    <Bar dataKey="actual" name="Spent / Saved" fill="var(--accent-primary)" radius={[0, 6, 6, 0]} isAnimationActive={false}>
+                                        {data.map(row => <Cell key={row.name} fill={actualColor(row.item)} />)}
                                     </Bar>
                                 </BarChart>
                             </ResponsiveContainer>
@@ -68,10 +85,18 @@ export const PlanBudgetReport = ({ report, currency, hidden, sinceLabel, through
                         {report.items.map(item => (
                             <li key={item.name}>
                                 <span className="planning-report-name">{item.name}</span>
-                                <span className="text-xs text-muted">{money(item.cumulativeSpent)} / {money(item.cumulativeBudget)}</span>
-                                <strong className={item.remaining < 0 ? 'text-danger' : 'text-success'}>
-                                    {item.remaining >= 0 ? `${money(item.remaining)} left` : `${money(-item.remaining)} over`}
-                                </strong>
+                                <span className="text-xs text-muted">
+                                    {item.kind === 'target' ? 'Saved' : 'Spent'} {money(item.cycleActual)} / {money(item.available)}
+                                </span>
+                                {item.kind === 'target' ? (
+                                    <strong className={item.remaining > 0 ? (item.status === 'behind' ? 'text-danger' : '') : 'text-success'}>
+                                        {item.remaining > 0 ? `${money(item.remaining)} to go` : 'Met'}
+                                    </strong>
+                                ) : (
+                                    <strong className={item.remaining < 0 ? 'text-danger' : 'text-success'}>
+                                        {item.remaining >= 0 ? `${money(item.remaining)} left` : `${money(-item.remaining)} over`}
+                                    </strong>
+                                )}
                             </li>
                         ))}
                     </ul>

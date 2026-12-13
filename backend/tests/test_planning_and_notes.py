@@ -157,6 +157,64 @@ def test_plan_user_example_with_fixed_amount_cap(client):
     assert over.status_code == 422
 
 
+def test_plan_items_have_kind_period_and_target_banks(client):
+    headers = _register_and_login(client, "target_planner", "target_planner@example.com")
+    other = _register_and_login(client, "target_other", "target_other@example.com")
+    savings = client.post("/api/v1/piggy-banks", headers=headers, json={"name": "Savings"}).json()["id"]
+    fund = client.post("/api/v1/piggy-banks", headers=headers, json={"name": "Fund"}).json()["id"]
+    foreign = client.post("/api/v1/piggy-banks", headers=other, json={"name": "Theirs"}).json()["id"]
+
+    def put(allocations, **plan):
+        body = {"period": "monthly", "income_mode": "manual", "manual_income": 50000, "allocations": allocations}
+        body.update(plan)
+        return client.put("/api/v1/planning/plan", headers=headers, json=body)
+
+    res = put([
+        {"name": "Savings", "kind": "target", "percentage": 30, "piggy_bank_ids": [savings, fund, savings]},
+        {"name": "Food", "period": "daily", "amount": 300, "categories": ["Food"]},
+        {"name": "Fun", "percentage": 10, "categories": ["Fun"]},
+    ])
+    assert res.status_code == 200, res.text
+    items = res.json()["allocations"]
+    assert [(i["kind"], i["period"]) for i in items] == [("target", "monthly"), ("cap", "daily"), ("cap", "monthly")]
+    assert items[0]["piggy_bank_ids"] == [savings, fund]
+    assert items[0]["categories"] == []
+    assert items[2]["piggy_bank_ids"] == []
+
+    # A deleted PiggyBank drops out of the target's list.
+    assert client.delete(f"/api/v1/piggy-banks/{fund}", headers=headers).status_code in (200, 204)
+    fetched = client.get("/api/v1/planning/plan", headers=headers).json()
+    assert fetched["allocations"][0]["piggy_bank_ids"] == [savings]
+
+    # Fixed amounts are converted to the plan period: 1,000/day = 30,416.67/month = 60.83%.
+    assert put([
+        {"name": "Food", "period": "daily", "amount": 1000},
+        {"name": "Rest", "percentage": 39},
+    ]).status_code == 200
+    assert put([
+        {"name": "Food", "period": "daily", "amount": 1000},
+        {"name": "Rest", "percentage": 40},
+    ]).status_code == 422
+
+    bad_items = [
+        {"name": "Savings", "kind": "target", "percentage": 10},
+        {"name": "Savings", "kind": "target", "percentage": 10, "piggy_bank_ids": [savings], "categories": ["Food"]},
+        {"name": "Food", "percentage": 10, "piggy_bank_ids": [savings]},
+        {"name": "Savings", "kind": "target", "percentage": 10, "piggy_bank_ids": [foreign]},
+        {"name": "Savings", "kind": "target", "percentage": 10, "piggy_bank_ids": [999999]},
+        {"name": "Food", "kind": "floor", "percentage": 10},
+        {"name": "Food", "period": "hourly", "percentage": 10},
+    ]
+    for item in bad_items:
+        assert put([item]).status_code == 422, item
+
+    # One PiggyBank cannot feed two targets.
+    assert put([
+        {"name": "Savings", "kind": "target", "percentage": 10, "piggy_bank_ids": [savings]},
+        {"name": "Fund", "kind": "target", "percentage": 10, "piggy_bank_ids": [savings]},
+    ]).status_code == 422
+
+
 def test_monthly_plan_validation_errors(client):
     headers = _register_and_login(client, "plan_val", "plan_val@example.com")
 
@@ -325,5 +383,5 @@ def test_migration_0004_planning_and_notes_schema(tmp_path):
 
     with engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0005_plan_period_start_amounts"
+    assert version == "0006_plan_item_kind_period_banks"
     engine.dispose()

@@ -2987,15 +2987,21 @@ table tr:last-child td:last-child {
   transition: width 0.25s ease;
 }
 
-.planning-progress-fill.is-ok {
+.planning-progress-fill.is-ok,
+.planning-progress-fill.is-met {
   background: var(--success);
+}
+
+.planning-progress-fill.is-pending {
+  background: var(--accent-primary);
 }
 
 .planning-progress-fill.is-warning {
   background: var(--warning);
 }
 
-.planning-progress-fill.is-over {
+.planning-progress-fill.is-over,
+.planning-progress-fill.is-behind {
   background: var(--danger);
 }
 
@@ -3030,7 +3036,8 @@ table tr:last-child td:last-child {
   border-radius: 999px;
 }
 
-.planning-status-pill.is-ok {
+.planning-status-pill.is-ok,
+.planning-status-pill.is-met {
   background: rgba(16, 185, 129, 0.14);
   color: var(--success);
 }
@@ -3040,7 +3047,13 @@ table tr:last-child td:last-child {
   color: var(--warning);
 }
 
-.planning-status-pill.is-over {
+.planning-status-pill.is-pending {
+  background: var(--chart-grid);
+  color: var(--text-secondary);
+}
+
+.planning-status-pill.is-over,
+.planning-status-pill.is-behind {
   background: rgba(255, 94, 126, 0.16);
   color: var(--danger);
 }
@@ -3177,6 +3190,24 @@ table tr:last-child td:last-child {
   flex: 0 1 11rem;
 }
 
+.planning-editor-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.planning-editor-heading {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.planning-starter-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .planning-pie-card,
 .planning-report-card {
   padding: 1.5rem;
@@ -3244,6 +3275,12 @@ table tr:last-child td:last-child {
   font-variant-numeric: tabular-nums;
   text-align: right;
   min-width: 6.5rem;
+}
+
+.planning-report-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
 }
 
 .planning-report-total {
