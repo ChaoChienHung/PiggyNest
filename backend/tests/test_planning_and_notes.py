@@ -51,157 +51,168 @@ def test_monthly_plan_default_and_upsert(client):
     assert default_res.status_code == 200
     default_data = default_res.json()
     assert default_data["exists"] is False
+    assert default_data["id"] is None
+    assert default_data["name"] == "My Plan"
+    assert default_data["period"] == "monthly"
+    assert default_data["start_date"].endswith("-01")
     assert default_data["income_mode"] == "actual"
     assert default_data["manual_income"] is None
-    assert default_data["savings_target_pct"] == 20.0
     assert default_data["allocations"] == []
+    assert "savings_target_pct" not in default_data
 
     save_res = client.put(
         "/api/v1/planning/plan",
         headers=headers,
         json={
+            "period": "weekly",
+            "start_date": "2027-01-25",
             "income_mode": "manual",
             "manual_income": "65000.50",
-            "savings_target_pct": "25.00",
             "allocations": [
+                {"name": "Savings", "percentage": "25.00"},
                 {"name": "Essentials", "percentage": "50.00", "categories": ["Food", "Rent", "Food"]},
-                {"name": "Lifestyle", "percentage": "25.00", "categories": ["Entertainment", "Shopping"]},
+                {"name": "Lifestyle", "percentage": "25.00", "categories": ["Entertainment"]},
             ],
         },
     )
     assert save_res.status_code == 200, save_res.text
     saved = save_res.json()
     assert saved["exists"] is True
+    assert isinstance(saved["id"], int)
+    assert saved["period"] == "weekly"
     assert saved["income_mode"] == "manual"
     assert saved["manual_income"] == 65000.5
-    assert saved["savings_target_pct"] == 25.0
-    assert len(saved["allocations"]) == 2
-    assert saved["allocations"][0]["name"] == "Essentials"
-    assert saved["allocations"][0]["categories"] == ["Food", "Rent"]
-    assert saved["allocations"][1]["sort_order"] == 1
+    assert saved["start_date"] == "2027-01-25"
+    assert [item["name"] for item in saved["allocations"]] == ["Savings", "Essentials", "Lifestyle"]
+    assert saved["allocations"][1]["categories"] == ["Food", "Rent"]
+    assert saved["allocations"][1]["amount"] is None
+    assert saved["allocations"][2]["sort_order"] == 2
 
-    # Update replaces allocations cleanly and switches back to actual mode
+    # Update replaces allocations cleanly, keeps the same plan row, and switches back to actual mode
     update_res = client.put(
         "/api/v1/planning/plan",
         headers=headers,
         json={
+            "period": "yearly",
             "income_mode": "actual",
             "manual_income": None,
-            "savings_target_pct": "30",
-            "allocations": [
-                {"name": "Living", "percentage": "40", "categories": ["Food"]},
-            ],
+            "allocations": [{"name": "Living", "percentage": "40", "categories": ["Food"]}],
         },
     )
     assert update_res.status_code == 200
     updated = update_res.json()
+    assert updated["id"] == saved["id"]
+    assert updated["period"] == "yearly"
     assert updated["income_mode"] == "actual"
     assert updated["manual_income"] is None
     assert len(updated["allocations"]) == 1
-    assert updated["allocations"][0]["name"] == "Living"
+    assert len(updated["start_date"]) == 10
 
     fetched = client.get("/api/v1/planning/plan", headers=headers).json()
     assert fetched["exists"] is True
+    assert fetched["period"] == "yearly"
     assert len(fetched["allocations"]) == 1
+
+
+def test_plan_user_example_with_fixed_amount_cap(client):
+    """The owner's monthly example plus a fixed-amount cap that needs an expected income."""
+    headers = _register_and_login(client, "example_planner", "example_planner@example.com")
+
+    res = client.put(
+        "/api/v1/planning/plan",
+        headers=headers,
+        json={
+            "period": "monthly",
+            "income_mode": "manual",
+            "manual_income": 50000,
+            "allocations": [
+                {"name": "孝親費・父", "percentage": 10},
+                {"name": "孝親費・母", "percentage": 10},
+                {"name": "儲蓄", "percentage": 30},
+                {"name": "Utilities", "percentage": 10, "categories": ["Utilities"]},
+                {"name": "Rental", "amount": 5000, "categories": ["Rent"]},
+                {"name": "個人發展投資", "percentage": 10},
+                {"name": "理財投資", "percentage": 10},
+            ],
+        },
+    )
+    assert res.status_code == 200, res.text
+    rental = res.json()["allocations"][4]
+    assert rental["percentage"] is None
+    assert rental["amount"] == 5000.0
+
+    # 90% + 5,000 / 50,000 (10%) = 100% is allowed; one more cent of amount is not
+    over = client.put(
+        "/api/v1/planning/plan",
+        headers=headers,
+        json={
+            "income_mode": "manual",
+            "manual_income": 50000,
+            "allocations": [
+                {"name": "Savings", "percentage": 90},
+                {"name": "Rental", "amount": "5000.01"},
+            ],
+        },
+    )
+    assert over.status_code == 422
 
 
 def test_monthly_plan_validation_errors(client):
     headers = _register_and_login(client, "plan_val", "plan_val@example.com")
 
+    def put(body):
+        return client.put("/api/v1/planning/plan", headers=headers, json=body)
+
     # Total percentage > 100%
-    over_pct = client.put(
-        "/api/v1/planning/plan",
-        headers=headers,
-        json={
-            "income_mode": "actual",
-            "savings_target_pct": 30,
-            "allocations": [
-                {"name": "Essentials", "percentage": 50, "categories": ["Food"]},
-                {"name": "Fun", "percentage": 25, "categories": ["Games"]},
-            ],
-        },
-    )
-    assert over_pct.status_code == 422
+    assert put({
+        "allocations": [
+            {"name": "Savings", "percentage": 30},
+            {"name": "Essentials", "percentage": 50, "categories": ["Food"]},
+            {"name": "Fun", "percentage": 25, "categories": ["Games"]},
+        ],
+    }).status_code == 422
 
     # Duplicate bucket name (case-insensitive)
-    dup_name = client.put(
-        "/api/v1/planning/plan",
-        headers=headers,
-        json={
-            "income_mode": "actual",
-            "savings_target_pct": 20,
-            "allocations": [
-                {"name": "Essentials", "percentage": 30, "categories": ["Food"]},
-                {"name": "essentials", "percentage": 20, "categories": ["Rent"]},
-            ],
-        },
-    )
-    assert dup_name.status_code == 422
+    assert put({
+        "allocations": [
+            {"name": "Essentials", "percentage": 30, "categories": ["Food"]},
+            {"name": "essentials", "percentage": 20, "categories": ["Rent"]},
+        ],
+    }).status_code == 422
 
     # Duplicate category across two buckets
-    dup_cat = client.put(
-        "/api/v1/planning/plan",
-        headers=headers,
-        json={
-            "income_mode": "actual",
-            "savings_target_pct": 20,
-            "allocations": [
-                {"name": "Essentials", "percentage": 30, "categories": ["Food"]},
-                {"name": "Lifestyle", "percentage": 20, "categories": ["food", "Travel"]},
-            ],
-        },
-    )
-    assert dup_cat.status_code == 422
+    assert put({
+        "allocations": [
+            {"name": "Essentials", "percentage": 30, "categories": ["Food"]},
+            {"name": "Lifestyle", "percentage": 20, "categories": ["food", "Travel"]},
+        ],
+    }).status_code == 422
 
-    # Manual income mode missing positive manual_income
-    missing_manual = client.put(
-        "/api/v1/planning/plan",
-        headers=headers,
-        json={
-            "income_mode": "manual",
-            "manual_income": None,
-            "savings_target_pct": 20,
-            "allocations": [],
-        },
-    )
-    assert missing_manual.status_code == 422
+    # Unknown period or invalid start date
+    assert put({"period": "hourly", "allocations": []}).status_code == 422
+    assert put({"start_date": "2027-02-30", "allocations": []}).status_code == 422
 
-    zero_manual = client.put(
-        "/api/v1/planning/plan",
-        headers=headers,
-        json={
-            "income_mode": "manual",
-            "manual_income": 0,
-            "savings_target_pct": 20,
-            "allocations": [],
-        },
-    )
-    assert zero_manual.status_code == 422
+    # Exactly one of percentage or amount
+    assert put({"allocations": [{"name": "X"}]}).status_code == 422
+    assert put({
+        "income_mode": "manual",
+        "manual_income": 1000,
+        "allocations": [{"name": "X", "percentage": 10, "amount": 100}],
+    }).status_code == 422
 
-    # Negative or sub-cent manual_income
-    neg_manual = client.put(
-        "/api/v1/planning/plan",
-        headers=headers,
-        json={
+    # Fixed amounts need a manual expected income
+    assert put({"allocations": [{"name": "Rent", "amount": 100}]}).status_code == 422
+    # Non-positive or sub-cent amount
+    for bad in (0, -5, "10.001"):
+        assert put({
             "income_mode": "manual",
-            "manual_income": -100,
-            "savings_target_pct": 20,
-            "allocations": [],
-        },
-    )
-    assert neg_manual.status_code == 422
+            "manual_income": 1000,
+            "allocations": [{"name": "Rent", "amount": bad}],
+        }).status_code == 422
 
-    subcent_manual = client.put(
-        "/api/v1/planning/plan",
-        headers=headers,
-        json={
-            "income_mode": "manual",
-            "manual_income": "100.123",
-            "savings_target_pct": 20,
-            "allocations": [],
-        },
-    )
-    assert subcent_manual.status_code == 422
+    # Manual income mode missing, zero, negative or sub-cent manual_income
+    for manual in (None, 0, -100, "100.123"):
+        assert put({"income_mode": "manual", "manual_income": manual, "allocations": []}).status_code == 422
 
 
 def test_finance_notes_crud_ordering_and_user_isolation(client):
@@ -260,7 +271,7 @@ def test_finance_notes_crud_ordering_and_user_isolation(client):
     client.put(
         "/api/v1/planning/plan",
         headers=headers_a,
-        json={"income_mode": "actual", "savings_target_pct": 35, "allocations": []},
+        json={"income_mode": "actual", "allocations": [{"name": "Savings", "percentage": 35}]},
     )
     plan_b = client.get("/api/v1/planning/plan", headers=headers_b).json()
     assert plan_b["exists"] is False
@@ -281,7 +292,6 @@ def test_delete_user_cleans_up_planning_and_notes(client, db):
         headers=headers,
         json={
             "income_mode": "actual",
-            "savings_target_pct": 25,
             "allocations": [{"name": "Food", "percentage": 20, "categories": ["Food"]}],
         },
     )
@@ -315,5 +325,5 @@ def test_migration_0004_planning_and_notes_schema(tmp_path):
 
     with engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0004_planning_and_notes"
+    assert version == "0005_plan_period_start_amounts"
     engine.dispose()

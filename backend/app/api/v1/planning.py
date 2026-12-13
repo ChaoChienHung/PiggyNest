@@ -1,5 +1,6 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import json
+from typing import Optional
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
@@ -24,7 +25,8 @@ def _serialize_plan(plan: MonthlyPlan) -> MonthlyPlanResponse:
         PlanAllocationResponse(
             id=item.id,
             name=item.name,
-            percentage=float(item.percentage),
+            percentage=float(item.percentage) if item.percentage is not None else None,
+            amount=from_minor_units(item.amount_minor) if item.amount_minor is not None else None,
             categories=json.loads(item.categories_json or "[]"),
             sort_order=item.sort_order,
         )
@@ -32,15 +34,28 @@ def _serialize_plan(plan: MonthlyPlan) -> MonthlyPlanResponse:
     ]
     return MonthlyPlanResponse(
         exists=True,
+        id=plan.id,
+        name=plan.name,
+        period=plan.period,  # type: ignore[arg-type]
+        start_date=plan.start_date,
         income_mode=plan.income_mode,  # type: ignore[arg-type]
         manual_income=(
             from_minor_units(plan.manual_income_minor)
             if plan.manual_income_minor is not None
             else None
         ),
-        savings_target_pct=float(plan.savings_target_pct),
         allocations=allocations,
         updated_at=plan.updated_at,
+    )
+
+
+def _current_plan(db: Session, user: User) -> Optional[MonthlyPlan]:
+    """The plan the single-plan API serves: the user's oldest plan (schema allows several)."""
+    return (
+        db.query(MonthlyPlan)
+        .filter(MonthlyPlan.user_id == user.id)
+        .order_by(MonthlyPlan.id)
+        .first()
     )
 
 
@@ -49,14 +64,16 @@ def get_monthly_plan(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Return the authenticated user's monthly plan, or clean defaults if none is saved."""
-    plan = db.query(MonthlyPlan).filter(MonthlyPlan.user_id == current_user.id).first()
+    """Return the authenticated user's plan, or clean defaults if none is saved."""
+    plan = _current_plan(db, current_user)
     if plan is None:
         return MonthlyPlanResponse(
             exists=False,
+            name="My Plan",
+            period="monthly",
+            start_date=date.today().replace(day=1),
             income_mode="actual",
             manual_income=None,
-            savings_target_pct=20.0,
             allocations=[],
             updated_at=None,
         )
@@ -69,7 +86,7 @@ def upsert_monthly_plan(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Create or replace the authenticated user's monthly savings and allocation plan."""
+    """Create or replace the authenticated user's allocation plan."""
     now = _utc_now_naive()
     manual_income_minor = (
         to_minor_units(payload.manual_income)
@@ -77,21 +94,25 @@ def upsert_monthly_plan(
         else None
     )
 
-    plan = db.query(MonthlyPlan).filter(MonthlyPlan.user_id == current_user.id).first()
+    plan = _current_plan(db, current_user)
     if plan is None:
         plan = MonthlyPlan(
             user_id=current_user.id,
+            name=payload.name,
+            period=payload.period,
+            start_date=payload.start_date,
             income_mode=payload.income_mode,
             manual_income_minor=manual_income_minor,
-            savings_target_pct=payload.savings_target_pct,
             updated_at=now,
         )
         db.add(plan)
         db.flush()
     else:
+        plan.name = payload.name
+        plan.period = payload.period
+        plan.start_date = payload.start_date
         plan.income_mode = payload.income_mode
         plan.manual_income_minor = manual_income_minor
-        plan.savings_target_pct = payload.savings_target_pct
         plan.updated_at = now
         plan.allocations.clear()
         db.flush()
@@ -102,6 +123,7 @@ def upsert_monthly_plan(
                 plan_id=plan.id,
                 name=item.name,
                 percentage=item.percentage,
+                amount_minor=to_minor_units(item.amount) if item.amount is not None else None,
                 categories_json=json.dumps(item.categories),
                 sort_order=idx,
             )
