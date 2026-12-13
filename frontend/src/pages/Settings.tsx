@@ -46,7 +46,7 @@ export const Settings = () => {
     const [isSavingModule, setIsSavingModule] = useState(false);
 
     const toggleModule = async (
-        field: 'monthly_planning_enabled' | 'finance_notes_enabled',
+        field: 'monthly_planning_enabled',
         nextValue: boolean,
     ) => {
         setModuleMessage('');
@@ -331,25 +331,6 @@ export const Settings = () => {
                                 checked={Boolean(user?.monthly_planning_enabled)}
                                 disabled={isSavingModule}
                                 onChange={(event) => toggleModule('monthly_planning_enabled', event.target.checked)}
-                            />
-                            <span className="toggle-switch-slider" aria-hidden="true" />
-                        </span>
-                    </label>
-                    <label className="module-toggle-row" htmlFor="toggle-finance-notes">
-                        <div>
-                            <div className="module-toggle-title">Finance Notes</div>
-                            <p className="text-xs text-muted">
-                                Keep personal financial rules, monthly review reflections, and pin important notes to the top.
-                            </p>
-                        </div>
-                        <span className="toggle-switch">
-                            <input
-                                id="toggle-finance-notes"
-                                type="checkbox"
-                                role="switch"
-                                checked={Boolean(user?.finance_notes_enabled)}
-                                disabled={isSavingModule}
-                                onChange={(event) => toggleModule('finance_notes_enabled', event.target.checked)}
                             />
                             <span className="toggle-switch-slider" aria-hidden="true" />
                         </span>

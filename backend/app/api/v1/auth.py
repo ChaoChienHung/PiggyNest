@@ -208,8 +208,6 @@ def update_user(
         current_user.net_worth_hidden = user_in.net_worth_hidden
     if user_in.monthly_planning_enabled is not None:
         current_user.monthly_planning_enabled = user_in.monthly_planning_enabled
-    if user_in.finance_notes_enabled is not None:
-        current_user.finance_notes_enabled = user_in.finance_notes_enabled
     db.commit()
     db.refresh(current_user)
     return current_user
