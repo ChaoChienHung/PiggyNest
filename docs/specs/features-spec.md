@@ -47,7 +47,7 @@ See [pending, notifications, recurring, and dark mode](pending-notifications-rec
 
 ## Budget planning and finance notes
 
-- **Budget Planning** (`/planning`, optional; Settings toggle `monthly_planning_enabled`): one plan per user with a cycle (daily, weekly, monthly, yearly) counted from a start date. Every item is a budget cap sized as a percentage of income or a fixed amount, linked to spending categories. A report from the start date compares budget with spending and rolls balances into the next cycle, and a pie chart shows the planned shares in any period.
+- **Budget Planning** (`/planning`, optional; Settings toggle `monthly_planning_enabled`): one plan per user counted from a start date. Each item has its own cycle (daily, weekly, monthly, yearly) and is sized as a percentage of income or a fixed amount. A cap limits spending in linked categories and rolls its balance into the next cycle; a target counts transfers into one or more chosen PiggyBanks and carries any shortfall forward. A report compares each item's current cycle with what carried over, and a pie chart shows the planned shares in any period.
 - **Finance Notes** (`/notes`, optional; Settings toggle `finance_notes_enabled`): searchable freeform notes with pin/unpin.
 
 See [budget planning](planning-spec.md) for the cycle, conversion, and rollover rules.

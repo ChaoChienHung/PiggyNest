@@ -5,7 +5,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from app.db.migrations import _build_alembic_config, run_migrations
 
-HEAD_REVISION = "0005_plan_period_start_amounts"
+HEAD_REVISION = "0006_plan_item_kind_period_banks"
 
 
 EXPECTED_TABLES = {
@@ -208,4 +208,43 @@ def test_0005_folds_savings_target_into_allocation_and_round_trips(tmp_path):
         names = conn.execute(text("SELECT name FROM plan_allocations ORDER BY sort_order")).scalars().all()
     assert [(r[0], float(r[1])) for r in restored] == [(1, 25.0), (2, 0.0)]
     assert names == ["Essentials"]
+    engine.dispose()
+
+
+def test_0006_items_take_plan_period_and_default_to_caps(tmp_path):
+    db_path = tmp_path / "plan0006.db"
+    engine = create_engine(f"sqlite:///{db_path}")
+    cfg = _build_alembic_config(engine)
+
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0005_plan_period_start_amounts")
+        conn.exec_driver_sql(
+            "INSERT INTO users (id, username, email, hashed_password) VALUES (1, 'a', 'a@example.com', 'h')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO monthly_plans (id, user_id, name, period, start_date, income_mode) "
+            "VALUES (1, 1, 'My Plan', 'weekly', '2026-12-07', 'actual')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO plan_allocations (plan_id, name, percentage, categories_json, sort_order) "
+            "VALUES (1, 'Food', 20, '[\"Food\"]', 0)"
+        )
+
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
+
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT name, kind, period, piggy_bank_ids_json, categories_json FROM plan_allocations")
+        ).one()
+    assert tuple(row) == ("Food", "cap", "weekly", "[]", '["Food"]')
+
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0005_plan_period_start_amounts")
+
+    item_cols = {col["name"] for col in inspect(engine).get_columns("plan_allocations")}
+    assert {"kind", "period", "piggy_bank_ids_json"}.isdisjoint(item_cols)
     engine.dispose()

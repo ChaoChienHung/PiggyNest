@@ -1,7 +1,5 @@
-import type { MonthlyPlan, PlanAllocation, PlanPeriod } from '../types';
+import type { AllocationKind, MonthlyPlan, PlanAllocation, PlanPeriod } from '../types';
 import { isMoneyFlow, type ConvertedEntry } from './ledgerAnalytics.ts';
-
-export type AllocationStatus = 'ok' | 'warning' | 'over';
 
 export const PLAN_PERIODS: PlanPeriod[] = ['daily', 'weekly', 'monthly', 'yearly'];
 
@@ -89,32 +87,63 @@ export const cycleIndexFor = (start: string, period: PlanPeriod, isoDate: string
     return index;
 };
 
-/** Share of the income base (0–100) an item takes; fixed amounts are divided by the manual income. */
+/** An item's own cycle; items saved before per-item cycles default to the plan's. */
+export const itemPeriod = (item: Pick<PlanAllocation, 'period'>, plan: Pick<MonthlyPlan, 'period'>): PlanPeriod =>
+    item.period ?? plan.period;
+
+/**
+ * Share of the income base (0–100) an item takes. Fixed amounts are per the item's own period,
+ * so they are converted to the plan period before dividing by the expected (manual) income.
+ */
 export const allocationSharePct = (
-    item: Pick<PlanAllocation, 'percentage' | 'amount'>,
+    item: Pick<PlanAllocation, 'percentage' | 'amount' | 'period'>,
     manualIncome: number | null,
+    planPeriod: PlanPeriod,
 ): number => {
     if (item.percentage != null) return item.percentage;
-    if (item.amount != null && manualIncome && manualIncome > 0) return (item.amount * 100) / manualIncome;
+    if (item.amount != null && manualIncome && manualIncome > 0) {
+        return (convertPeriodAmount(item.amount, item.period ?? planPeriod, planPeriod) * 100) / manualIncome;
+    }
     return 0;
 };
 
+const addDays = (iso: string, days: number) => {
+    const [y, m, d] = parseIso(iso);
+    return toIso(new Date(Date.UTC(y, m - 1, d + days)));
+};
+
+export type AllocationStatus =
+    /** Caps */
+    | 'ok' | 'warning' | 'over'
+    /** Targets */
+    | 'met' | 'pending' | 'behind';
+
 export interface ItemReport {
     name: string;
+    kind: AllocationKind;
+    period: PlanPeriod;
     sharePct: number;
     fixedAmount: number | null;
     categories: string[];
-    /** Budget earned in the selected cycle alone. */
+    piggyBankIds: number[];
+    /** The item's own cycle that contains the report date. */
+    itemCycleStart: string;
+    itemCycleEndExclusive: string;
+    /** Budget (cap) or target earned in the item's current cycle alone. */
     cycleBudget: number;
-    /** Unspent (positive) or overspent (negative) balance carried in from earlier cycles. */
+    /**
+     * Cap: unspent (positive) or overspent (negative) balance carried from earlier cycles.
+     * Target: shortfall (≥ 0) still owed from earlier cycles; surplus never carries.
+     */
     carryIn: number;
-    /** carryIn + cycleBudget: what may be spent in the selected cycle. */
+    /** Cap: what may be spent this cycle. Target: what must be saved this cycle. */
     available: number;
-    cycleSpent: number;
-    /** available − cycleSpent; equals cumulativeBudget − cumulativeSpent. */
+    /** Cap: spent in the linked categories. Target: net transfers into the linked PiggyBanks. */
+    cycleActual: number;
+    /** Cap: available − spent (negative = over). Target: still to save this cycle (≥ 0). */
     remaining: number;
     cumulativeBudget: number;
-    cumulativeSpent: number;
+    cumulativeActual: number;
     utilizationPct: number | null;
     status: AllocationStatus;
 }
@@ -130,16 +159,19 @@ export interface PlanReport {
     cycleCount: number;
     cycleStart: string;
     cycleEndExclusive: string;
+    /** Last day counted: the selected plan cycle's last day, or today if earlier. */
+    asOf: string;
     cycleIncome: number;
     cycleSpending: number;
-    /** Income the selected cycle's budgets are based on (manual expected or actual cycle income). */
+    /** Income the selected plan cycle's budgets are based on (manual expected or actual cycle income). */
     incomeBase: number;
     plannedPct: number;
     unplannedPct: number;
     items: ItemReport[];
-    totalBudget: number;
-    totalSpent: number;
-    totalRemaining: number;
+    /** Caps only: what is left (negative = over) across their current cycles. */
+    capRemaining: number;
+    /** Targets only: still to save across their current cycles. */
+    targetToGo: number;
     unmappedSpending: number;
     unmappedCategories: UnmappedCategorySpend[];
 }
@@ -150,95 +182,163 @@ interface CycleFlows {
     byCategory: Map<string, { label: string; amount: number }>;
 }
 
-const statusFor = (available: number, spent: number): AllocationStatus => {
+const capStatus = (available: number, spent: number): AllocationStatus => {
     if (available <= 0) return spent > 0 || available < 0 ? 'over' : 'ok';
     if (spent > available) return 'over';
     if (spent >= available * 0.8) return 'warning';
     return 'ok';
 };
 
+const categoryKey = (category: string | undefined | null) => (category?.trim() || 'Uncategorized').toLowerCase();
+
 /**
- * Cumulative budget report from the plan's start date through cycle `cycleIndex`.
- * Every item is a cap: each cycle adds its budget, spending in the item's categories
- * subtracts, and the balance (surplus or overspend) carries into the next cycle.
+ * Report from the plan's start date through plan cycle `cycleIndex` (as of `today` when that is earlier).
+ *
+ * Plan cycles (the plan's period) give the income base and the cycle's income/spending totals.
+ * Each item runs its own cycles (its period, counted from the same start date):
+ * - cap: each cycle adds its budget, spending in the linked categories subtracts, and the
+ *   balance (surplus or overspend) carries into the next cycle;
+ * - target: each cycle adds its target, net transfers into the linked PiggyBanks from PiggyBanks
+ *   outside the item count as saved, a shortfall carries forward and a surplus does not.
+ * A percentage item's budget is its share of the income base of the plan cycle its own cycle starts in,
+ * converted to the item's period.
  */
 export const computePlanReport = (
     entries: ConvertedEntry[],
     plan: MonthlyPlan,
     cycleIndex: number,
+    today?: string,
 ): PlanReport => {
     const { start_date: start, period } = plan;
+    const planEnd = cycleStart(start, period, Math.max(0, cycleIndex) + 1);
+    const lastDay = addDays(planEnd, -1);
+    const asOf = today && today < lastDay ? today : lastDay;
+
     const cycles: CycleFlows[] = Array.from({ length: Math.max(0, cycleIndex + 1) }, () => ({
         income: 0,
         spending: 0,
         byCategory: new Map(),
     }));
-
-    if (cycleIndex >= 0) {
-        const end = cycleStart(start, period, cycleIndex + 1);
-        for (const entry of entries) {
-            if (entry.day < start || entry.day >= end) continue;
-            if (!isMoneyFlow(entry)) continue;
-            const flows = cycles[cycleIndexFor(start, period, entry.day)];
-            if (entry.amount >= 0) {
-                flows.income += entry.amount;
-            } else {
-                const spend = -entry.amount;
-                flows.spending += spend;
-                const label = entry.transaction.category?.trim() || 'Uncategorized';
-                const key = label.toLowerCase();
-                const existing = flows.byCategory.get(key);
-                if (existing) existing.amount += spend;
-                else flows.byCategory.set(key, { label, amount: spend });
-            }
+    const inPlan = cycleIndex >= 0
+        ? entries.filter(entry => entry.day >= start && entry.day < planEnd)
+        : [];
+    for (const entry of inPlan) {
+        if (!isMoneyFlow(entry)) continue;
+        const flows = cycles[cycleIndexFor(start, period, entry.day)];
+        if (entry.amount >= 0) {
+            flows.income += entry.amount;
+        } else {
+            const spend = -entry.amount;
+            flows.spending += spend;
+            const label = entry.transaction.category?.trim() || 'Uncategorized';
+            const key = categoryKey(label);
+            const existing = flows.byCategory.get(key);
+            if (existing) existing.amount += spend;
+            else flows.byCategory.set(key, { label, amount: spend });
         }
     }
 
-    const incomeBaseOf = (flows: CycleFlows) =>
-        plan.income_mode === 'manual' && plan.manual_income != null ? plan.manual_income : flows.income;
-    const spentIn = (flows: CycleFlows, categories: string[]) =>
-        categories.reduce((sum, cat) => sum + (flows.byCategory.get(cat.trim().toLowerCase())?.amount ?? 0), 0);
+    // Both legs of a transfer share a transaction_id; remember which PiggyBanks each one touches.
+    const transferBanks = new Map<string, number[]>();
+    for (const entry of inPlan) {
+        if (entry.transaction.type !== 'transfer') continue;
+        const banks = transferBanks.get(entry.transaction.transaction_id) ?? [];
+        banks.push(entry.transaction.piggy_bank_id);
+        transferBanks.set(entry.transaction.transaction_id, banks);
+    }
+    const counted = inPlan.filter(entry => entry.day <= asOf);
+
+    const incomeBaseOf = (flows: CycleFlows | undefined) =>
+        plan.income_mode === 'manual' && plan.manual_income != null ? plan.manual_income : (flows?.income ?? 0);
 
     let plannedPct = 0;
     const items: ItemReport[] = plan.allocations.map(item => {
-        const sharePct = allocationSharePct(item, plan.manual_income);
+        const kind: AllocationKind = item.kind ?? 'cap';
+        const ownPeriod = itemPeriod(item, plan);
+        const sharePct = allocationSharePct(item, plan.manual_income, period);
         plannedPct += sharePct;
-        let cumulativeBudget = 0;
-        let cumulativeSpent = 0;
-        let cycleBudget = 0;
-        let cycleSpent = 0;
-        cycles.forEach((flows, index) => {
-            const budget = item.amount != null ? item.amount : (incomeBaseOf(flows) * sharePct) / 100;
-            const spent = spentIn(flows, item.categories);
-            cumulativeBudget += budget;
-            cumulativeSpent += spent;
-            if (index === cycleIndex) {
-                cycleBudget = budget;
-                cycleSpent = spent;
+        const currentIndex = cycleIndex >= 0 ? cycleIndexFor(start, ownPeriod, asOf) : -1;
+        const count = currentIndex + 1;
+
+        const budgets: number[] = [];
+        const actuals: number[] = Array.from({ length: Math.max(0, count) }, () => 0);
+        for (let k = 0; k < count; k += 1) {
+            if (item.amount != null) {
+                budgets.push(item.amount);
+            } else {
+                const base = incomeBaseOf(cycles[cycleIndexFor(start, period, cycleStart(start, ownPeriod, k))]);
+                budgets.push((convertPeriodAmount(base, period, ownPeriod) * sharePct) / 100);
             }
-        });
-        const carryIn = (cumulativeBudget - cycleBudget) - (cumulativeSpent - cycleSpent);
-        const available = carryIn + cycleBudget;
-        const remaining = available - cycleSpent;
+        }
+
+        if (kind === 'cap') {
+            const linked = new Set(item.categories.map(categoryKey));
+            for (const entry of counted) {
+                if (!isMoneyFlow(entry) || entry.amount >= 0) continue;
+                if (!linked.has(categoryKey(entry.transaction.category))) continue;
+                actuals[cycleIndexFor(start, ownPeriod, entry.day)] += -entry.amount;
+            }
+        } else {
+            const banks = new Set(item.piggy_bank_ids ?? []);
+            for (const entry of counted) {
+                if (entry.transaction.type !== 'transfer' || !banks.has(entry.transaction.piggy_bank_id)) continue;
+                const legs = transferBanks.get(entry.transaction.transaction_id) ?? [];
+                const internal = legs.length > 1 && legs.every(bankId => banks.has(bankId));
+                if (internal) continue;
+                actuals[cycleIndexFor(start, ownPeriod, entry.day)] += entry.amount;
+            }
+        }
+
+        const cumulativeBudget = budgets.reduce((sum, value) => sum + value, 0);
+        const cumulativeActual = actuals.reduce((sum, value) => sum + value, 0);
+        const cycleBudget = count > 0 ? budgets[count - 1] : 0;
+        const cycleActual = count > 0 ? actuals[count - 1] : 0;
+
+        let carryIn: number;
+        let available: number;
+        let remaining: number;
+        let status: AllocationStatus;
+        if (kind === 'cap') {
+            carryIn = (cumulativeBudget - cycleBudget) - (cumulativeActual - cycleActual);
+            available = carryIn + cycleBudget;
+            remaining = available - cycleActual;
+            status = count > 0 ? capStatus(available, cycleActual) : 'ok';
+        } else {
+            let owed = 0;
+            for (let k = 0; k < count - 1; k += 1) owed = Math.max(0, owed + budgets[k] - actuals[k]);
+            carryIn = owed;
+            available = owed + cycleBudget;
+            remaining = Math.max(0, available - cycleActual);
+            status = count <= 0 ? 'pending' : cycleActual >= available ? 'met' : owed > 0.005 ? 'behind' : 'pending';
+        }
+
+        const ownStart = cycleStart(start, ownPeriod, Math.max(0, currentIndex));
         return {
             name: item.name,
+            kind,
+            period: ownPeriod,
             sharePct: round2(sharePct),
             fixedAmount: item.amount,
             categories: item.categories,
+            piggyBankIds: item.piggy_bank_ids ?? [],
+            itemCycleStart: ownStart,
+            itemCycleEndExclusive: cycleStart(start, ownPeriod, Math.max(0, currentIndex) + 1),
             cycleBudget: round2(cycleBudget),
             carryIn: round2(carryIn),
             available: round2(available),
-            cycleSpent: round2(cycleSpent),
+            cycleActual: round2(cycleActual),
             remaining: round2(remaining),
             cumulativeBudget: round2(cumulativeBudget),
-            cumulativeSpent: round2(cumulativeSpent),
-            utilizationPct: available > 0 ? round2((cycleSpent / available) * 100) : null,
-            status: cycleIndex >= 0 ? statusFor(available, cycleSpent) : 'ok',
+            cumulativeActual: round2(cumulativeActual),
+            utilizationPct: available > 0 ? round2((cycleActual / available) * 100) : null,
+            status,
         };
     });
 
-    const current = cycleIndex >= 0 ? cycles[cycleIndex] : null;
-    const mapped = new Set(plan.allocations.flatMap(item => item.categories.map(cat => cat.trim().toLowerCase())));
+    const current = cycleIndex >= 0 ? cycles[cycleIndex] : undefined;
+    const mapped = new Set(plan.allocations
+        .filter(item => (item.kind ?? 'cap') === 'cap')
+        .flatMap(item => item.categories.map(categoryKey)));
     const unmappedCategories: UnmappedCategorySpend[] = [];
     let unmappedSpending = 0;
     for (const [key, item] of current?.byCategory ?? []) {
@@ -249,21 +349,22 @@ export const computePlanReport = (
     }
     unmappedCategories.sort((a, b) => b.amount - a.amount || a.category.localeCompare(b.category));
 
-    const roundedPlanned = round2(plannedPct);
+    const caps = items.filter(item => item.kind === 'cap');
+    const targets = items.filter(item => item.kind === 'target');
     return {
         cycleIndex,
         cycleCount: cycles.length,
         cycleStart: cycleStart(start, period, Math.max(0, cycleIndex)),
-        cycleEndExclusive: cycleStart(start, period, Math.max(0, cycleIndex) + 1),
+        cycleEndExclusive: planEnd,
+        asOf,
         cycleIncome: round2(current?.income ?? 0),
         cycleSpending: round2(current?.spending ?? 0),
         incomeBase: round2(current ? incomeBaseOf(current) : (plan.manual_income ?? 0)),
-        plannedPct: roundedPlanned,
+        plannedPct: round2(plannedPct),
         unplannedPct: round2(Math.max(0, 100 - plannedPct)),
         items,
-        totalBudget: round2(items.reduce((sum, item) => sum + item.cumulativeBudget, 0)),
-        totalSpent: round2(items.reduce((sum, item) => sum + item.cumulativeSpent, 0)),
-        totalRemaining: round2(items.reduce((sum, item) => sum + item.remaining, 0)),
+        capRemaining: round2(caps.reduce((sum, item) => sum + item.remaining, 0)),
+        targetToGo: round2(targets.reduce((sum, item) => sum + item.remaining, 0)),
         unmappedSpending: round2(unmappedSpending),
         unmappedCategories,
     };
@@ -280,7 +381,7 @@ export interface PlanPieSlice {
 
 /**
  * Planned shares (not actual spending) for the pie chart, plus an "Unplanned" remainder.
- * `incomeBase` is per plan period; amounts are converted to `displayPeriod`.
+ * `incomeBase` is per plan period; every item's amount is converted to `displayPeriod`.
  */
 export const buildPlanPieSlices = (
     plan: MonthlyPlan,
@@ -290,10 +391,12 @@ export const buildPlanPieSlices = (
     const slices: PlanPieSlice[] = [];
     let totalPct = 0;
     plan.allocations.forEach((item, index) => {
-        const sharePct = allocationSharePct(item, plan.manual_income);
+        const sharePct = allocationSharePct(item, plan.manual_income, plan.period);
         if (sharePct <= 0) return;
         totalPct += sharePct;
-        const perPlanPeriod = item.amount != null ? item.amount : (incomeBase * sharePct) / 100;
+        const perPlanPeriod = item.amount != null
+            ? convertPeriodAmount(item.amount, itemPeriod(item, plan), plan.period)
+            : (incomeBase * sharePct) / 100;
         slices.push({
             key: `item-${index}`,
             name: item.name,

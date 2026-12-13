@@ -104,13 +104,23 @@ export interface Balance {
 export type IncomeMode = 'actual' | 'manual';
 export type PlanPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
-/** One plan item, a budget cap: exactly one of `percentage` (share of income) or `amount` (per plan period). */
+export type AllocationKind = 'cap' | 'target';
+
+/**
+ * One plan item with its own cycle (`period`), counted from the plan's start date.
+ * A cap spends at most its budget in `categories`; a target moves at least its budget into
+ * `piggy_bank_ids` by transfer. Exactly one of `percentage` (share of income) or `amount`
+ * (per the item's period) is set.
+ */
 export interface PlanAllocation {
   id?: number;
   name: string;
+  kind: AllocationKind;
+  period: PlanPeriod;
   percentage: number | null;
   amount: number | null;
   categories: string[];
+  piggy_bank_ids: number[];
   sort_order?: number;
 }
 
@@ -135,9 +145,12 @@ export interface MonthlyPlanPayload {
   manual_income: number | null;
   allocations: Array<{
     name: string;
+    kind: AllocationKind;
+    period: PlanPeriod;
     percentage: number | null;
     amount: number | null;
     categories: string[];
+    piggy_bank_ids: number[];
   }>;
 }
 

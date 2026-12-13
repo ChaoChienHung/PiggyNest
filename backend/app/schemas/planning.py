@@ -8,8 +8,22 @@ from app.core.money import to_minor_units
 
 IncomeMode = Literal["actual", "manual"]
 PlanPeriod = Literal["daily", "weekly", "monthly", "yearly"]
+AllocationKind = Literal["cap", "target"]
 
 HUNDRED = Decimal("100")
+# 1 year = 12 months = 365 days, 1 week = 7 days; amounts convert through their yearly total.
+PERIODS_PER_YEAR: dict[str, Decimal] = {
+    "daily": Decimal(365),
+    "weekly": Decimal(365) / Decimal(7),
+    "monthly": Decimal(12),
+    "yearly": Decimal(1),
+}
+# Converted shares are not exact decimals (e.g. weekly → monthly); allow only division noise.
+SHARE_TOLERANCE = Decimal("1e-9")
+
+
+def convert_period_amount(amount: Decimal, source: str, target: str) -> Decimal:
+    return amount * PERIODS_PER_YEAR[source] / PERIODS_PER_YEAR[target]
 
 
 def _validate_percentage(value: Decimal, *, allow_zero: bool) -> Decimal:
@@ -36,12 +50,19 @@ def _trim_name(value: str, label: str) -> str:
 
 
 class PlanAllocationIn(BaseModel):
-    """A budget cap sized either as a percentage of income or as a fixed amount per plan period."""
+    """A cap ("at most", measured by categories) or a target ("at least", measured by transfers
+    into PiggyBanks), sized as a percentage of income or a fixed amount per item period.
+
+    ``period`` defaults to the plan's period when omitted.
+    """
 
     name: str = Field(..., max_length=100)
+    kind: AllocationKind = "cap"
+    period: Optional[PlanPeriod] = None
     percentage: Optional[Decimal] = None
     amount: Optional[Decimal] = None
     categories: list[str] = Field(default_factory=list)
+    piggy_bank_ids: list[int] = Field(default_factory=list)
 
     @field_validator("name")
     @classmethod
@@ -80,19 +101,34 @@ class PlanAllocationIn(BaseModel):
                 cleaned.append(trimmed)
         return cleaned
 
+    @field_validator("piggy_bank_ids")
+    @classmethod
+    def validate_piggy_bank_ids(cls, values: list[int]) -> list[int]:
+        return list(dict.fromkeys(values))
+
     @model_validator(mode="after")
     def validate_size(self) -> "PlanAllocationIn":
         if (self.percentage is None) == (self.amount is None):
             raise ValueError(f"Allocation '{self.name}' needs exactly one of percentage or amount")
+        if self.kind == "target":
+            if not self.piggy_bank_ids:
+                raise ValueError(f"Target '{self.name}' needs at least one PiggyBank to save into")
+            if self.categories:
+                raise ValueError(f"Target '{self.name}' is measured by PiggyBanks, not categories")
+        elif self.piggy_bank_ids:
+            raise ValueError(f"Cap '{self.name}' is measured by categories, not PiggyBanks")
         return self
 
 
 class PlanAllocationResponse(BaseModel):
     id: int
     name: str
+    kind: AllocationKind
+    period: PlanPeriod
     percentage: Optional[float]
     amount: Optional[float]
     categories: list[str]
+    piggy_bank_ids: list[int]
     sort_order: int
 
 
@@ -131,15 +167,19 @@ class MonthlyPlanUpdate(BaseModel):
 
         total_pct = Decimal("0")
         for item in self.allocations:
+            if item.period is None:
+                item.period = self.period
             if item.percentage is not None:
                 total_pct += item.percentage
             elif item.amount is not None and self.manual_income:
-                total_pct += item.amount * HUNDRED / self.manual_income
-        if total_pct > HUNDRED:
+                per_plan_period = convert_period_amount(item.amount, item.period, self.period)
+                total_pct += per_plan_period * HUNDRED / self.manual_income
+        if total_pct > HUNDRED + SHARE_TOLERANCE:
             raise ValueError("Allocations cannot exceed 100% of the income base")
 
         seen_names: set[str] = set()
         seen_categories: dict[str, str] = {}
+        seen_banks: dict[int, str] = {}
         for item in self.allocations:
             name_key = item.name.casefold()
             if name_key in seen_names:
@@ -153,6 +193,12 @@ class MonthlyPlanUpdate(BaseModel):
                         f"Category '{cat}' is already assigned to '{seen_categories[cat_key]}'"
                     )
                 seen_categories[cat_key] = item.name
+
+            # A transfer must count for one target only.
+            for bank_id in item.piggy_bank_ids:
+                if bank_id in seen_banks:
+                    raise ValueError(f"A PiggyBank is already linked to '{seen_banks[bank_id]}'")
+                seen_banks[bank_id] = item.name
 
         return self
 

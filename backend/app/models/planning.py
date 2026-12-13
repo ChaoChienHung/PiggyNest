@@ -39,10 +39,12 @@ class MonthlyPlan(Base):
 
 
 class PlanAllocation(Base):
-    """One plan item: a budget cap ("at most") per plan period, measured by mapped categories.
+    """One plan item with its own cycle (``period``), counted from the plan's start date.
 
-    Exactly one of ``percentage`` (share of the period's income base) or ``amount_minor``
-    (fixed amount per plan period; requires a manual expected income) is set.
+    ``kind`` is ``cap`` (spend at most the budget in the mapped ``categories``) or ``target``
+    (move at least the budget into the PiggyBanks in ``piggy_bank_ids`` by transfer).
+    Exactly one of ``percentage`` (share of income converted to the item's period) or
+    ``amount_minor`` (fixed amount per item period; requires a manual expected income) is set.
     """
 
     __tablename__ = "plan_allocations"
@@ -54,7 +56,10 @@ class PlanAllocation(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     percentage: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2), nullable=True)
     amount_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False, default="cap", server_default="cap")
+    period: Mapped[str] = mapped_column(String(20), nullable=False, default="monthly", server_default="monthly")
     categories_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
+    piggy_bank_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     plan = relationship("MonthlyPlan", back_populates="allocations")

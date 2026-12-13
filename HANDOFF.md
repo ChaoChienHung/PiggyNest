@@ -2,18 +2,19 @@
 
 ## Snapshot
 
-- Updated: 2026-12-13. Branch: `main`. Nothing committed.
-- Stopping point: Budget Planning reworked (owner-approved design; contract in `docs/specs/planning-spec.md`):
-  1. Alembic `0005_plan_period_start_amounts`: plans get `name`, `period` (daily/weekly/monthly/yearly), `start_date`; `user_id` no longer unique (API still serves one plan); items are caps with `percentage` **or** `amount_minor`; old `savings_target_pct` folded into a `Savings` item.
-  2. Frontend: cycles counted from the start date, cumulative rollover report chart (surplus and overspend carry over), planned-share pie with Daily/Weekly/Monthly/Yearly conversion (year = 12 months = 365 days, week = 7 days), editor for cycle, start date, % or fixed amount (needs expected income).
+- Updated: 2026-12-13. Branch: `main`. Last commit `7328996` (planning cycles, start date, caps, rollover, pie); the follow-up below is committed on top.
+- Stopping point: plan items now have a kind and their own cycle (owner-approved; contract in `docs/specs/planning-spec.md`):
+  1. Alembic `0006_plan_item_kind_period_banks`: `plan_allocations` gains `kind` (`cap`/`target`), `period` (backfilled from the plan), `piggy_bank_ids_json`.
+  2. Targets count net transfers into one or more chosen PiggyBanks (each PiggyBank feeds one target); shortfall carries forward, surplus does not. Caps keep the two-way rollover.
+  3. Report shows each item's current own cycle as of today; editor has Type, Cycle and Size per item; the 50/30/20 starter's Savings is a target. Also: the starter button stays on one line.
 - Working tree: the owner's `.DS_Store` change is unrelated; preserve it. Verify with `git status --short`.
 
 ## In-progress work
 
-None. (2026-12-13: the owner's `uvicorn --reload` had auto-applied an abandoned intermediate `0005` revision to `../PiggyBank/piggynest.db`; with approval it was backed up to `data/piggynest-before-0005-repair-20261213.db` and repaired to `0005_plan_period_start_amounts`, with 2,767 transactions unchanged and integrity ok. The owner must restart that backend. See `docs/agents/provenance.md`.)
+None. Backups of the owner's vault DB before migrations are in `data/` (git-ignored): `piggynest-before-0005-repair-20261213.db`, `piggynest-before-0006-20261213.db`. See `docs/agents/provenance.md` for the `--reload` auto-migration pitfall.
 
 ## Verification notes
 
-- Backend `pytest tests -q` -> `96 passed`; frontend `npm run lint`, `npm run build`, `planningMath`/`ledgerAnalytics`/`reportMath` tests passed.
-- Browser (temp DB, separate ports 8765/5199): owner's example plan created through the editor; report, rollover, cycle switching, and pie conversion (monthly 5,000 -> weekly 1,150.68) checked on desktop and 375 px mobile; no console errors. Dark mode not checked.
+- Backend `pytest tests -q` -> `98 passed`; frontend `npm run lint`, `npm run build`, `planningMath`/`ledgerAnalytics`/`reportMath` tests passed.
+- Browser (temp DB, ports 8765/5199, dark mode): mixed plan with weekly/daily caps and two targets; carried shortfall, a two-PiggyBank target (internal transfer not counted), shared-PiggyBank error, desktop and 375 px mobile without overflow; no console errors besides a stale-token 401 before sign-in.
 - README's Bob email `bob@piggynest.test` is rejected by the backend email validator (`.test` is reserved); manual testing used `bob@example.com`.
