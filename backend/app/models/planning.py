@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -13,10 +13,20 @@ class MonthlyPlan(Base):
     """Per-user budget plan with a cadence (daily/weekly/monthly/yearly) counted from ``start_date``.
 
     The table keeps its historical ``monthly_plans`` name. ``user_id`` is not unique so a user
-    may own several plans later; the API currently serves one plan per user.
+    may store multiple saved plans, while ``uq_monthly_plans_one_active_per_user`` enforces at
+    most one active (``is_active = True``) plan per user at a time.
     """
 
     __tablename__ = "monthly_plans"
+    __table_args__ = (
+        Index(
+            "uq_monthly_plans_one_active_per_user",
+            "user_id",
+            unique=True,
+            sqlite_where=text("is_active = 1"),
+            postgresql_where=text("is_active = true"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(
@@ -27,6 +37,7 @@ class MonthlyPlan(Base):
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     income_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="actual", server_default="actual")
     manual_income_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0", index=True)
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

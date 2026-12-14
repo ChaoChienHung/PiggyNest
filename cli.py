@@ -1319,7 +1319,7 @@ def settings_and_backup():
                 "/backup/import",
                 files={"file": (os.path.basename(file_path), f.read(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
             )
-        if isinstance(res, dict) and res.get("success"):
+        if isinstance(res, dict) and (res.get("success") or "piggy_banks_imported" in res):
             print(f"✅ Import complete: {res}")
         else:
             print("❌ Import failed:", res)

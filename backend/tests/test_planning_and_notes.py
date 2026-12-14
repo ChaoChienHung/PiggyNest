@@ -395,5 +395,122 @@ def test_migration_0004_planning_and_notes_schema(tmp_path):
 
     with engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0006_plan_item_kind_period_banks"
+    assert version == "0007_plan_is_active"
     engine.dispose()
+
+
+def test_multiple_budget_plans_single_active_disable_and_isolation(client):
+    headers_a = _register_and_login(client, "multi_plan_a", "multi_a@example.com")
+    headers_b = _register_and_login(client, "multi_plan_b", "multi_b@example.com")
+
+    # Create Plan A (active) and Plan B (inactive)
+    res_a = client.post(
+        "/api/v1/planning/plans",
+        headers=headers_a,
+        json={
+            "name": "Baseline",
+            "period": "monthly",
+            "start_date": "2026-12-01",
+            "income_mode": "actual",
+            "is_active": True,
+            "allocations": [{"name": "Food", "percentage": 30, "categories": ["Food"]}],
+        },
+    )
+    assert res_a.status_code == 201, res_a.text
+    plan_a = res_a.json()
+    assert plan_a["is_active"] is True
+
+    res_b = client.post(
+        "/api/v1/planning/plans",
+        headers=headers_a,
+        json={
+            "name": "Travel Mode",
+            "period": "weekly",
+            "start_date": "2026-12-07",
+            "income_mode": "manual",
+            "manual_income": 20000,
+            "is_active": False,
+            "allocations": [{"name": "Flights", "amount": 5000, "categories": ["Travel"]}],
+        },
+    )
+    assert res_b.status_code == 201, res_b.text
+    plan_b = res_b.json()
+    assert plan_b["is_active"] is False
+
+    listed = client.get("/api/v1/planning/plans", headers=headers_a)
+    assert listed.status_code == 200
+    assert [(p["name"], p["is_active"]) for p in listed.json()] == [
+        ("Baseline", True),
+        ("Travel Mode", False),
+    ]
+
+    # Activating Plan B automatically disables Plan A, and /plan follows the active plan
+    enable_b = client.patch(
+        f"/api/v1/planning/plans/{plan_b['id']}/active",
+        headers=headers_a,
+        json={"is_active": True},
+    )
+    assert enable_b.status_code == 200
+    assert enable_b.json()["is_active"] is True
+
+    listed_after_switch = client.get("/api/v1/planning/plans", headers=headers_a).json()
+    assert [(p["name"], p["is_active"]) for p in listed_after_switch] == [
+        ("Baseline", False),
+        ("Travel Mode", True),
+    ]
+    assert client.get("/api/v1/planning/plan", headers=headers_a).json()["id"] == plan_b["id"]
+
+    # Disabling Plan B keeps both saved plans with none active
+    disable_b = client.patch(
+        f"/api/v1/planning/plans/{plan_b['id']}/active",
+        headers=headers_a,
+        json={"is_active": False},
+    )
+    assert disable_b.status_code == 200
+    assert disable_b.json()["is_active"] is False
+    listed_none_active = client.get("/api/v1/planning/plans", headers=headers_a).json()
+    assert [(p["name"], p["is_active"]) for p in listed_none_active] == [
+        ("Baseline", False),
+        ("Travel Mode", False),
+    ]
+
+    # Updating Plan A by ID keeps B untouched and leaves A inactive unless is_active is set
+    upd_a = client.put(
+        f"/api/v1/planning/plans/{plan_a['id']}",
+        headers=headers_a,
+        json={
+            "name": "Baseline v2",
+            "period": "monthly",
+            "start_date": "2026-12-01",
+            "income_mode": "actual",
+            "allocations": [{"name": "Groceries", "percentage": 25, "categories": ["Food"]}],
+        },
+    )
+    assert upd_a.status_code == 200
+    assert upd_a.json()["name"] == "Baseline v2"
+    assert upd_a.json()["is_active"] is False
+
+    # User B isolation
+    assert client.get("/api/v1/planning/plans", headers=headers_b).json() == []
+    assert (
+        client.put(
+            f"/api/v1/planning/plans/{plan_a['id']}",
+            headers=headers_b,
+            json={"name": "Hack", "allocations": []},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.patch(
+            f"/api/v1/planning/plans/{plan_b['id']}/active",
+            headers=headers_b,
+            json={"is_active": True},
+        ).status_code
+        == 404
+    )
+    assert client.delete(f"/api/v1/planning/plans/{plan_a['id']}", headers=headers_b).status_code == 404
+
+    # Deleting Plan A leaves Plan B intact
+    assert client.delete(f"/api/v1/planning/plans/{plan_a['id']}", headers=headers_a).status_code == 204
+    remaining = client.get("/api/v1/planning/plans", headers=headers_a).json()
+    assert [p["id"] for p in remaining] == [plan_b["id"]]

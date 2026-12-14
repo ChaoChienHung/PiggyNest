@@ -4,15 +4,16 @@ The optional **Budget Planning** module (`/planning`) lets a user cap what they 
 
 ## Data model
 
-Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revision `0006_plan_item_kind_period_banks`):
+Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revision `0007_plan_is_active`):
 
 | Table | Field | Meaning |
 | --- | --- | --- |
-| `monthly_plans` | `user_id` | Owner. Not unique: the schema allows several plans per user, but the API serves only the oldest plan (`GET`/`PUT /api/v1/planning/plan`). |
+| `monthly_plans` | `user_id` | Owner. Not unique: users can save multiple plans via `/api/v1/planning/plans` (`GET`/`POST /plans`, `PUT`/`DELETE /plans/{id}`, `PATCH /plans/{id}/active`); legacy `GET`/`PUT /api/v1/planning/plan` targets the active plan (falling back to the oldest). |
 | | `name` | Plan name (default `My Plan`). |
 | | `period` | The plan cycle: `daily`, `weekly`, `monthly`, or `yearly`. It sets the income period and the report's cycle navigator; new items start with it. |
 | | `start_date` | First day of cycle 0, for the plan and every item. |
 | | `income_mode`, `manual_income_minor` | `actual`: all income recorded in each plan cycle; `manual`: a fixed expected income per plan cycle. |
+| | `is_active` | Whether this plan is currently enabled (`0` or `1`). Partial unique index `uq_monthly_plans_one_active_per_user` enforces at most one active plan per user while allowing all plans to be disabled without deletion. |
 | `plan_allocations` | `name`, `sort_order` | One item. |
 | | `kind` | `cap` ("at most", measured by spending) or `target` ("at least", measured by saving). |
 | | `period` | The item's own cycle (`daily` … `yearly`), counted from the plan's `start_date`. |

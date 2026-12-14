@@ -132,6 +132,7 @@ export interface MonthlyPlan {
   start_date: string;
   income_mode: IncomeMode;
   manual_income: number | null;
+  is_active: boolean;
   allocations: PlanAllocation[];
   updated_at?: string | null;
 }
@@ -142,6 +143,7 @@ export interface MonthlyPlanPayload {
   start_date: string;
   income_mode: IncomeMode;
   manual_income: number | null;
+  is_active?: boolean;
   allocations: Array<{
     name: string;
     kind: AllocationKind;

@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 import json
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -11,7 +11,13 @@ from app.db.session import get_db
 from app.models.piggy_bank import PiggyBank
 from app.models.planning import MonthlyPlan, PlanAllocation
 from app.models.user import User
-from app.schemas.planning import MonthlyPlanResponse, MonthlyPlanUpdate, PlanAllocationResponse
+from app.schemas.planning import (
+    MonthlyPlanCreate,
+    MonthlyPlanResponse,
+    MonthlyPlanUpdate,
+    PlanActiveUpdate,
+    PlanAllocationResponse,
+)
 
 router = APIRouter()
 
@@ -23,6 +29,57 @@ def _utc_now_naive() -> datetime:
 
 def _user_bank_ids(db: Session, user: User) -> set[int]:
     return {bank_id for (bank_id,) in db.query(PiggyBank.id).filter(PiggyBank.user_id == user.id)}
+
+
+def _validate_target_banks(payload: MonthlyPlanUpdate, bank_ids: set[int]) -> None:
+    for item in payload.allocations:
+        unknown = [bank_id for bank_id in item.piggy_bank_ids if bank_id not in bank_ids]
+        if unknown:
+            raise HTTPException(status_code=422, detail=f"Unknown PiggyBank for '{item.name}'")
+
+
+def _deactivate_other_plans(db: Session, user_id: int, exclude_plan_id: Optional[int] = None) -> None:
+    """Clear ``is_active`` on any other plan owned by ``user_id`` before activating one."""
+    query = db.query(MonthlyPlan).filter(
+        MonthlyPlan.user_id == user_id,
+        MonthlyPlan.is_active.is_(True),
+    )
+    if exclude_plan_id is not None:
+        query = query.filter(MonthlyPlan.id != exclude_plan_id)
+    for other in query.all():
+        other.is_active = False
+    db.flush()
+
+
+def _replace_allocations(db: Session, plan: MonthlyPlan, payload: MonthlyPlanUpdate) -> None:
+    if plan.allocations:
+        plan.allocations.clear()
+        db.flush()
+    for idx, item in enumerate(payload.allocations):
+        plan.allocations.append(
+            PlanAllocation(
+                plan_id=plan.id,
+                name=item.name,
+                kind=item.kind,
+                period=item.period or payload.period,
+                percentage=item.percentage,
+                amount_minor=to_minor_units(item.amount) if item.amount is not None else None,
+                categories_json=json.dumps(item.categories),
+                piggy_bank_ids_json=json.dumps(item.piggy_bank_ids),
+                sort_order=idx,
+            )
+        )
+
+
+def _get_owned_plan(db: Session, user_id: int, plan_id: int) -> MonthlyPlan:
+    plan = (
+        db.query(MonthlyPlan)
+        .filter(MonthlyPlan.id == plan_id, MonthlyPlan.user_id == user_id)
+        .first()
+    )
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    return plan
 
 
 def _serialize_plan(plan: MonthlyPlan, bank_ids: set[int]) -> MonthlyPlanResponse:
@@ -55,13 +112,21 @@ def _serialize_plan(plan: MonthlyPlan, bank_ids: set[int]) -> MonthlyPlanRespons
             if plan.manual_income_minor is not None
             else None
         ),
+        is_active=bool(plan.is_active),
         allocations=allocations,
         updated_at=plan.updated_at,
     )
 
 
 def _current_plan(db: Session, user: User) -> Optional[MonthlyPlan]:
-    """The plan the single-plan API serves: the user's oldest plan (schema allows several)."""
+    """Return the user's active plan, falling back to their oldest plan for legacy callers."""
+    active = (
+        db.query(MonthlyPlan)
+        .filter(MonthlyPlan.user_id == user.id, MonthlyPlan.is_active.is_(True))
+        .first()
+    )
+    if active is not None:
+        return active
     return (
         db.query(MonthlyPlan)
         .filter(MonthlyPlan.user_id == user.id)
@@ -75,7 +140,7 @@ def get_monthly_plan(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Return the authenticated user's plan, or clean defaults if none is saved."""
+    """Return the authenticated user's active (or oldest) plan, or clean defaults if none is saved."""
     plan = _current_plan(db, current_user)
     if plan is None:
         return MonthlyPlanResponse(
@@ -85,6 +150,7 @@ def get_monthly_plan(
             start_date=date.today().replace(day=1),
             income_mode="actual",
             manual_income=None,
+            is_active=False,
             allocations=[],
             updated_at=None,
         )
@@ -97,12 +163,9 @@ def upsert_monthly_plan(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Create or replace the authenticated user's allocation plan."""
+    """Create or replace the authenticated user's current plan."""
     bank_ids = _user_bank_ids(db, current_user)
-    for item in payload.allocations:
-        unknown = [bank_id for bank_id in item.piggy_bank_ids if bank_id not in bank_ids]
-        if unknown:
-            raise HTTPException(status_code=422, detail=f"Unknown PiggyBank for '{item.name}'")
+    _validate_target_banks(payload, bank_ids)
 
     now = _utc_now_naive()
     manual_income_minor = (
@@ -113,6 +176,9 @@ def upsert_monthly_plan(
 
     plan = _current_plan(db, current_user)
     if plan is None:
+        make_active = True if payload.is_active is None else payload.is_active
+        if make_active:
+            _deactivate_other_plans(db, current_user.id)
         plan = MonthlyPlan(
             user_id=current_user.id,
             name=payload.name,
@@ -120,35 +186,145 @@ def upsert_monthly_plan(
             start_date=payload.start_date,
             income_mode=payload.income_mode,
             manual_income_minor=manual_income_minor,
+            is_active=make_active,
             updated_at=now,
         )
         db.add(plan)
         db.flush()
     else:
+        if payload.is_active is True:
+            _deactivate_other_plans(db, current_user.id, exclude_plan_id=plan.id)
+            plan.is_active = True
+        elif payload.is_active is False:
+            plan.is_active = False
         plan.name = payload.name
         plan.period = payload.period
         plan.start_date = payload.start_date
         plan.income_mode = payload.income_mode
         plan.manual_income_minor = manual_income_minor
         plan.updated_at = now
-        plan.allocations.clear()
-        db.flush()
 
-    for idx, item in enumerate(payload.allocations):
-        plan.allocations.append(
-            PlanAllocation(
-                plan_id=plan.id,
-                name=item.name,
-                kind=item.kind,
-                period=item.period or payload.period,
-                percentage=item.percentage,
-                amount_minor=to_minor_units(item.amount) if item.amount is not None else None,
-                categories_json=json.dumps(item.categories),
-                piggy_bank_ids_json=json.dumps(item.piggy_bank_ids),
-                sort_order=idx,
-            )
-        )
-
+    _replace_allocations(db, plan, payload)
     db.commit()
     db.refresh(plan)
     return _serialize_plan(plan, bank_ids)
+
+
+@router.get("/plans", response_model=list[MonthlyPlanResponse])
+def list_plans(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List all saved budget plans owned by the authenticated user."""
+    bank_ids = _user_bank_ids(db, current_user)
+    plans = (
+        db.query(MonthlyPlan)
+        .filter(MonthlyPlan.user_id == current_user.id)
+        .order_by(MonthlyPlan.id.asc())
+        .all()
+    )
+    return [_serialize_plan(plan, bank_ids) for plan in plans]
+
+
+@router.post("/plans", response_model=MonthlyPlanResponse, status_code=status.HTTP_201_CREATED)
+def create_plan(
+    payload: MonthlyPlanCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a new saved budget plan, optionally activating it exclusively."""
+    bank_ids = _user_bank_ids(db, current_user)
+    _validate_target_banks(payload, bank_ids)
+
+    if payload.is_active:
+        _deactivate_other_plans(db, current_user.id)
+
+    now = _utc_now_naive()
+    plan = MonthlyPlan(
+        user_id=current_user.id,
+        name=payload.name,
+        period=payload.period,
+        start_date=payload.start_date,
+        income_mode=payload.income_mode,
+        manual_income_minor=(
+            to_minor_units(payload.manual_income)
+            if payload.manual_income is not None
+            else None
+        ),
+        is_active=payload.is_active,
+        updated_at=now,
+    )
+    db.add(plan)
+    db.flush()
+    _replace_allocations(db, plan, payload)
+    db.commit()
+    db.refresh(plan)
+    return _serialize_plan(plan, bank_ids)
+
+
+@router.put("/plans/{plan_id}", response_model=MonthlyPlanResponse)
+def update_plan(
+    plan_id: int,
+    payload: MonthlyPlanUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Update a specific saved budget plan owned by the authenticated user."""
+    plan = _get_owned_plan(db, current_user.id, plan_id)
+    bank_ids = _user_bank_ids(db, current_user)
+    _validate_target_banks(payload, bank_ids)
+
+    if payload.is_active is True:
+        _deactivate_other_plans(db, current_user.id, exclude_plan_id=plan.id)
+        plan.is_active = True
+    elif payload.is_active is False:
+        plan.is_active = False
+
+    plan.name = payload.name
+    plan.period = payload.period
+    plan.start_date = payload.start_date
+    plan.income_mode = payload.income_mode
+    plan.manual_income_minor = (
+        to_minor_units(payload.manual_income)
+        if payload.manual_income is not None
+        else None
+    )
+    plan.updated_at = _utc_now_naive()
+
+    _replace_allocations(db, plan, payload)
+    db.commit()
+    db.refresh(plan)
+    return _serialize_plan(plan, bank_ids)
+
+
+@router.patch("/plans/{plan_id}/active", response_model=MonthlyPlanResponse)
+def set_plan_active(
+    plan_id: int,
+    payload: PlanActiveUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Enable one plan exclusively (deactivating any other) or disable it without deleting."""
+    plan = _get_owned_plan(db, current_user.id, plan_id)
+    if payload.is_active:
+        _deactivate_other_plans(db, current_user.id, exclude_plan_id=plan.id)
+        plan.is_active = True
+    else:
+        plan.is_active = False
+    plan.updated_at = _utc_now_naive()
+    db.commit()
+    db.refresh(plan)
+    return _serialize_plan(plan, _user_bank_ids(db, current_user))
+
+
+@router.delete("/plans/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_plan(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete a saved budget plan and its allocations."""
+    plan = _get_owned_plan(db, current_user.id, plan_id)
+    db.delete(plan)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -229,7 +229,7 @@ export const FinanceNotes = () => {
             >
                 <div className="notes-list-item-head">
                     <span className="notes-list-item-title">{note.title}</span>
-                    {note.is_pinned && <Pin size={14} className="text-accent-primary" aria-hidden="true" />}
+                    {note.is_pinned && <Pin size={14} className="text-accent-primary" fill="currentColor" aria-hidden="true" />}
                 </div>
                 <p className="notes-list-item-preview">{preview}</p>
                 {stamp && (
@@ -348,7 +348,7 @@ export const FinanceNotes = () => {
                                             aria-pressed={draftPinned}
                                             title={draftPinned ? 'Unpin note' : 'Pin note'}
                                         >
-                                            <Pin size={16} aria-hidden="true" />
+                                            <Pin size={16} fill={draftPinned ? 'currentColor' : 'none'} aria-hidden="true" />
                                         </button>
                                         {selectedNote && (
                                             <button
@@ -423,7 +423,7 @@ export const FinanceNotes = () => {
                                             : 'Unsaved draft'}
                                     </span>
                                     {editing && (
-                                        <span className="text-xs text-muted">Markdown supported · Ctrl/Cmd + S to save</span>
+                                        <span className="text-xs text-muted">Markdown &amp; LaTeX supported · Ctrl/Cmd + S to save</span>
                                     )}
                                 </div>
                             </form>

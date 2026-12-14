@@ -8,6 +8,17 @@ The project began with a database-first approach because banks, transactions, an
 
 The API is organized by resource under `app/api/v1/`, with route composition in `app/main.py`. This keeps related endpoints discoverable. An earlier proposal compared one large router (less boilerplate, harder to navigate), resource routers (clearer ownership, some repeated setup), and a hybrid with a version-level aggregator. The current structure uses resource routers; a dedicated aggregator is an optional later cleanup.
 
+## Single database file partitioned by tables
+
+PiggyNest keeps **one SQLite file (`piggynest.db`) partitioned logically by domain tables** (accounts and recovery, PiggyBanks and transactions, categories and rates, pending/notifications/recurring schedules, budget plans and items, and finance notes) instead of splitting into separate `.db` files such as `piggybank.db`, `note.db`, and `plan.db`. In SQLite, separating modules into dedicated tables within one database is the cleaner boundary for four reasons:
+
+1. **Cross-table referential integrity and cascades:** SQLite cannot enforce `FOREIGN KEY` constraints or `ON DELETE CASCADE` across separate database files. Both `finance_notes` and `monthly_plans` belong to `users`, and `plan_allocations` reference `piggy_banks` (target PiggyBank IDs) and `categories` (cap category names). Splitting `plan.db` from `piggybank.db` would leave those links unchecked and vulnerable to ID mismatch across mismatched restores.
+2. **Cross-module ACID atomicity:** Operations spanning multiple modules—such as deleting an account or importing a full Excel backup (which creates new PiggyBanks and remaps their fresh IDs into imported budget targets)—must succeed or roll back as one transaction. Separate SQLite files cannot guarantee atomic multi-file commits.
+3. **Unified migrations and vault snapshots:** A single database file uses one `DATABASE_URL`, one linear Alembic revision history (`backend/migrations/`), and one atomic binary snapshot inside the optional `../PiggyBank` private Git vault, avoiding multi-file version skew or three-way test harness setup.
+4. **When splitting would actually add value:** Multiple binary `.db` files still offer neither human readability nor line-level Git diffs. Only storing freeform notes as plain `.md` files (e.g. `notes/*.md`) would provide external-editor and diff benefits, at the cost of file-naming and delete/sync bookkeeping; keeping all structured state in one SQLite file while supporting full `.xlsx` backup export/import keeps the system simple and portable.
+
+See [technology stack](../tech/tech-stack.md#storage-layout) for the physical table grouping and [persistence and backup](../specs/architecture-spec.md#persistence-and-backup) for the backup contract.
+
 ## Transfer integrity
 
 Two signed transactions preserve each PiggyBank's ledger while a shared UUID identifies one PiggyBank transfer. The two transactions are committed, edited, or deleted together. A bank transfer is a separate, single signed transaction with its own ID because the other account is outside the application. This distinction keeps payments to other people from being mistaken for broken PiggyBank transfers. Cross-currency PiggyBank transfers record the actual sent and received amounts separately; display exchange rates never alter either ledger amount. Global spending excludes PiggyBank transfers. Legacy data is paired only when evidence is unique; ambiguous transactions require a person to mark a bank transfer or confirm a pair.

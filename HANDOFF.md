@@ -2,17 +2,19 @@
 
 ## Snapshot
 
-- Updated: 2026-12-13. Branch: `main`. Latest work: Finance Notes became a built-in feature (no Settings toggle; `finance_notes_enabled` dropped from the API, DB column kept unused) and notes now open as rendered Markdown with an **Edit** button (built-in parser `frontend/src/utils/markdown.ts`, no new dependency). Contract in `docs/specs/features-spec.md`.
-- Previous: plan items with cap/target kind and own cycle (`423cff3`, contract in `docs/specs/planning-spec.md`).
+- Updated: 2026-12-14. Branch: `main`. Latest work:
+  1. Finance Notes Markdown viewer (`frontend/src/utils/markdown.ts`, `frontend/src/components/MarkdownView.tsx`, `frontend/src/pages/FinanceNotes.tsx`, `frontend/src/index.css`) renders KaTeX LaTeX formulas (`$...$` / `$$...$$`, `trust: false`, currency `$` kept plain) and Ludwigia-style scrollable flexible tables with column alignment; fixed pinned-button dark-mode CSS specificity + filled `<Pin>` icon + sidebar `<Pin>` flex-shrink.
+  2. Multi-plan Budget Planning (`backend/migrations/versions/0007_plan_is_active.py`, `backend/app/models/planning.py`, `backend/app/schemas/planning.py`, `backend/app/api/v1/planning.py`, `frontend/src/api/planning.ts`, `frontend/src/pages/Planning.tsx`): multiple saved plans per user, at most one active (`uq_monthly_plans_one_active_per_user`), disable without deleting (`PATCH /api/v1/planning/plans/{id}/active`); future multi-active conflict detection recorded in `TODO.md`.
+  3. Full Excel backup (`backend/app/api/v1/backup.py`, `frontend/src/api/backup.ts`, `frontend/src/pages/Settings.tsx`, `cli.py`): exports/imports `Budget Plans`, `Plan Items` (remapping target `piggy_bank_ids` to newly created banks), and `Finance Notes` alongside `Piggy Banks`, `Transactions`, and `Categories` (backwards-compatible with legacy 3-sheet workbooks; imported plans stay `is_active = False` when an active plan already exists). Single-DB-by-tables rationale and layout documented in `docs/design/design-decisions.md`, `docs/tech/tech-stack.md`, `docs/specs/architecture-spec.md`, and `docs/specs/data-sync-spec.md`.
 - Working tree: the owner's `.DS_Store` change is unrelated; preserve it. Verify with `git status --short`.
 
 ## In-progress work
 
-None. The only live DB is the vault `../PiggyBank/piggynest.db`; at the owner's request the stale `data/piggynest.db` and the pre-migration backups were moved to the macOS Trash on 2026-12-13. The `PiggyBank` GitHub repo was found public (its first commit holds `piggynest.db`); the owner made it private on 2026-12-13, and the vault was then pushed as `8329761`. See `docs/agents/provenance.md` for the `--reload` auto-migration pitfall.
+None. Live DB `../PiggyBank/piggynest.db` was untouched (note: starting the backend against `../PiggyBank/piggynest.db` will apply Alembic revision `0007_plan_is_active`).
 
 ## Verification notes
 
-- Backend `pytest tests -q` -> `99 passed`; frontend `npm run lint`, `npm run build`, `markdown`/`planningMath` tests passed.
-- Notes browser check (temp DB, ports 8765/5199): rendered view, Edit -> Ctrl/Cmd+S -> back to view, 375 px mobile without overflow.
-- Browser (temp DB, ports 8765/5199, dark mode): mixed plan with weekly/daily caps and two targets; carried shortfall, a two-PiggyBank target (internal transfer not counted), shared-PiggyBank error, desktop and 375 px mobile without overflow; no console errors besides a stale-token 401 before sign-in.
-- README's Bob email `bob@piggynest.test` is rejected by the backend email validator (`.test` is reserved); manual testing used `bob@example.com`.
+- Backend `venv/bin/python -m pytest tests -q` -> `104 passed` (includes new backup round-trip/legacy/validation tests in `test_backup.py` and multi-plan/migration tests).
+- Frontend `npm run lint` and `npm run build` passed after final edits; JS unit suites (`markdown`, `planningMath`, `ledgerAnalytics`, `reportMath`) passed earlier with no subsequent changes to those modules.
+- Live browser check not run (Chrome remote debugging was not active when checked earlier).
+- README's Bob email `bob@piggynest.test` is rejected by the backend email validator (`.test` is reserved); manual testing should use `bob@example.com`.

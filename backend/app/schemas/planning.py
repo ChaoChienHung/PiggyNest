@@ -138,6 +138,7 @@ class MonthlyPlanUpdate(BaseModel):
     start_date: date = Field(default_factory=date.today)
     income_mode: IncomeMode = "actual"
     manual_income: Optional[Decimal] = None
+    is_active: Optional[bool] = None
     allocations: list[PlanAllocationIn] = Field(default_factory=list)
 
     @field_validator("name")
@@ -203,6 +204,14 @@ class MonthlyPlanUpdate(BaseModel):
         return self
 
 
+class MonthlyPlanCreate(MonthlyPlanUpdate):
+    is_active: bool = False
+
+
+class PlanActiveUpdate(BaseModel):
+    is_active: bool
+
+
 class MonthlyPlanResponse(BaseModel):
     exists: bool
     id: Optional[int] = None
@@ -211,6 +220,7 @@ class MonthlyPlanResponse(BaseModel):
     start_date: date
     income_mode: IncomeMode
     manual_income: Optional[float]
+    is_active: bool = False
     allocations: list[PlanAllocationResponse]
     updated_at: Optional[datetime] = None
 

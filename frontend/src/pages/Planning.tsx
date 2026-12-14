@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, NotebookPen, Pencil, Plus, Sparkles, Target, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, NotebookPen, Pencil, Plus, Power, Sparkles, Target, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
 import { useRates } from '../context/useRates';
 import { useLedgerEntries } from '../context/useLedgerEntries';
@@ -25,6 +25,7 @@ import {
 import { asDateFormat, formatDate, parseDate, todayIsoDate } from '../utils/dates';
 import { formatMoney } from '../utils/money';
 import { displayCurrencyOptions } from '../utils/currency';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { DateTextField } from '../components/DateTextField';
 import { FloatingTools } from '../components/FloatingTools';
@@ -60,16 +61,17 @@ const toDraftAllocations = (plan: MonthlyPlan): DraftAllocation[] =>
         customCategory: '',
     }));
 
-const DEFAULT_PLAN: MonthlyPlan = {
+const makeDefaultNewPlan = (index: number): MonthlyPlan => ({
     exists: false,
-    name: 'My Plan',
+    name: index <= 1 ? 'My Plan' : `Plan ${index}`,
     period: 'monthly',
     start_date: `${todayIsoDate().slice(0, 8)}01`,
     income_mode: 'actual',
     manual_income: null,
+    is_active: false,
     allocations: [],
     updated_at: null,
-};
+});
 
 const dayBefore = (iso: string) => {
     const [y, m, d] = iso.split('-').map(Number);
@@ -95,7 +97,8 @@ export const Planning = () => {
     const { rates, isLoading: ratesLoading } = useRates();
     const { banks, entries, loading: ledgerLoading, error: ledgerError } = useLedgerEntries();
 
-    const [plan, setPlan] = useState<MonthlyPlan>(DEFAULT_PLAN);
+    const [plans, setPlans] = useState<MonthlyPlan[]>([]);
+    const [selectedPlanId, setSelectedPlanId] = useState<number | 'new' | null>(null);
     const [planLoading, setPlanLoading] = useState(true);
     const [planError, setPlanError] = useState('');
     const [savedCategories, setSavedCategories] = useState<string[]>([]);
@@ -103,22 +106,40 @@ export const Planning = () => {
     const [pieBasis, setPieBasis] = useState<PlanPeriod>('monthly');
 
     const [editing, setEditing] = useState(false);
+    const [nameInput, setNameInput] = useState('My Plan');
     const [periodInput, setPeriodInput] = useState<PlanPeriod>('monthly');
     const [startDateText, setStartDateText] = useState('');
     const [incomeMode, setIncomeMode] = useState<IncomeMode>('actual');
     const [manualIncomeInput, setManualIncomeInput] = useState('');
+    const [draftActivateOnCreate, setDraftActivateOnCreate] = useState(true);
     const [draftAllocations, setDraftAllocations] = useState<DraftAllocation[]>([]);
     const [saving, setSaving] = useState(false);
+    const [togglingActive, setTogglingActive] = useState(false);
     const [saveMessage, setSaveMessage] = useState('');
     const [saveError, setSaveError] = useState('');
     const [enabling, setEnabling] = useState(false);
+    const [deleteTarget, setDeleteTarget] = useState<MonthlyPlan | null>(null);
 
     const dateFormat = asDateFormat(user?.date_format);
     const displayCurrency = user?.display_currency ?? 'NTD';
     const hidden = user?.net_worth_hidden ?? false;
     const isEnabled = Boolean(user?.monthly_planning_enabled);
 
+    const activePlan = useMemo(
+        () => plans.find(item => item.is_active) ?? null,
+        [plans],
+    );
+    const selectedPlan = useMemo(
+        () => (typeof selectedPlanId === 'number' ? plans.find(item => item.id === selectedPlanId) ?? null : null),
+        [plans, selectedPlanId],
+    );
+    const plan = useMemo(
+        () => selectedPlan ?? makeDefaultNewPlan(plans.length + 1),
+        [selectedPlan, plans.length],
+    );
+
     const syncDraftFromPlan = (loadedPlan: MonthlyPlan) => {
+        setNameInput(loadedPlan.name);
         setPeriodInput(loadedPlan.period);
         setStartDateText(formatDate(loadedPlan.start_date, dateFormat));
         setIncomeMode(loadedPlan.income_mode);
@@ -126,11 +147,26 @@ export const Planning = () => {
         setDraftAllocations(toDraftAllocations(loadedPlan));
     };
 
-    const applyLoadedPlan = (loadedPlan: MonthlyPlan) => {
-        setPlan(loadedPlan);
+    const selectSavedPlan = (loadedPlan: MonthlyPlan) => {
+        setSelectedPlanId(loadedPlan.id ?? null);
         setPieBasis(loadedPlan.period);
         setSelectedCycle(null);
         syncDraftFromPlan(loadedPlan);
+        setEditing(false);
+        setSaveError('');
+        setSaveMessage('');
+    };
+
+    const startNewPlan = (existingCount = plans.length, activateByDefault = activePlan === null) => {
+        const blank = makeDefaultNewPlan(existingCount + 1);
+        setSelectedPlanId('new');
+        setPieBasis(blank.period);
+        setSelectedCycle(null);
+        syncDraftFromPlan(blank);
+        setDraftActivateOnCreate(activateByDefault);
+        setEditing(true);
+        setSaveError('');
+        setSaveMessage('');
     };
 
     useEffect(() => {
@@ -141,21 +177,26 @@ export const Planning = () => {
         let active = true;
         setPlanLoading(true);
         setPlanError('');
-        Promise.all([planningApi.getPlan(), categoriesApi.list()])
-            .then(([loadedPlan, cats]) => {
+        Promise.all([planningApi.listPlans(), categoriesApi.list()])
+            .then(([loadedPlans, cats]) => {
                 if (!active) return;
-                applyLoadedPlan(loadedPlan);
-                setEditing(!loadedPlan.exists);
+                setPlans(loadedPlans);
                 setSavedCategories(cats.map(cat => cat.name));
+                if (loadedPlans.length > 0) {
+                    const initial = loadedPlans.find(item => item.is_active) ?? loadedPlans[0];
+                    selectSavedPlan(initial);
+                } else {
+                    startNewPlan(0, true);
+                }
             })
             .catch(err => {
-                if (active) setPlanError(getApiError(err, 'Could not load plan.'));
+                if (active) setPlanError(getApiError(err, 'Could not load plans.'));
             })
             .finally(() => {
                 if (active) setPlanLoading(false);
             });
         return () => { active = false; };
-        // applyLoadedPlan only uses state setters and the date format at load time.
+        // selectSavedPlan/startNewPlan only use state setters and the date format at load time.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isEnabled]);
 
@@ -204,6 +245,57 @@ export const Planning = () => {
             setPlanError(getApiError(err, 'Could not enable Planning.'));
         } finally {
             setEnabling(false);
+        }
+    };
+
+    const handleTogglePlanActive = async (target: MonthlyPlan, nextActive: boolean) => {
+        if (target.id == null) return;
+        setTogglingActive(true);
+        setSaveError('');
+        setSaveMessage('');
+        try {
+            const previousActive = activePlan;
+            const updated = await planningApi.setPlanActive(target.id, nextActive);
+            setPlans(current => current.map(item => {
+                if (item.id === updated.id) return updated;
+                return nextActive ? { ...item, is_active: false } : item;
+            }));
+            if (nextActive) {
+                setSaveMessage(
+                    previousActive && previousActive.id !== updated.id
+                        ? `Enabled "${updated.name}" (replaced "${previousActive.name}").`
+                        : `Enabled "${updated.name}".`,
+                );
+            } else {
+                setSaveMessage(`Disabled "${updated.name}". Your plan is kept and can be re-enabled anytime.`);
+            }
+        } catch (err) {
+            setSaveError(getApiError(err, 'Could not update plan status.'));
+        } finally {
+            setTogglingActive(false);
+        }
+    };
+
+    const handleConfirmDelete = async () => {
+        if (!deleteTarget?.id) return;
+        const targetId = deleteTarget.id;
+        const targetName = deleteTarget.name;
+        setDeleteTarget(null);
+        setSaveError('');
+        setSaveMessage('');
+        try {
+            await planningApi.deletePlan(targetId);
+            const remaining = plans.filter(item => item.id !== targetId);
+            setPlans(remaining);
+            if (remaining.length > 0) {
+                const next = remaining.find(item => item.is_active) ?? remaining[0];
+                selectSavedPlan(next);
+            } else {
+                startNewPlan(0, true);
+            }
+            setSaveMessage(`Deleted "${targetName}".`);
+        } catch (err) {
+            setSaveError(getApiError(err, 'Could not delete plan.'));
         }
     };
 
@@ -325,6 +417,12 @@ export const Planning = () => {
         setSaveError('');
         setSaveMessage('');
 
+        const trimmedPlanName = nameInput.trim();
+        if (!trimmedPlanName) {
+            setSaveError('Enter a plan name.');
+            return;
+        }
+
         const startDate = parseDate(startDateText, dateFormat);
         if (!startDate) {
             setSaveError(`Enter a valid start date (${dateFormat}).`);
@@ -385,19 +483,46 @@ export const Planning = () => {
             return;
         }
 
+        const payload: MonthlyPlanPayload = {
+            name: trimmedPlanName,
+            period: periodInput,
+            start_date: startDate,
+            income_mode: incomeMode,
+            manual_income: manualIncome,
+            allocations: parsedAllocations,
+        };
+
         setSaving(true);
         try {
-            const saved = await planningApi.savePlan({
-                name: plan.name,
-                period: periodInput,
-                start_date: startDate,
-                income_mode: incomeMode,
-                manual_income: manualIncome,
-                allocations: parsedAllocations,
-            });
-            applyLoadedPlan(saved);
-            setEditing(false);
-            setSaveMessage('Plan saved.');
+            if (selectedPlanId === 'new' || !selectedPlan?.id) {
+                const created = await planningApi.createPlan({
+                    ...payload,
+                    is_active: draftActivateOnCreate,
+                });
+                setPlans(current => (
+                    created.is_active
+                        ? current.map(item => ({ ...item, is_active: false }))
+                        : current
+                ).concat(created));
+                setSelectedPlanId(created.id ?? null);
+                setPieBasis(created.period);
+                setSelectedCycle(null);
+                syncDraftFromPlan(created);
+                setEditing(false);
+                setSaveMessage(
+                    created.is_active
+                        ? `Created and enabled "${created.name}".`
+                        : `Created "${created.name}" (disabled).`,
+                );
+            } else {
+                const updated = await planningApi.updatePlan(selectedPlan.id, payload);
+                setPlans(current => current.map(item => (item.id === updated.id ? updated : item)));
+                setPieBasis(updated.period);
+                setSelectedCycle(null);
+                syncDraftFromPlan(updated);
+                setEditing(false);
+                setSaveMessage(`Saved "${updated.name}".`);
+            }
         } catch (err) {
             setSaveError(getApiError(err, 'Could not save plan.'));
         } finally {
@@ -414,7 +539,7 @@ export const Planning = () => {
                     <Link to="/" className="text-accent-primary">← Back</Link>
                     <h1 className="dashboard-title">Budget Planning</h1>
                     <p className="text-text-secondary">
-                        Cap what you spend and set what you save, then track both from your start date.
+                        Save multiple budget plans, enable one active plan at a time, or disable all plans without deleting them.
                     </p>
                 </div>
                 <div className="planning-header-controls">
@@ -473,11 +598,49 @@ export const Planning = () => {
                     </div>
                 </section>
             ) : (planLoading || ledgerLoading || ratesLoading) ? (
-                <p className="text-muted">Loading plan…</p>
+                <p className="text-muted">Loading plans…</p>
             ) : (planError || ledgerError) ? (
                 <p className="text-danger" role="alert">{planError || ledgerError}</p>
             ) : (
                 <>
+                    {plans.length > 0 && (
+                        <section className="glass-panel planning-switcher-bar mb-6" aria-label="Saved budget plans">
+                            <div className="planning-switcher-top">
+                                <span className="text-sm font-semibold text-text-secondary">
+                                    Saved Plans ({plans.length})
+                                </span>
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    onClick={() => startNewPlan(plans.length, activePlan === null)}
+                                >
+                                    <Plus size={16} aria-hidden="true" /> New Plan
+                                </button>
+                            </div>
+                            <div className="planning-plan-tabs" role="tablist" aria-label="Choose a saved plan">
+                                {plans.map(item => {
+                                    const isSelected = selectedPlanId === item.id;
+                                    return (
+                                        <button
+                                            key={item.id}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={isSelected}
+                                            className={`planning-plan-tab${isSelected ? ' is-selected' : ''}${item.is_active ? ' is-active-plan' : ''}`}
+                                            onClick={() => selectSavedPlan(item)}
+                                        >
+                                            {item.is_active && <span className="planning-active-dot" aria-hidden="true" />}
+                                            <span className="planning-plan-tab-name">{item.name}</span>
+                                            <span className={`planning-plan-tab-badge${item.is_active ? ' is-active' : ''}`}>
+                                                {item.is_active ? 'Active' : 'Disabled'}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </section>
+                    )}
+
                     {missing.length > 0 && (
                         <p className="text-danger mb-4" role="alert">
                             Rate needed for {missing.join(', ')}. <Link to="/settings">Open Settings</Link>
@@ -485,6 +648,87 @@ export const Planning = () => {
                     )}
 
                     {saveMessage && <p className="mb-4 text-success" role="status">{saveMessage}</p>}
+                    {saveError && !editing && <p className="mb-4 text-danger" role="alert">{saveError}</p>}
+
+                    {selectedPlan && (
+                        <section className="glass-panel planning-plan-toolbar mb-6" aria-label="Selected plan actions">
+                            <div className="planning-plan-toolbar-info">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <h2 className="text-xl font-bold">{selectedPlan.name}</h2>
+                                    <span className={`planning-status-pill ${selectedPlan.is_active ? 'is-met' : 'is-pending'}`}>
+                                        {selectedPlan.is_active ? 'Active' : 'Disabled'}
+                                    </span>
+                                </div>
+                                <span className="text-xs text-muted">
+                                    {PERIOD_LABELS[selectedPlan.period]} plan · Starts {formatDate(selectedPlan.start_date, dateFormat)}
+                                </span>
+                            </div>
+                            <div className="planning-plan-toolbar-actions">
+                                <button
+                                    type="button"
+                                    className={`btn ${selectedPlan.is_active ? 'btn-secondary' : 'btn-primary'}`}
+                                    disabled={togglingActive}
+                                    title={
+                                        selectedPlan.is_active
+                                            ? 'Disable this plan without deleting it'
+                                            : activePlan
+                                                ? `Enable this plan (disables "${activePlan.name}")`
+                                                : 'Enable this plan'
+                                    }
+                                    onClick={() => handleTogglePlanActive(selectedPlan, !selectedPlan.is_active)}
+                                >
+                                    <Power size={16} aria-hidden="true" />
+                                    {togglingActive
+                                        ? 'Updating...'
+                                        : selectedPlan.is_active
+                                            ? 'Disable'
+                                            : 'Enable'}
+                                </button>
+                                {!editing && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-secondary"
+                                        onClick={() => {
+                                            syncDraftFromPlan(selectedPlan);
+                                            setSaveError('');
+                                            setSaveMessage('');
+                                            setEditing(true);
+                                        }}
+                                    >
+                                        <Pencil size={16} aria-hidden="true" /> Edit Plan
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    aria-label={`Delete ${selectedPlan.name}`}
+                                    title={`Delete ${selectedPlan.name}`}
+                                    onClick={() => setDeleteTarget(selectedPlan)}
+                                >
+                                    <Trash2 size={16} aria-hidden="true" />
+                                </button>
+                            </div>
+                        </section>
+                    )}
+
+                    {selectedPlan && !selectedPlan.is_active && !editing && (
+                        <div className="glass-panel planning-status-banner mb-6" role="status">
+                            <p className="text-sm text-text-secondary">
+                                {activePlan
+                                    ? `Viewing disabled plan (preview). Your active plan is "${activePlan.name}".`
+                                    : 'All budget plans are currently disabled. Enable a plan when you want to track it as your active budget.'}
+                            </p>
+                            {activePlan && (
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    onClick={() => selectSavedPlan(activePlan)}
+                                >
+                                    Switch to {activePlan.name}
+                                </button>
+                            )}
+                        </div>
+                    )}
 
                     {notStarted && (
                         <div className="glass-panel p-6 mb-8">
@@ -545,128 +789,120 @@ export const Planning = () => {
                         </div>
                     )}
 
-                    <div className="flex justify-between items-center mb-4 flex-wrap gap-3">
-                        <h2 className="text-xl font-bold">This Cycle</h2>
-                        {!editing && (
-                            <button
-                                type="button"
-                                className="btn btn-secondary"
-                                onClick={() => {
-                                    syncDraftFromPlan(plan);
-                                    setSaveError('');
-                                    setSaveMessage('');
-                                    setEditing(true);
-                                }}
-                            >
-                                <Pencil size={16} aria-hidden="true" /> Edit Plan
-                            </button>
-                        )}
-                    </div>
+                    {plan.exists && (
+                        <>
+                            <div className="flex justify-between items-center mb-4 flex-wrap gap-3">
+                                <h2 className="text-xl font-bold">This Cycle</h2>
+                            </div>
 
-                    {report.items.length === 0 && !editing ? (
-                        <div className="glass-panel p-6 mb-8">
-                            <p className="text-text-secondary">
-                                No plan items yet. Click Edit Plan to add caps and targets.
-                            </p>
-                        </div>
-                    ) : !notStarted && report.items.length > 0 && (
-                        <section className="planning-bucket-grid mb-8" aria-label="Plan items this cycle">
-                            {report.items.map(item => {
-                                const isTarget = item.kind === 'target';
-                                const fillPct = item.available > 0
-                                    ? Math.min(100, (item.cycleActual / item.available) * 100)
-                                    : item.cycleActual > 0 ? 100 : 0;
-                                const ownCycle = rangeLabel(item.itemCycleStart, item.itemCycleEndExclusive);
-                                return (
-                                    <article key={item.name} className="glass-panel planning-bucket-card">
-                                        <div className="planning-bucket-header">
-                                            <div>
-                                                <h3 className="font-semibold text-lg">{item.name}</h3>
-                                                <span className="text-xs text-muted">{sizeLabel(item)}</span>
+                            {report.items.length === 0 && !editing ? (
+                                <div className="glass-panel p-6 mb-8">
+                                    <p className="text-text-secondary">
+                                        No plan items yet. Click Edit Plan to add caps and targets.
+                                    </p>
+                                </div>
+                            ) : !notStarted && report.items.length > 0 && (
+                                <section className="planning-bucket-grid mb-8" aria-label="Plan items this cycle">
+                                    {report.items.map(item => {
+                                        const isTarget = item.kind === 'target';
+                                        const fillPct = item.available > 0
+                                            ? Math.min(100, (item.cycleActual / item.available) * 100)
+                                            : item.cycleActual > 0 ? 100 : 0;
+                                        const ownCycle = rangeLabel(item.itemCycleStart, item.itemCycleEndExclusive);
+                                        return (
+                                            <article key={item.name} className="glass-panel planning-bucket-card">
+                                                <div className="planning-bucket-header">
+                                                    <div>
+                                                        <h3 className="font-semibold text-lg">{item.name}</h3>
+                                                        <span className="text-xs text-muted">{sizeLabel(item)}</span>
+                                                    </div>
+                                                    <span className={`planning-status-pill is-${item.status}`}>
+                                                        {STATUS_LABELS[item.status]}
+                                                    </span>
+                                                </div>
+
+                                                {item.period !== plan.period && (
+                                                    <span className="text-xs text-muted">{PERIOD_LABELS[item.period]} cycle: {ownCycle}</span>
+                                                )}
+
+                                                <div className="planning-bucket-amounts">
+                                                    <span>{isTarget ? 'Saved' : 'Spent'}: <strong>{money(item.cycleActual)}</strong></span>
+                                                    <span>{isTarget ? 'Need' : 'Available'}: <strong>{money(item.available)}</strong></span>
+                                                </div>
+
+                                                <div className="planning-progress-track" aria-hidden="true">
+                                                    <div className={`planning-progress-fill is-${item.status}`} style={{ width: `${fillPct}%` }} />
+                                                </div>
+
+                                                <div className="planning-bucket-footer">
+                                                    {isTarget ? (
+                                                        <span className={item.status === 'behind' ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
+                                                            {item.remaining > 0 ? `${money(item.remaining)} to go` : 'Target reached'}
+                                                        </span>
+                                                    ) : (
+                                                        <span className={item.remaining < 0 ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
+                                                            {item.remaining >= 0 ? `${money(item.remaining)} left` : `${money(-item.remaining)} over`}
+                                                        </span>
+                                                    )}
+                                                    <span className="text-xs text-muted">
+                                                        {item.carryIn === 0
+                                                            ? `${isTarget ? 'Target' : 'Budget'} ${money(item.cycleBudget)}`
+                                                            : isTarget
+                                                                ? `${money(item.cycleBudget)} + ${money(item.carryIn)} owed`
+                                                                : `${money(item.cycleBudget)} ${item.carryIn > 0 ? '+' : '−'} ${money(Math.abs(item.carryIn))} carried`}
+                                                    </span>
+                                                </div>
+
+                                                {isTarget ? (
+                                                    <div className="planning-category-tags">
+                                                        {item.piggyBankIds.map(id => (
+                                                            <span key={id} className="planning-category-tag">{bankNames.get(id) ?? `PiggyBank ${id}`}</span>
+                                                        ))}
+                                                    </div>
+                                                ) : item.categories.length > 0 ? (
+                                                    <div className="planning-category-tags">
+                                                        {item.categories.map(cat => (
+                                                            <span key={cat} className="planning-category-tag">{cat}</span>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <p className="text-xs text-muted mt-2">No categories linked; the whole budget is set aside.</p>
+                                                )}
+                                            </article>
+                                        );
+                                    })}
+
+                                    {report.unmappedSpending > 0 && (
+                                        <article className="glass-panel planning-bucket-card planning-unmapped-card">
+                                            <div className="planning-bucket-header">
+                                                <div>
+                                                    <h3 className="font-semibold text-lg">Unlinked Spending</h3>
+                                                    <span className="text-xs text-muted">Categories not linked to any item</span>
+                                                </div>
+                                                <strong className="text-danger">{money(report.unmappedSpending)}</strong>
                                             </div>
-                                            <span className={`planning-status-pill is-${item.status}`}>
-                                                {STATUS_LABELS[item.status]}
-                                            </span>
-                                        </div>
-
-                                        {item.period !== plan.period && (
-                                            <span className="text-xs text-muted">{PERIOD_LABELS[item.period]} cycle: {ownCycle}</span>
-                                        )}
-
-                                        <div className="planning-bucket-amounts">
-                                            <span>{isTarget ? 'Saved' : 'Spent'}: <strong>{money(item.cycleActual)}</strong></span>
-                                            <span>{isTarget ? 'Need' : 'Available'}: <strong>{money(item.available)}</strong></span>
-                                        </div>
-
-                                        <div className="planning-progress-track" aria-hidden="true">
-                                            <div className={`planning-progress-fill is-${item.status}`} style={{ width: `${fillPct}%` }} />
-                                        </div>
-
-                                        <div className="planning-bucket-footer">
-                                            {isTarget ? (
-                                                <span className={item.status === 'behind' ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
-                                                    {item.remaining > 0 ? `${money(item.remaining)} to go` : 'Target reached'}
-                                                </span>
-                                            ) : (
-                                                <span className={item.remaining < 0 ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
-                                                    {item.remaining >= 0 ? `${money(item.remaining)} left` : `${money(-item.remaining)} over`}
-                                                </span>
-                                            )}
-                                            <span className="text-xs text-muted">
-                                                {item.carryIn === 0
-                                                    ? `${isTarget ? 'Target' : 'Budget'} ${money(item.cycleBudget)}`
-                                                    : isTarget
-                                                        ? `${money(item.cycleBudget)} + ${money(item.carryIn)} owed`
-                                                        : `${money(item.cycleBudget)} ${item.carryIn > 0 ? '+' : '−'} ${money(Math.abs(item.carryIn))} carried`}
-                                            </span>
-                                        </div>
-
-                                        {isTarget ? (
-                                            <div className="planning-category-tags">
-                                                {item.piggyBankIds.map(id => (
-                                                    <span key={id} className="planning-category-tag">{bankNames.get(id) ?? `PiggyBank ${id}`}</span>
+                                            <ul className="planning-unmapped-list">
+                                                {report.unmappedCategories.map(item => (
+                                                    <li key={item.category}>
+                                                        <span>{item.category}</span>
+                                                        <span>{money(item.amount)}</span>
+                                                    </li>
                                                 ))}
-                                            </div>
-                                        ) : item.categories.length > 0 ? (
-                                            <div className="planning-category-tags">
-                                                {item.categories.map(cat => (
-                                                    <span key={cat} className="planning-category-tag">{cat}</span>
-                                                ))}
-                                            </div>
-                                        ) : (
-                                            <p className="text-xs text-muted mt-2">No categories linked; the whole budget is set aside.</p>
-                                        )}
-                                    </article>
-                                );
-                            })}
-
-                            {report.unmappedSpending > 0 && (
-                                <article className="glass-panel planning-bucket-card planning-unmapped-card">
-                                    <div className="planning-bucket-header">
-                                        <div>
-                                            <h3 className="font-semibold text-lg">Unlinked Spending</h3>
-                                            <span className="text-xs text-muted">Categories not linked to any item</span>
-                                        </div>
-                                        <strong className="text-danger">{money(report.unmappedSpending)}</strong>
-                                    </div>
-                                    <ul className="planning-unmapped-list">
-                                        {report.unmappedCategories.map(item => (
-                                            <li key={item.category}>
-                                                <span>{item.category}</span>
-                                                <span>{money(item.amount)}</span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </article>
+                                            </ul>
+                                        </article>
+                                    )}
+                                </section>
                             )}
-                        </section>
+                        </>
                     )}
 
                     {editing && (
                         <section className="glass-panel p-8 mb-8 planning-editor-card" aria-label="Configure plan">
                             <div className="planning-editor-header mb-6">
                                 <div className="planning-editor-heading">
-                                    <h2 className="text-xl font-bold">Configure Plan</h2>
+                                    <h2 className="text-xl font-bold">
+                                        {selectedPlanId === 'new' ? 'Create New Plan' : `Edit ${selectedPlan?.name ?? 'Plan'}`}
+                                    </h2>
                                     <p className="text-sm text-text-secondary">
                                         A cap limits spending in its categories: unspent budget rolls over, overspending is deducted from the next cycle.
                                         A target counts transfers into its PiggyBanks: a shortfall carries forward, extra savings do not lower the next target.
@@ -683,6 +919,21 @@ export const Planning = () => {
                             <form onSubmit={handleSavePlan} className="planning-editor-form">
                                 <div>
                                     <div className="planning-editor-top">
+                                        <div className="planning-field">
+                                            <label htmlFor="plan-name-input" className="text-sm font-medium text-text-secondary">
+                                                Plan Name
+                                            </label>
+                                            <input
+                                                id="plan-name-input"
+                                                type="text"
+                                                maxLength={100}
+                                                className="input-field"
+                                                value={nameInput}
+                                                onChange={(e) => setNameInput(e.target.value)}
+                                                placeholder="e.g. Monthly Baseline"
+                                                required
+                                            />
+                                        </div>
                                         <div className="planning-field">
                                             <span className="text-sm font-medium text-text-secondary">Plan Cycle</span>
                                             <ThemedSelect
@@ -707,6 +958,21 @@ export const Planning = () => {
                                         Cycles are counted from the start date, e.g. a monthly plan starting on the 25th runs from the 25th to the 24th.
                                         The plan cycle sets the income period and the report; new items start with it.
                                     </p>
+                                    {selectedPlanId === 'new' && (
+                                        <label className="planning-activate-checkbox mt-3">
+                                            <input
+                                                type="checkbox"
+                                                checked={draftActivateOnCreate}
+                                                onChange={(e) => setDraftActivateOnCreate(e.target.checked)}
+                                            />
+                                            <span>
+                                                Enable this plan on save
+                                                {activePlan && draftActivateOnCreate
+                                                    ? ` (will disable "${activePlan.name}")`
+                                                    : ''}
+                                            </span>
+                                        </label>
+                                    )}
                                 </div>
 
                                 <div className="planning-editor-top">
@@ -910,54 +1176,54 @@ export const Planning = () => {
                                                         )}
                                                     </div>
                                                 ) : (
-                                                <div className="mt-3">
-                                                    <span className="text-xs text-muted block mb-2">
-                                                        Linked spending categories (leave empty to set the whole budget aside)
-                                                    </span>
-                                                    <div className="planning-category-chips">
-                                                        {availableCategories.map(cat => {
-                                                            const lower = cat.toLowerCase();
-                                                            const active = selectedHere.has(lower);
-                                                            const disabled = !active && selectedElsewhere.has(lower);
-                                                            return (
-                                                                <button
-                                                                    key={cat}
-                                                                    type="button"
-                                                                    disabled={disabled}
-                                                                    aria-pressed={active}
-                                                                    className={`planning-chip${active ? ' is-selected' : ''}`}
-                                                                    onClick={() => toggleCategoryForBucket(bucket.key, cat)}
-                                                                    title={disabled ? 'Already linked to another item' : undefined}
-                                                                >
-                                                                    {cat}
-                                                                </button>
-                                                            );
-                                                        })}
+                                                    <div className="mt-3">
+                                                        <span className="text-xs text-muted block mb-2">
+                                                            Linked spending categories (leave empty to set the whole budget aside)
+                                                        </span>
+                                                        <div className="planning-category-chips">
+                                                            {availableCategories.map(cat => {
+                                                                const lower = cat.toLowerCase();
+                                                                const active = selectedHere.has(lower);
+                                                                const disabled = !active && selectedElsewhere.has(lower);
+                                                                return (
+                                                                    <button
+                                                                        key={cat}
+                                                                        type="button"
+                                                                        disabled={disabled}
+                                                                        aria-pressed={active}
+                                                                        className={`planning-chip${active ? ' is-selected' : ''}`}
+                                                                        onClick={() => toggleCategoryForBucket(bucket.key, cat)}
+                                                                        title={disabled ? 'Already linked to another item' : undefined}
+                                                                    >
+                                                                        {cat}
+                                                                    </button>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                        <div className="planning-custom-cat-row">
+                                                            <input
+                                                                type="text"
+                                                                className="input-field"
+                                                                value={bucket.customCategory}
+                                                                onChange={(e) => updateBucket(bucket.key, { customCategory: e.target.value })}
+                                                                onKeyDown={(e) => {
+                                                                    if (e.key === 'Enter') {
+                                                                        e.preventDefault();
+                                                                        addCustomCategoryToBucket(bucket.key);
+                                                                    }
+                                                                }}
+                                                                placeholder="Add another category name..."
+                                                                aria-label={`Add category to ${label}`}
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-secondary"
+                                                                onClick={() => addCustomCategoryToBucket(bucket.key)}
+                                                            >
+                                                                Add
+                                                            </button>
+                                                        </div>
                                                     </div>
-                                                    <div className="planning-custom-cat-row">
-                                                        <input
-                                                            type="text"
-                                                            className="input-field"
-                                                            value={bucket.customCategory}
-                                                            onChange={(e) => updateBucket(bucket.key, { customCategory: e.target.value })}
-                                                            onKeyDown={(e) => {
-                                                                if (e.key === 'Enter') {
-                                                                    e.preventDefault();
-                                                                    addCustomCategoryToBucket(bucket.key);
-                                                                }
-                                                            }}
-                                                            placeholder="Add another category name..."
-                                                            aria-label={`Add category to ${label}`}
-                                                        />
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-secondary"
-                                                            onClick={() => addCustomCategoryToBucket(bucket.key)}
-                                                        >
-                                                            Add
-                                                        </button>
-                                                    </div>
-                                                </div>
                                                 )}
                                             </div>
                                         );
@@ -966,17 +1232,21 @@ export const Planning = () => {
 
                                 <div className="flex flex-wrap gap-3 pt-2">
                                     <button type="submit" className="btn btn-primary" disabled={saving || draftTotalPct > 100}>
-                                        {saving ? 'Saving...' : 'Save Plan'}
+                                        {saving ? 'Saving...' : selectedPlanId === 'new' ? 'Create Plan' : 'Save Plan'}
                                     </button>
-                                    {plan.exists && (
+                                    {plans.length > 0 && (
                                         <button
                                             type="button"
                                             className="btn btn-secondary"
                                             disabled={saving}
                                             onClick={() => {
-                                                syncDraftFromPlan(plan);
-                                                setSaveError('');
-                                                setEditing(false);
+                                                if (selectedPlan) {
+                                                    syncDraftFromPlan(selectedPlan);
+                                                    setSaveError('');
+                                                    setEditing(false);
+                                                } else {
+                                                    selectSavedPlan(activePlan ?? plans[0]);
+                                                }
                                             }}
                                         >
                                             Cancel
@@ -988,6 +1258,16 @@ export const Planning = () => {
                     )}
                 </>
             )}
+
+            <ConfirmModal
+                isOpen={deleteTarget !== null}
+                title="Delete Plan"
+                message={deleteTarget ? `Delete "${deleteTarget.name}" permanently?` : ''}
+                variant="danger"
+                confirmText="Delete"
+                onConfirm={handleConfirmDelete}
+                onCancel={() => setDeleteTarget(null)}
+            />
 
             <FloatingTools />
         </main>

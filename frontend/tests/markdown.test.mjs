@@ -21,26 +21,84 @@ assert.equal(doc[2].items[0].sublist.items.length, 1);
 assert.equal(doc[2].items[1].checked, true);
 assert.equal(doc[2].items[2].checked, false);
 
-// Code fences keep raw text
-const code = parseMarkdown('```\n**not bold**\n```');
-assert.deepEqual(code, [{ type: 'code', text: '**not bold**' }]);
+// Code fences keep raw text and ignore $ delimiters
+const code = parseMarkdown('```\n**not bold** $x + y$\n```');
+assert.deepEqual(code, [{ type: 'code', text: '**not bold** $x + y$' }]);
 
-// Tables
-const table = parseMarkdown('| Item | % |\n| --- | --- |\n| Savings | 30 |');
-assert.equal(table[0].type, 'table');
-assert.equal(table[0].rows.length, 1);
+// Tables: alignments, pipe escaping, pipes inside math/code, row normalization, and adjacent paragraph
+const table = parseMarkdown('Summary\n| Item | Ratio | Math | Code | Esc |\n| :--- | :---: | ---: | --- | --- |\n| Savings | 30% | $|x|$ | `a|b` | x\\|y |\n| Partial | 10% | $\\|v\\|$ |');
+assert.equal(table[0].type, 'paragraph');
+assert.equal(table[1].type, 'table');
+assert.deepEqual(table[1].alignments, ['left', 'center', 'right', null, null]);
+assert.equal(table[1].header.length, 5);
+assert.equal(table[1].rows.length, 2);
+assert.deepEqual(table[1].rows[0][2], [{ type: 'math', tex: '|x|', display: false }]);
+assert.deepEqual(table[1].rows[0][3], [{ type: 'code', text: 'a|b' }]);
+assert.deepEqual(table[1].rows[0][4], [{ type: 'text', text: 'x|y' }]);
+assert.equal(table[1].rows[1].length, 5);
+assert.deepEqual(table[1].rows[1][2], [{ type: 'math', tex: '\\|v\\|', display: false }]);
+assert.deepEqual(table[1].rows[1][3], []);
+assert.deepEqual(table[1].rows[1][4], []);
 
-// Inline: links, code, snake_case is not emphasis
+// Block display math: single-line, multi-line, and unclosed fallback
+const singleMath = parseMarkdown('$$FV = PV(1+r)^n$$');
+assert.deepEqual(singleMath, [{ type: 'math', tex: 'FV = PV(1+r)^n' }]);
+
+const multiMath = parseMarkdown('$$\n\\text{NPV} = \\sum_{t=0}^{n} \\frac{CF_t}{(1+r)^t}\n$$');
+assert.deepEqual(multiMath, [{ type: 'math', tex: '\\text{NPV} = \\sum_{t=0}^{n} \\frac{CF_t}{(1+r)^t}' }]);
+
+const unclosedMath = parseMarkdown('$$\nDrafting formula');
+assert.equal(unclosedMath[0].type, 'paragraph');
+
+// Inline math: standard, subscripts, multiplication, inline display $$
+assert.deepEqual(parseInline('Use $FV = PV(1+r)^n$ here'), [
+    { type: 'text', text: 'Use ' },
+    { type: 'math', tex: 'FV = PV(1+r)^n', display: false },
+    { type: 'text', text: ' here' },
+]);
+assert.deepEqual(parseInline('$a_i + b_j$'), [{ type: 'math', tex: 'a_i + b_j', display: false }]);
+assert.deepEqual(parseInline('$x * y$'), [{ type: 'math', tex: 'x * y', display: false }]);
+assert.deepEqual(parseInline('Formula $$E=mc^2$$ inline'), [
+    { type: 'text', text: 'Formula ' },
+    { type: 'math', tex: 'E=mc^2', display: true },
+    { type: 'text', text: ' inline' },
+]);
+
+// Finance currency strings must NOT be parsed as math
+for (const currencyText of [
+    'Spend $50 and save $100',
+    '($50-$100)',
+    '$50 + $100 = $150',
+]) {
+    assert.deepEqual(parseInline(currencyText), [{ type: 'text', text: currencyText }]);
+}
+assert.deepEqual(parseInline('Price is $50 ($x = 50$)'), [
+    { type: 'text', text: 'Price is $50 (' },
+    { type: 'math', tex: 'x = 50', display: false },
+    { type: 'text', text: ')' },
+]);
+assert.deepEqual(parseInline('Escaped \\$100 and \\$200'), [
+    { type: 'text', text: 'Escaped ' },
+    { type: 'text', text: '$' },
+    { type: 'text', text: '100 and ' },
+    { type: 'text', text: '$' },
+    { type: 'text', text: '200' },
+]);
+
+// Inline code keeps $ untouched; snake_case is not emphasis
 assert.equal(parseInline('[site](https://example.com)')[0].type, 'link');
 assert.equal(parseInline('`a*b*`')[0].type, 'code');
+assert.deepEqual(parseInline('`$x$`'), [{ type: 'code', text: '$x$' }]);
 assert.deepEqual(parseInline('snake_case_name'), [{ type: 'text', text: 'snake_case_name' }]);
 
 // Unsafe links are flagged
 assert.equal(isSafeHref('https://example.com'), true);
 assert.equal(isSafeHref('javascript:alert(1)'), false);
 
-// Sidebar preview strips markers
+// Sidebar preview strips markers and skips standalone $$
 assert.equal(markdownPreview('\n## **Monthly** plan\n- x'), 'Monthly plan');
 assert.equal(markdownPreview('- [ ] [Review](https://x.y) subs'), 'Review subs');
+assert.equal(markdownPreview('$$\nE = mc^2\n$$'), 'E = mc^2');
+assert.equal(markdownPreview('Spend $50 on $x + y$'), 'Spend $50 on x + y');
 
 console.log('markdown tests passed');
