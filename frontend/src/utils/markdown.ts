@@ -2,12 +2,15 @@
 // Produces a small AST that `MarkdownView` renders as React elements, so no raw
 // HTML from note content ever reaches the DOM.
 
+export type TableAlign = 'left' | 'center' | 'right' | null;
+
 export type Inline =
     | { type: 'text'; text: string }
     | { type: 'strong'; children: Inline[] }
     | { type: 'em'; children: Inline[] }
     | { type: 'del'; children: Inline[] }
     | { type: 'code'; text: string }
+    | { type: 'math'; tex: string; display?: boolean }
     | { type: 'link'; href: string; children: Inline[] }
     | { type: 'br' };
 
@@ -28,17 +31,87 @@ export type Block =
     | { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; children: Inline[] }
     | { type: 'paragraph'; children: Inline[] }
     | { type: 'code'; text: string }
+    | { type: 'math'; tex: string }
     | { type: 'quote'; children: Block[] }
     | { type: 'hr' }
-    | { type: 'table'; header: Inline[][]; rows: Inline[][][] }
+    | { type: 'table'; header: Inline[][]; alignments: TableAlign[]; rows: Inline[][][] }
     | ListBlock;
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 
 export const isSafeHref = (href: string) => SAFE_URL.test(href.trim());
 
+const INVALID_MATH_CLOSE_PREV = /[\s([{\uFF08\u300C]/;
+
+interface MathMatch {
+    index: number;
+    length: number;
+    tex: string;
+    display: boolean;
+}
+
+const findInlineMath = (rest: string): MathMatch | null => {
+    let pos = 0;
+    while (pos < rest.length) {
+        if (rest[pos] === '\\') {
+            pos += 2;
+            continue;
+        }
+        if (rest[pos] === '`') {
+            const closeTick = rest.indexOf('`', pos + 1);
+            if (closeTick !== -1) {
+                pos = closeTick + 1;
+                continue;
+            }
+        }
+        if (rest.startsWith('$$', pos)) {
+            let j = pos + 2;
+            while (j < rest.length) {
+                if (rest[j] === '\\') {
+                    j += 2;
+                    continue;
+                }
+                if (rest.startsWith('$$', j)) {
+                    const tex = rest.slice(pos + 2, j).trim();
+                    if (tex.length > 0) {
+                        return { index: pos, length: j - pos + 2, tex, display: true };
+                    }
+                    break;
+                }
+                j++;
+            }
+            pos += 2;
+            continue;
+        }
+        if (rest[pos] === '$' && rest[pos + 1] !== '$') {
+            if (pos + 1 < rest.length && !/\s/.test(rest[pos + 1])) {
+                let j = pos + 1;
+                while (j < rest.length) {
+                    if (rest[j] === '\\') {
+                        j += 2;
+                        continue;
+                    }
+                    if (rest[j] === '$') {
+                        if (rest[j + 1] === '$') break;
+                        const prev = rest[j - 1];
+                        const next = rest[j + 1] ?? '';
+                        if (j > pos + 1 && !INVALID_MATH_CLOSE_PREV.test(prev) && !/[0-9]/.test(next)) {
+                            return { index: pos, length: j - pos + 1, tex: rest.slice(pos + 1, j), display: false };
+                        }
+                        break;
+                    }
+                    j++;
+                }
+            }
+        }
+        pos++;
+    }
+    return null;
+};
+
 const INLINE_PATTERNS: { re: RegExp; build: (m: RegExpExecArray) => Inline }[] = [
     { re: /`([^`]+)`/, build: m => ({ type: 'code', text: m[1] }) },
+    { re: /\\\$/, build: () => ({ type: 'text', text: '$' }) },
     { re: /\[([^\]]+)\]\(([^)\s]+)\)/, build: m => ({ type: 'link', href: m[2], children: parseInline(m[1]) }) },
     { re: /<(https?:\/\/[^>\s]+)>/, build: m => ({ type: 'link', href: m[1], children: [{ type: 'text', text: m[1] }] }) },
     { re: /\*\*(.+?)\*\*|__(.+?)__/, build: m => ({ type: 'strong', children: parseInline(m[1] ?? m[2]) }) },
@@ -56,6 +129,14 @@ export const parseInline = (source: string): Inline[] => {
             if (m && (best === null || m.index < best.index)) {
                 best = { index: m.index, length: m[0].length, node: build(m) };
             }
+        }
+        const mathMatch = findInlineMath(rest);
+        if (mathMatch && (best === null || mathMatch.index < best.index)) {
+            best = {
+                index: mathMatch.index,
+                length: mathMatch.length,
+                node: { type: 'math', tex: mathMatch.tex, display: mathMatch.display },
+            };
         }
         if (!best) {
             out.push({ type: 'text', text: rest });
@@ -81,12 +162,100 @@ const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const FENCE = /^\s*(```|~~~)/;
-const TABLE_DIVIDER = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
 
 const indentOf = (line: string) => line.replace(/\t/g, '    ').match(/^ */)![0].length;
 
-const splitRow = (line: string) =>
-    line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => parseInline(cell.trim()));
+const parseMathBlock = (lines: string[], start: number): [Block, number] | null => {
+    const trimmed = lines[start].trim();
+    const single = /^\$\$(.+)\$\$$/.exec(trimmed);
+    if (single && single[1].trim() && !single[1].includes('$$')) {
+        return [{ type: 'math', tex: single[1].trim() }, start + 1];
+    }
+    if (!trimmed.startsWith('$$')) return null;
+    const firstBody = trimmed.slice(2);
+    for (let k = start + 1; k < lines.length; k++) {
+        const endTrimmed = lines[k].trim();
+        if (endTrimmed.endsWith('$$')) {
+            const lastBody = endTrimmed.slice(0, -2);
+            const tex = [firstBody, ...lines.slice(start + 1, k), lastBody].join('\n').trim();
+            if (!tex) return null;
+            return [{ type: 'math', tex }, k + 1];
+        }
+    }
+    return null;
+};
+
+const splitRawCells = (line: string): string[] => {
+    const trimmed = line.trim();
+    const start = trimmed.startsWith('|') ? 1 : 0;
+    let end = trimmed.length;
+    if (end > start && trimmed[end - 1] === '|') {
+        let backslashes = 0;
+        for (let k = end - 2; k >= start && trimmed[k] === '\\'; k--) backslashes++;
+        if (backslashes % 2 === 0) end--;
+    }
+    const body = trimmed.slice(start, end);
+    const cells: string[] = [];
+    let current = '';
+
+    for (let i = 0; i < body.length; i++) {
+        const ch = body[i];
+        if (ch === '\\' && i + 1 < body.length) {
+            if (body[i + 1] === '|') {
+                current += '|';
+            } else {
+                current += ch + body[i + 1];
+            }
+            i++;
+            continue;
+        }
+        if (ch === '`') {
+            const closeTick = body.indexOf('`', i + 1);
+            if (closeTick !== -1) {
+                current += body.slice(i, closeTick + 1);
+                i = closeTick;
+                continue;
+            }
+        }
+        if (ch === '$') {
+            const math = findInlineMath(body.slice(i));
+            if (math && math.index === 0) {
+                current += body.slice(i, i + math.length);
+                i += math.length - 1;
+                continue;
+            }
+        }
+        if (ch === '|') {
+            cells.push(current.trim());
+            current = '';
+            continue;
+        }
+        current += ch;
+    }
+    cells.push(current.trim());
+    return cells;
+};
+
+const parseTableDivider = (line: string): TableAlign[] | null => {
+    if (!line.includes('|')) return null;
+    const cells = splitRawCells(line);
+    if (cells.length === 0) return null;
+    const alignments: TableAlign[] = [];
+    for (const cell of cells) {
+        if (!/^:?-+:?$/.test(cell)) return null;
+        const left = cell.startsWith(':');
+        const right = cell.endsWith(':');
+        alignments.push(left && right ? 'center' : right ? 'right' : left ? 'left' : null);
+    }
+    return alignments;
+};
+
+const isTableStart = (lines: string[], idx: number): boolean => {
+    if (idx + 1 >= lines.length) return false;
+    if (!lines[idx].includes('|') || !lines[idx + 1].includes('|')) return false;
+    const alignments = parseTableDivider(lines[idx + 1]);
+    return alignments !== null && splitRawCells(lines[idx]).length === alignments.length;
+};
 
 const parseList = (lines: string[], start: number): [ListBlock, number] => {
     const first = LIST_ITEM.exec(lines[start])!;
@@ -149,6 +318,12 @@ export const parseMarkdown = (source: string): Block[] => {
             blocks.push({ type: 'code', text: body.join('\n') });
             continue;
         }
+        const mathBlock = parseMathBlock(lines, i);
+        if (mathBlock) {
+            blocks.push(mathBlock[0]);
+            i = mathBlock[1];
+            continue;
+        }
         const heading = HEADING.exec(line);
         if (heading) {
             blocks.push({
@@ -176,12 +351,20 @@ export const parseMarkdown = (source: string): Block[] => {
             i = next;
             continue;
         }
-        if (line.includes('|') && i + 1 < lines.length && TABLE_DIVIDER.test(lines[i + 1])) {
-            const header = splitRow(line);
+        if (isTableStart(lines, i)) {
+            const header = splitRawCells(line).map(parseInline);
+            const alignments = parseTableDivider(lines[i + 1])!;
             const rows: Inline[][][] = [];
             i += 2;
-            while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(splitRow(lines[i++]));
-            blocks.push({ type: 'table', header, rows });
+            while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
+                const rawCells = splitRawCells(lines[i++]);
+                rows.push(
+                    Array.from({ length: header.length }, (_, c) =>
+                        c < rawCells.length ? parseInline(rawCells[c]) : [],
+                    ),
+                );
+            }
+            blocks.push({ type: 'table', header, alignments, rows });
             continue;
         }
         const para: string[] = [];
@@ -190,9 +373,11 @@ export const parseMarkdown = (source: string): Block[] => {
             lines[i].trim() &&
             !HEADING.test(lines[i]) &&
             !FENCE.test(lines[i]) &&
+            !parseMathBlock(lines, i) &&
             !HR.test(lines[i]) &&
             !/^\s*>/.test(lines[i]) &&
-            !LIST_ITEM.test(lines[i])
+            !LIST_ITEM.test(lines[i]) &&
+            !isTableStart(lines, i)
         ) {
             para.push(lines[i++]);
         }
@@ -201,14 +386,33 @@ export const parseMarkdown = (source: string): Block[] => {
     return blocks;
 };
 
+const stripInlineMathDelimiters = (text: string): string => {
+    let out = '';
+    let rest = text;
+    while (rest.length > 0) {
+        const m = findInlineMath(rest);
+        if (!m) {
+            out += rest;
+            break;
+        }
+        out += rest.slice(0, m.index) + m.tex;
+        rest = rest.slice(m.index + m.length);
+    }
+    return out;
+};
+
 /** Plain-text preview of the first non-empty line, with Markdown markers stripped. */
 export const markdownPreview = (source: string): string => {
-    const line = source.split('\n').map(l => l.trim()).find(l => l && !FENCE.test(l) && !HR.test(l)) ?? '';
-    return line
+    const line = source
+        .split('\n')
+        .map(l => l.trim())
+        .find(l => l && !FENCE.test(l) && !HR.test(l) && l !== '$$') ?? '';
+    return stripInlineMathDelimiters(line)
         .replace(/^#{1,6}\s+/, '')
         .replace(/^>\s?/, '')
         .replace(/^([-*+])\s+(\[[ xX]\]\s+)?/, '')
         .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/\\\$/g, '$')
         .replace(/(\*\*|__|~~|`)/g, '')
         .replace(/(^|\W)[*_](\S.*?)[*_](?=\W|$)/g, '$1$2');
 };

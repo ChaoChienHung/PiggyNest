@@ -43,6 +43,12 @@
   - **Decision needed:** Finalize the exact planning UX, essential-spending vs discretionary rules, configurable alert threshold structure, and notification cadence/limits.
   - **Acceptance:** Users can configure a monthly savings & spending plan, view live progress bars for remaining spend and overspending, and receive stateful email/app notifications according to their configured thresholds without duplicate sends across restarts.
 
+- [ ] Scale Budget Planning to support multiple simultaneously active plans with conflict detection.
+  - **Context:** Budget Planning currently stores multiple saved plans per user, enforced by `uq_monthly_plans_one_active_per_user` so at most one plan can be active (`is_active = true`) at a time (see [planning spec](docs/specs/planning-spec.md)).
+  - **Scope:** Relax the single-active-plan constraint in the schema/API/UI and add cross-plan conflict validation whenever a user enables or edits an active plan (e.g., overlapping linked spending categories across caps, overlapping target PiggyBanks, combined planned share exceeding 100% of income, or incompatible income-base/cycle assumptions).
+  - **Decision needed:** Confirm the exact set of conflict rules across plans (including how differing cycles or `actual` vs `manual` income modes interact) and the conflict-resolution UX.
+  - **Acceptance:** Users can enable multiple non-conflicting budget plans at the same time; attempting to enable a plan that conflicts with any currently active plan is blocked until resolved, and the UI surfaces a clear notification showing **all** detected conflicts at once with exact locations (which plans, items, categories, PiggyBanks, or share totals conflict).
+
 - [ ] Add savings rate & month-over-month (MoM) analytics comparison.
   - **Priority:** Owner-led alongside monthly budget & finance planning features.
   - **Scope:** Surface monthly savings rate `(income - spending) / income` and per-category MoM delta percentages (e.g. `Food +18%`, `Transport -12%`) in Reports / Graph Analysis, excluding PiggyBank transfers.

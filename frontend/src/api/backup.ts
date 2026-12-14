@@ -12,7 +12,13 @@ export const backupApi = {
         link.remove();
         URL.revokeObjectURL(url);
     },
-    import: async (file: File): Promise<{ piggy_banks_imported: number; transactions_imported: number; categories_imported: number }> => {
+    import: async (file: File): Promise<{
+        piggy_banks_imported: number;
+        transactions_imported: number;
+        categories_imported: number;
+        plans_imported: number;
+        notes_imported: number;
+    }> => {
         const form = new FormData();
         form.append('file', file);
         const { data } = await apiClient.post('/backup/import', form, {

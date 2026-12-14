@@ -1,11 +1,13 @@
 """Tests for Alembic schema migrations and pre-Alembic SQLite bridging."""
 
 from alembic import command
+import pytest
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.exc import IntegrityError
 
 from app.db.migrations import _build_alembic_config, run_migrations
 
-HEAD_REVISION = "0006_plan_item_kind_period_banks"
+HEAD_REVISION = "0007_plan_is_active"
 
 
 EXPECTED_TABLES = {
@@ -247,4 +249,52 @@ def test_0006_items_take_plan_period_and_default_to_caps(tmp_path):
 
     item_cols = {col["name"] for col in inspect(engine).get_columns("plan_allocations")}
     assert {"kind", "period", "piggy_bank_ids_json"}.isdisjoint(item_cols)
+    engine.dispose()
+
+
+def test_migration_0007_plan_is_active_upgrade_constraint_and_downgrade(tmp_path):
+    db_path = tmp_path / "plan0007.db"
+    engine = create_engine(f"sqlite:///{db_path}")
+    cfg = _build_alembic_config(engine)
+
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0006_plan_item_kind_period_banks")
+        conn.exec_driver_sql(
+            "INSERT INTO users (id, username, email, hashed_password) VALUES "
+            "(1, 'a', 'a@example.com', 'h'), (2, 'b', 'b@example.com', 'h')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO monthly_plans (id, user_id, name, period, start_date, income_mode) VALUES "
+            "(1, 1, 'First', 'monthly', '2026-12-01', 'actual'), "
+            "(2, 1, 'Second', 'weekly', '2026-12-07', 'actual'), "
+            "(3, 2, 'Other', 'monthly', '2026-12-01', 'actual')"
+        )
+
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
+
+    with engine.connect() as conn:
+        rows = conn.execute(text("SELECT id, is_active FROM monthly_plans ORDER BY id")).fetchall()
+    assert [(r[0], bool(r[1])) for r in rows] == [(1, True), (2, False), (3, True)]
+
+    # Partial unique index prevents activating a second plan for user 1 while plan 1 is active
+    with pytest.raises(IntegrityError):
+        with engine.begin() as conn:
+            conn.exec_driver_sql("UPDATE monthly_plans SET is_active = 1 WHERE id = 2")
+
+    # Disabling all plans for user 1 succeeds
+    with engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE monthly_plans SET is_active = 0 WHERE user_id = 1")
+    with engine.connect() as conn:
+        user1_rows = conn.execute(text("SELECT id, is_active FROM monthly_plans WHERE user_id = 1 ORDER BY id")).fetchall()
+    assert [(r[0], bool(r[1])) for r in user1_rows] == [(1, False), (2, False)]
+
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0006_plan_item_kind_period_banks")
+
+    plan_cols = {col["name"] for col in inspect(engine).get_columns("monthly_plans")}
+    assert "is_active" not in plan_cols
     engine.dispose()
