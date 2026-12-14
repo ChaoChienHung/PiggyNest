@@ -10,7 +10,7 @@ export const backupApi = {
         document.body.appendChild(link);
         link.click();
         link.remove();
-        URL.revokeObjectURL(url);
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
     import: async (file: File): Promise<{
         piggy_banks_imported: number;

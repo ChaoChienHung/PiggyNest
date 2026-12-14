@@ -359,3 +359,152 @@ def test_import_rejects_invalid_plan_atomically(client):
     assert client.get("/api/v1/piggy-banks", headers=target).json() == []
     assert client.get("/api/v1/planning/plans", headers=target).json() == []
     assert client.get("/api/v1/notes", headers=target).json() == []
+
+
+def test_export_import_double_round_trip_preserves_all_data_and_balances(client):
+    source = headers_for(client, "double_rt_src")
+    target_1 = headers_for(client, "double_rt_dst1")
+    target_2 = headers_for(client, "double_rt_dst2")
+
+    # Offset IDs on target_1 with a pre-existing PiggyBank before Round 1 import
+    client.post("/api/v1/piggy-banks", headers=target_1, json={"name": "ExistingOffset", "currency": "NTD"})
+
+    cash_id = client.post("/api/v1/piggy-banks", headers=source, json={"name": "Cash", "currency": "NTD"}).json()["id"]
+    bank_id = client.post("/api/v1/piggy-banks", headers=source, json={"name": "Bank_NTD", "currency": "NTD"}).json()["id"]
+    sgd_id = client.post("/api/v1/piggy-banks", headers=source, json={"name": "Travel_SGD", "currency": "SGD"}).json()["id"]
+
+    for cat in ("Food", "Salary", "Travel"):
+        assert client.post("/api/v1/categories", headers=source, json={"name": cat}).status_code == 201
+
+    client.post(f"/api/v1/piggy-banks/{bank_id}/transactions", headers=source, json={
+        "amount": 50000, "type": "income", "category": "Salary", "description": "月薪",
+    })
+    client.post(f"/api/v1/piggy-banks/{cash_id}/transactions", headers=source, json={
+        "amount": -123.45, "type": "expense", "category": "Food", "description": "午餐便當",
+    })
+    client.post(f"/api/v1/piggy-banks/{cash_id}/transactions", headers=source, json={
+        "amount": -10, "type": "expense", "category": "Food", "description": "=SUM(A1:A2)",
+    })
+    assert client.post("/api/v1/transfers", headers=source, json={
+        "source_piggy_bank_id": bank_id, "target_piggy_bank_id": cash_id,
+        "amount": 3000, "description": "ATM withdrawal",
+    }).status_code == 200
+    assert client.post("/api/v1/transfers", headers=source, json={
+        "source_piggy_bank_id": bank_id, "target_piggy_bank_id": sgd_id,
+        "amount": 2400, "received_amount": 100, "description": "FX exchange",
+    }).status_code == 200
+    client.post(f"/api/v1/piggy-banks/{sgd_id}/transactions", headers=source, json={
+        "amount": -50, "type": "transfer_out", "description": "Overseas transfer",
+    })
+    client.post(f"/api/v1/piggy-banks/{sgd_id}/transactions", headers=source, json={
+        "amount": 25, "type": "transfer_in", "description": "Refund",
+    })
+
+    assert client.post("/api/v1/planning/plans", headers=source, json={
+        "name": "主計畫",
+        "period": "weekly",
+        "start_date": "2026-12-01",
+        "income_mode": "actual",
+        "is_active": True,
+        "allocations": [
+            {"name": "飲食上限", "kind": "cap", "period": "monthly", "percentage": 20, "categories": ["Food"]},
+            {"name": "旅遊儲蓄", "kind": "target", "period": "monthly", "percentage": 30, "piggy_bank_ids": [sgd_id]},
+        ],
+    }).status_code == 201
+    assert client.post("/api/v1/planning/plans", headers=source, json={
+        "name": "Vacation",
+        "period": "monthly",
+        "start_date": "2026-12-10",
+        "income_mode": "manual",
+        "manual_income": 60000,
+        "is_active": False,
+        "allocations": [
+            {"name": "Flight Cap", "kind": "cap", "period": "monthly", "amount": 5000, "categories": ["Travel"]},
+        ],
+    }).status_code == 201
+
+    assert client.post("/api/v1/notes", headers=source, json={
+        "title": "複利筆記",
+        "content": "| Item | Formula |\n| --- | --- |\n| FV | $FV = PV(1+r)^n$ |\n\n$$\\sum_{t=1}^{n} CF_t$$",
+        "is_pinned": True,
+    }).status_code == 201
+    assert client.post("/api/v1/notes", headers=source, json={
+        "title": "Empty Note",
+        "content": "",
+        "is_pinned": False,
+    }).status_code == 201
+
+    def snapshot(headers, expected_bank_names):
+        banks = {b["name"]: b for b in client.get("/api/v1/piggy-banks", headers=headers).json()}
+        id_to_name = {b["id"]: b["name"] for b in banks.values()}
+        balances = {
+            name: client.get(f"/api/v1/piggy-banks/{banks[name]['id']}/balance", headers=headers).json()["balance"]
+            for name in expected_bank_names
+        }
+        txs_by_bank = {
+            name: sorted(
+                (
+                    tx["amount"],
+                    tx["type"],
+                    tx["category"],
+                    tx["description"],
+                    tx["transaction_id"].startswith("entry:"),
+                )
+                for tx in client.get(f"/api/v1/piggy-banks/{banks[name]['id']}/transactions", headers=headers).json()
+            )
+            for name in expected_bank_names
+        }
+        categories = [c["name"] for c in client.get("/api/v1/categories", headers=headers).json()]
+        plans = [
+            (
+                p["name"], p["period"], p["start_date"], p["income_mode"], p["manual_income"], p["is_active"],
+                [
+                    (
+                        a["name"], a["kind"], a["period"], a["percentage"], a["amount"],
+                        a["categories"], sorted(id_to_name[bid] for bid in a["piggy_bank_ids"]),
+                    )
+                    for a in p["allocations"]
+                ],
+            )
+            for p in client.get("/api/v1/planning/plans", headers=headers).json()
+        ]
+        notes = [
+            (n["title"], n["content"], n["is_pinned"])
+            for n in client.get("/api/v1/notes", headers=headers).json()
+        ]
+        return balances, txs_by_bank, categories, plans, notes
+
+    # Round 1: source -> target_1
+    export_1 = client.get("/api/v1/backup/export", headers=source)
+    assert export_1.status_code == 200
+    imp_1 = upload(client, target_1, export_1.content)
+    assert imp_1.status_code == 200, imp_1.text
+    assert imp_1.json() == {
+        "piggy_banks_imported": 3,
+        "transactions_imported": 9,
+        "categories_imported": 3,
+        "plans_imported": 2,
+        "notes_imported": 2,
+    }
+
+    # Round 2: target_1 -> target_2
+    export_2 = client.get("/api/v1/backup/export", headers=target_1)
+    assert export_2.status_code == 200
+    imp_2 = upload(client, target_2, export_2.content)
+    assert imp_2.status_code == 200, imp_2.text
+    assert imp_2.json() == {
+        "piggy_banks_imported": 4,
+        "transactions_imported": 9,
+        "categories_imported": 3,
+        "plans_imported": 2,
+        "notes_imported": 2,
+    }
+
+    expected_names = ["Cash", "Bank_NTD", "Travel_SGD"]
+    snap_src = snapshot(source, expected_names)
+    snap_1 = snapshot(target_1, expected_names)
+    snap_2 = snapshot(target_2, expected_names)
+
+    assert snap_1 == snap_src
+    assert snap_2 == snap_src
+    assert snap_src[0] == {"Cash": 2866.55, "Bank_NTD": 44600.0, "Travel_SGD": 75.0}

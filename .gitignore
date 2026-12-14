@@ -23,3 +23,6 @@ __pycache__/
 
 # Editor settings
 .vscode/
+
+# macOS
+.DS_Store
