@@ -1,6 +1,6 @@
 # Budget planning spec
 
-The optional **Budget Planning** module (`/planning`) lets a user cap what they spend and set what they save, as parts of their income, and track both from a start date. It is enabled per user by the `monthly_planning_enabled` flag (the name predates the cycle setting). Feature overview: [features-spec.md](features-spec.md#budget-planning-and-finance-notes).
+The **Budget Planning** feature (`/planning`, always available; legacy `users.monthly_planning_enabled` is kept unused) lets a user save multiple plans, turn individual plans on or off (`is_active`, at most one active at a time) without deleting them, cap what they spend and set what they save as parts of their income, and track both from a start date. Feature overview: [features-spec.md](features-spec.md#budget-planning-and-finance-notes).
 
 ## Data model
 

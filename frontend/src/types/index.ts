@@ -8,7 +8,6 @@ export interface User {
   date_format: string;
   display_currency: string;
   net_worth_hidden: boolean;
-  monthly_planning_enabled?: boolean;
 }
 
 export interface PiggyBank {

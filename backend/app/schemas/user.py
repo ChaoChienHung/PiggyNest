@@ -28,7 +28,6 @@ class UserResponse(BaseModel):
     date_format: str = "YYYY-MM-DD"
     display_currency: str = "NTD"
     net_worth_hidden: bool = False
-    monthly_planning_enabled: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -39,7 +38,6 @@ class UserUpdate(BaseModel):
     date_format: Optional[DateFormat] = None
     display_currency: Optional[Currency] = None
     net_worth_hidden: Optional[bool] = None
-    monthly_planning_enabled: Optional[bool] = None
 
 
 class CurrencyRateUpdate(BaseModel):

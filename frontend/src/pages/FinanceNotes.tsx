@@ -255,11 +255,9 @@ export const FinanceNotes = () => {
                     <button type="button" className="btn btn-primary" onClick={startNewNote}>
                         <Plus size={16} aria-hidden="true" /> New Note
                     </button>
-                    {user?.monthly_planning_enabled && (
-                        <Link to="/planning" className="btn btn-secondary">
-                            <Target size={16} aria-hidden="true" /> Monthly Planning
-                        </Link>
-                    )}
+                    <Link to="/planning" className="btn btn-secondary">
+                        <Target size={16} aria-hidden="true" /> Budget Planning
+                    </Link>
                 </div>
             </header>
 

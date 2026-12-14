@@ -32,7 +32,7 @@ class User(Base):
     date_format: Mapped[str] = mapped_column(String(10), nullable=False, default="YYYY-MM-DD", server_default="YYYY-MM-DD")
     display_currency: Mapped[str] = mapped_column(String(10), nullable=False, default="NTD", server_default="NTD")
     net_worth_hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    # Legacy: Budget Planning and Finance Notes are now always on; columns kept (unused) to avoid a destructive migration.
     monthly_planning_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
-    # Legacy: Finance Notes is now always on; column kept (unused) to avoid a destructive migration.
     finance_notes_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now())
