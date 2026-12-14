@@ -18,30 +18,32 @@ def _register_and_login(client, username: str, email: str, password: str = "secr
     return {"Authorization": f"Bearer {login.json()['access_token']}"}
 
 
-def test_feature_toggles_default_false_and_persist(client):
+def test_planning_and_notes_legacy_toggles_are_not_exposed(client):
     headers_a = _register_and_login(client, "plan_user_a", "plan_a@example.com")
     headers_b = _register_and_login(client, "plan_user_b", "plan_b@example.com")
 
     me_a = client.post("/api/v1/auth/test-token", headers=headers_a).json()
-    assert me_a["monthly_planning_enabled"] is False
-    # Finance Notes is a built-in feature: no toggle is exposed.
+    # Both Budget Planning and Finance Notes are built-in: no module toggles are exposed.
+    assert "monthly_planning_enabled" not in me_a
     assert "finance_notes_enabled" not in me_a
 
     upd = client.put(
         "/api/v1/auth/me",
         headers=headers_a,
-        # Legacy clients may still send the old notes flag; it is ignored.
+        # Legacy clients may still send the old flags; they are safely ignored.
         json={"monthly_planning_enabled": True, "finance_notes_enabled": False},
     )
     assert upd.status_code == 200
-    assert upd.json()["monthly_planning_enabled"] is True
+    assert "monthly_planning_enabled" not in upd.json()
     assert "finance_notes_enabled" not in upd.json()
 
-    me_a_after = client.post("/api/v1/auth/test-token", headers=headers_a).json()
-    assert me_a_after["monthly_planning_enabled"] is True
-
     me_b = client.post("/api/v1/auth/test-token", headers=headers_b).json()
-    assert me_b["monthly_planning_enabled"] is False
+    assert "monthly_planning_enabled" not in me_b
+    assert "finance_notes_enabled" not in me_b
+
+    # Both endpoints are accessible directly without toggling anything
+    assert client.get("/api/v1/planning/plans", headers=headers_b).status_code == 200
+    assert client.get("/api/v1/notes", headers=headers_b).status_code == 200
 
 
 def test_finance_notes_available_without_any_toggle(client):

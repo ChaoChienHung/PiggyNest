@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, NotebookPen, Pencil, Plus, Power, Sparkles, Target, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, NotebookPen, Pencil, Plus, Power, Sparkles, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
 import { useRates } from '../context/useRates';
 import { useLedgerEntries } from '../context/useLedgerEntries';
@@ -117,13 +117,11 @@ export const Planning = () => {
     const [togglingActive, setTogglingActive] = useState(false);
     const [saveMessage, setSaveMessage] = useState('');
     const [saveError, setSaveError] = useState('');
-    const [enabling, setEnabling] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState<MonthlyPlan | null>(null);
 
     const dateFormat = asDateFormat(user?.date_format);
     const displayCurrency = user?.display_currency ?? 'NTD';
     const hidden = user?.net_worth_hidden ?? false;
-    const isEnabled = Boolean(user?.monthly_planning_enabled);
 
     const activePlan = useMemo(
         () => plans.find(item => item.is_active) ?? null,
@@ -170,10 +168,6 @@ export const Planning = () => {
     };
 
     useEffect(() => {
-        if (!isEnabled) {
-            setPlanLoading(false);
-            return;
-        }
         let active = true;
         setPlanLoading(true);
         setPlanError('');
@@ -198,7 +192,7 @@ export const Planning = () => {
         return () => { active = false; };
         // selectSavedPlan/startNewPlan only use state setters and the date format at load time.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isEnabled]);
+    }, []);
 
     const { converted, missing } = useMemo(
         () => convertLedger(entries, displayCurrency, rates),
@@ -236,17 +230,6 @@ export const Planning = () => {
         draftAllocations.forEach(bucket => bucket.categories.forEach(add));
         return [...seen.values()].sort((a, b) => a.localeCompare(b));
     }, [savedCategories, entries, draftAllocations]);
-
-    const handleEnableModule = async () => {
-        setEnabling(true);
-        try {
-            updateUser(await authApi.updateFeatureFlags({ monthly_planning_enabled: true }));
-        } catch (err) {
-            setPlanError(getApiError(err, 'Could not enable Planning.'));
-        } finally {
-            setEnabling(false);
-        }
-    };
 
     const handleTogglePlanActive = async (target: MonthlyPlan, nextActive: boolean) => {
         if (target.id == null) return;
@@ -543,7 +526,7 @@ export const Planning = () => {
                     </p>
                 </div>
                 <div className="planning-header-controls">
-                    {isEnabled && plan.exists && !notStarted && (
+                    {plan.exists && !notStarted && (
                         <div className="planning-month-switcher" role="group" aria-label="Select plan cycle">
                             <button
                                 type="button"
@@ -582,22 +565,7 @@ export const Planning = () => {
                 </div>
             </header>
 
-            {!isEnabled ? (
-                <section className="glass-panel p-8 planning-disabled-card">
-                    <Target size={28} className="text-accent-primary mb-3" aria-hidden="true" />
-                    <h2 className="text-xl font-bold mb-2">Planning is turned off</h2>
-                    <p className="text-text-secondary mb-6">
-                        Enable this optional module to set spending caps and savings targets as percentages or amounts of your income.
-                    </p>
-                    {planError && <p className="text-danger mb-4" role="alert">{planError}</p>}
-                    <div className="flex flex-wrap gap-3">
-                        <button type="button" className="btn btn-primary" disabled={enabling} onClick={handleEnableModule}>
-                            {enabling ? 'Enabling...' : 'Enable Planning'}
-                        </button>
-                        <Link to="/settings" className="btn btn-secondary">Open Settings</Link>
-                    </div>
-                </section>
-            ) : (planLoading || ledgerLoading || ratesLoading) ? (
+            {(planLoading || ledgerLoading || ratesLoading) ? (
                 <p className="text-muted">Loading plans…</p>
             ) : (planError || ledgerError) ? (
                 <p className="text-danger" role="alert">{planError || ledgerError}</p>

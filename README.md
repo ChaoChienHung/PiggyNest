@@ -8,7 +8,7 @@ PiggyNest is a personal finance app for tracking money across separate PiggyBank
 - **PiggyBanks and transactions:** Keep a balance for each PiggyBank and currency. Add, categorize, and edit transactions by ID in the browser or CLI.
 - **Transfers:** Move money between owned PiggyBanks with two linked transactions, or record a transfer to or from an outside account with one transaction.
 - **Reports:** Compare PiggyBanks in one display currency with fixed rates, view combined charts, and inspect daily, monthly, and yearly numeric summaries.
-- **Budget planning (optional):** Set spending caps and savings targets as a percentage or amount of income, each on its own daily, weekly, monthly, or yearly cycle from a start date; track rollover and savings transfers, and view the planned shares in a pie chart.
+- **Budget planning:** Save multiple budget plans (turning one active at a time or disabling all without deleting); set spending caps and savings targets as a percentage or amount of income, each on its own daily, weekly, monthly, or yearly cycle from a start date, track rollover and savings transfers, and view the planned shares in a pie chart.
 - **Backups:** Export and import Excel backups. Import adds new PiggyBanks; it does not merge independently edited copies of an existing PiggyBank.
 - **Multiple locations:** Point browser and CLI clients at one shared backend to use the same ledger from different places.
 

@@ -2,12 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { BarChart3, FileText, NotebookPen, PiggyBank, Target } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
-import { useAuth } from '../context/useAuth';
 
 interface FloatingToolsProps { bankId?: number }
 
 export const FloatingTools = ({ bankId }: FloatingToolsProps) => {
-    const { user } = useAuth();
     const [open, setOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const triggerRef = useRef<HTMLButtonElement>(null);
@@ -27,12 +25,10 @@ export const FloatingTools = ({ bankId }: FloatingToolsProps) => {
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
         onKeyDown={event => { if (event.key === 'Escape') { setOpen(false); triggerRef.current?.focus(); } }}>
         <div className="floating-tools-actions" id="floating-tools-actions">
-            {user?.monthly_planning_enabled && (
-                <Link to="/planning" state={{ from: backTarget }}
-                    className="floating-tools-action" aria-label="Monthly Planning" title="Monthly Planning" onClick={() => setOpen(false)}>
-                    <Target size={23} aria-hidden="true" />
-                </Link>
-            )}
+            <Link to="/planning" state={{ from: backTarget }}
+                className="floating-tools-action" aria-label="Budget Planning" title="Budget Planning" onClick={() => setOpen(false)}>
+                <Target size={23} aria-hidden="true" />
+            </Link>
             <Link to="/notes" state={{ from: backTarget }}
                 className="floating-tools-action" aria-label="Finance Notes" title="Finance Notes" onClick={() => setOpen(false)}>
                 <NotebookPen size={23} aria-hidden="true" />
