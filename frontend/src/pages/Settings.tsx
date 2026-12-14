@@ -81,9 +81,11 @@ export const Settings = () => {
 
     const handleExport = async () => {
         setBackupError('');
+        setBackupMessage('');
         setIsExporting(true);
         try {
             await backupApi.export();
+            setBackupMessage('Backup exported to piggynest-backup.xlsx.');
         } catch (err) {
             console.error(err);
             setBackupError('Could not export your backup.');

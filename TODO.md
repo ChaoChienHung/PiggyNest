@@ -21,6 +21,11 @@
   - **Scope:** Registration flow, recovery endpoints, and deployment gateway configuration.
   - **Acceptance:** A newly registered email must be verified before it is treated as an established contact channel, and a multi-worker deployment applies one shared IP-based rate limit to recovery requests.
 
+- [ ] Add Budget Planning and Finance Notes menus to `cli.py`.
+  - **Context:** `cli.py` tracks browser feature parity over the shared FastAPI routes, but currently stops at Pending Cart, Recurring Schedules, Settings & Backup, and DB inspection.
+  - **Scope:** Add CLI flows for Budget Planning (`/api/v1/planning/plans`: list, view items, create/edit/delete, enable/disable) and Finance Notes (`/api/v1/notes`: list/search, view, create/edit multiline Markdown, pin/unpin, delete), plus tests in `backend/tests/test_cli.py` and a short update in `README.md`.
+  - **Acceptance:** Users can manage multiple budget plans (including toggling active/disabled) and finance notes end to end from `cli.py`, covered by in-process `pytest` tests in `backend/tests/test_cli.py`.
+
 ## Author-driven
 
 - [ ] Review ambiguous legacy transfers with `backend/repair_transfer_ids.py`.
