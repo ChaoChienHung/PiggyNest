@@ -83,46 +83,46 @@ export const PeriodTransactionsModal = ({
                 aria-modal="true"
                 aria-labelledby="period-drilldown-title"
             >
-                <div className="utility-modal-header">
-                    <div>
-                        <h3 id="period-drilldown-title" className="text-xl font-bold">
-                            {periodLabel}
-                        </h3>
+                <div className="utility-modal-header period-drilldown-header">
+                    <div className="period-drilldown-heading">
+                        <div className="period-drilldown-switcher" role="group" aria-label="Switch period">
+                            <button
+                                type="button"
+                                className="btn btn-secondary utility-icon-close period-drilldown-nav-btn"
+                                onClick={onPrev}
+                                disabled={!onPrev}
+                                aria-label="Previous period"
+                                title="Previous period"
+                            >
+                                <ChevronLeft size={18} aria-hidden="true" />
+                            </button>
+                            <h3 id="period-drilldown-title" className="period-drilldown-title text-xl font-bold">
+                                {periodLabel}
+                            </h3>
+                            <button
+                                type="button"
+                                className="btn btn-secondary utility-icon-close period-drilldown-nav-btn"
+                                onClick={onNext}
+                                disabled={!onNext}
+                                aria-label="Next period"
+                                title="Next period"
+                            >
+                                <ChevronRight size={18} aria-hidden="true" />
+                            </button>
+                        </div>
                         <p className="text-sm text-text-secondary">
                             {scaleNoun} interval · {sortedEntries.length} transaction{sortedEntries.length === 1 ? '' : 's'}
                         </p>
                     </div>
-                    <div className="period-drilldown-nav">
-                        <button
-                            type="button"
-                            className="btn btn-secondary utility-icon-close"
-                            onClick={onPrev}
-                            disabled={!onPrev}
-                            aria-label="Previous period"
-                            title="Previous period"
-                        >
-                            <ChevronLeft size={18} />
-                        </button>
-                        <button
-                            type="button"
-                            className="btn btn-secondary utility-icon-close"
-                            onClick={onNext}
-                            disabled={!onNext}
-                            aria-label="Next period"
-                            title="Next period"
-                        >
-                            <ChevronRight size={18} />
-                        </button>
-                        <button
-                            type="button"
-                            className="btn btn-secondary utility-icon-close"
-                            onClick={onClose}
-                            aria-label="Close"
-                            title="Close"
-                        >
-                            <X size={18} />
-                        </button>
-                    </div>
+                    <button
+                        type="button"
+                        className="btn btn-secondary utility-icon-close period-drilldown-close"
+                        onClick={onClose}
+                        aria-label="Close"
+                        title="Close"
+                    >
+                        <X size={18} aria-hidden="true" />
+                    </button>
                 </div>
 
                 {summary && (
