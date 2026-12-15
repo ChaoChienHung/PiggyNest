@@ -2,6 +2,12 @@
 
 Root instructions and **repo-wide non-regression invariants** for **PiggyNest** (Python 3.12 FastAPI / SQLAlchemy / Alembic / SQLite backend + React 19 / TypeScript / Vite frontend). Shared features, terminology, repository map, everyday workflows, and the only full documentation-ownership map live in `README.md`; `docs/` classification and feature-to-doc routes live in `docs/README.md`.
 
+## Related
+
+- `README.md`: terminology, repository map, everyday workflow, and the full documentation-ownership map.
+- `docs/`: contracts, procedures, guides, and implementation notes; enter through `docs/README.md`.
+- `skills/`: portable task procedures (none yet); check triggers as described in Documentation & Skills below.
+
 ## Commands
 
 Run the smallest relevant check first; run both backend and frontend gates before handoff or cross-module changes:
@@ -19,7 +25,7 @@ Cover both **PiggyBank transfers** and **bank transfers** with API tests wheneve
 
 ### Always
 
-- Read `README.md` (`Features`, `Terminology`, `Repository Map`, and `Documentation ownership`) and `docs/README.md` (feature navigation) before changing code or data; check `HANDOFF.md` and `git status --short` when resuming work.
+- **Enter through the indexes first (unconditional)**: before any non-trivial task, do both steps in Documentation & Skills (`docs/README.md` routes, `skills/` triggers) and read `README.md` (Terminology, Repository Map, Documentation ownership). When resuming work, read `HANDOFF.md` and check `git status --short`. Read README `Features` before changing code or data.
 - Read the matching subsystem contract (routed from `docs/README.md`) before modifying backend models, transfers, sync, recovery, or frontend components; reuse shared tokens from `frontend/src/index.css`.
 - Keep documentation coherent as a whole: when editing any doc, read surrounding sections to prevent contradictions, duplication, or awkward local patches.
 - Review your diff, relevant backend/frontend tests, and desktop/mobile UI behavior before finishing; report what was verified and what was not.
@@ -39,15 +45,12 @@ Cover both **PiggyBank transfers** and **bank transfers** with API tests wheneve
 
 ## Documentation & Skills
 
-Delegate detailed rules to focused files so every rule is preserved without bloating the root prompt.
+This file holds no task-to-document routes: they live in one place so they can grow without growing this file. No agent loads these folders automatically, so before any non-trivial task:
 
-`docs/` contains:
+1. **`docs/`**: read `docs/README.md` and open every document it routes the task to. To add a route, edit `docs/README.md`, not this file.
+2. **`skills/`**: this repo has none yet. Once added, list triggers with `grep -H '^description:' skills/*/SKILL.md`; when a description's `Use when ...` matches, read that `SKILL.md` in full and follow it.
 
-- Specs and architecture (`specs/`), must-follow contracts (`rules/`)
-- Repo-specific step-by-step procedures (`workflows/`)
-- Design rationale (`design/`), technology and implementation notes (`tech/`), and the portable agent pack (`agents/`)
-
-Use `docs/README.md` to find the relevant documents and subsystem contracts before editing (architecture, transfers & repair, multi-device sync & legacy import, account recovery, pending/recurring/themes). This repo has no `skills/` folder; repo-specific procedures belong in `docs/workflows/`.
+Repo-specific procedures go in `docs/workflows/`; portable, self-contained ones go in `skills/` (placement rules in `docs/README.md`).
 
 ## Repo-wide non-regression invariants
 
