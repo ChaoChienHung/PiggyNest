@@ -1978,8 +1978,13 @@ table tr:last-child td:last-child {
   margin-bottom: 1rem;
 }
 
+.analytics-picker-row--single {
+  grid-template-columns: minmax(0, 18rem);
+}
+
 @media (max-width: 640px) {
-  .analytics-picker-row { grid-template-columns: minmax(0, 1fr); }
+  .analytics-picker-row,
+  .analytics-picker-row--single { grid-template-columns: minmax(0, 1fr); }
 }
 
 .filter-picker {
@@ -2152,6 +2157,54 @@ table tr:last-child td:last-child {
 .analytics-summary {
   justify-content: space-between;
   margin-bottom: 1.5rem;
+}
+
+.analytics-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0.5rem 0 1.25rem;
+}
+
+.analytics-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.85rem 1rem;
+  border-radius: 16px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--glass-border);
+  min-width: 0;
+}
+
+.analytics-summary-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.analytics-summary-value {
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.analytics-summary-card--income .analytics-summary-value {
+  color: var(--warning);
+}
+
+.analytics-summary-card--spending .analytics-summary-value {
+  color: var(--accent-primary);
+}
+
+@media (max-width: 640px) {
+  .analytics-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .analytics-pies {
