@@ -4,28 +4,42 @@ import { transactionsApi } from '../api/transactions';
 import type { PiggyBank, Transaction } from '../types';
 import type { LedgerEntry } from '../utils/ledgerAnalytics';
 
-export const useLedgerEntries = () => {
+export interface LedgerEntriesState {
+    banks: PiggyBank[];
+    entries: LedgerEntry[];
+    loading: boolean;
+    error: string;
+}
+
+export const useLedgerEntries = (bankId?: number, enabled = true): LedgerEntriesState => {
+    const requestKey = enabled ? String(bankId ?? 'all') : null;
     const [banks, setBanks] = useState<PiggyBank[]>([]);
     const [entries, setEntries] = useState<LedgerEntry[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [loadedKey, setLoadedKey] = useState<string | null>(null);
     const [error, setError] = useState('');
 
     useEffect(() => {
+        if (!requestKey) return;
         let active = true;
         piggybanksApi.list().then(async (loaded: PiggyBank[]) => {
-            const transactions = await Promise.all(loaded.map(bank => transactionsApi.list(bank.id)));
+            const targetBanks = bankId !== undefined
+                ? loaded.filter(bank => bank.id === bankId)
+                : loaded;
+            const transactions = await Promise.all(targetBanks.map(bank => transactionsApi.list(bank.id)));
             if (active) {
-                setBanks(loaded);
-                setEntries(loaded.flatMap((bank, index) => (transactions[index] as Transaction[]).map(transaction => ({ bank, transaction }))));
+                setBanks(targetBanks);
+                setEntries(targetBanks.flatMap((bank, index) => (transactions[index] as Transaction[]).map(transaction => ({ bank, transaction }))));
+                setError('');
             }
         }).catch(err => {
             console.error('Could not load analytics ledger', err);
             if (active) setError('Could not load analytics.');
         }).finally(() => {
-            if (active) setLoading(false);
+            if (active) setLoadedKey(requestKey);
         });
         return () => { active = false; };
-    }, []);
+    }, [bankId, requestKey]);
 
+    const loading = requestKey !== null && loadedKey !== requestKey;
     return { banks, entries, loading, error };
 };

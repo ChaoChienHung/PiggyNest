@@ -7,22 +7,18 @@ import { pendingApi } from '../api/pending';
 import { recurringApi } from '../api/recurring';
 import type { Transaction, PiggyBank, Balance, Category, RecurrenceFrequency } from '../types';
 import { ArrowLeft, ArrowUpRight, ArrowDownRight, ArrowRight, Plus, Pencil, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
-import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, type MouseHandlerDataParam } from 'recharts';
 import { ConfirmModal, type ModalVariant } from '../components/ConfirmModal';
 import { FloatingTools } from '../components/FloatingTools';
 import { HeaderQuickTools } from '../components/HeaderQuickTools';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { SettingsDialog } from '../components/SettingsDialog';
-import { ExpenseCategoryChart } from '../components/ExpenseCategoryChart';
 import { DateTextField } from '../components/DateTextField';
 import { FilterPicker } from '../components/FilterPicker';
-import { PeriodTransactionsModal } from '../components/PeriodTransactionsModal';
 import { formatMoney } from '../utils/money';
 import { useAuth } from '../context/useAuth';
 import { useRates } from '../context/useRates';
 import { convertAmount } from '../utils/currency';
-import { asDateFormat, formatDate, formatMonth, formatPeriod, isoDatePart, parseDate, todayIsoDate } from '../utils/dates';
-import { periodKey } from '../utils/ledgerAnalytics';
+import { asDateFormat, formatDate, isoDatePart, parseDate, todayIsoDate } from '../utils/dates';
 
 const transferNote = (description?: string) => {
     const note = description || '';
@@ -48,9 +44,8 @@ const transactionTypeLabel = (txType: string) => {
  * Dedicated view for a single PiggyBank account.
  * Handles fetching specific nested transactions and managing the dynamic "Add Transaction" form logic.
  */
-export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly?: boolean; bankId?: number }) => {
-    const { id: routeId } = useParams<{ id: string }>();
-    const id = bankId ? String(bankId) : routeId;
+export const PiggyBankView = () => {
+    const { id } = useParams<{ id: string }>();
     const [bank, setBank] = useState<PiggyBank | null>(null);
     const [balance, setBalance] = useState<Balance | null>(null);
     const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -62,9 +57,6 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
     const [isLoading, setIsLoading] = useState(true);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const settingsButtonRef = React.useRef<HTMLButtonElement>(null);
-    const [lineMetric, setLineMetric] = useState<'balance' | 'income' | 'expense'>('balance');
-    const [viewScale, setViewScale] = useState<'day' | 'month' | 'year'>('day');
-    const [inspectedPeriod, setInspectedPeriod] = useState<string | null>(null);
 
     // Form states
     const [showAdd, setShowAdd] = useState(false);
@@ -86,7 +78,6 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
     const [selectedTxIds, setSelectedTxIds] = useState<number[]>([]);
     const [bulkCategory, setBulkCategory] = useState('');
     const [bulkBusy, setBulkBusy] = useState(false);
-    const [analysisCategories, setAnalysisCategories] = useState<string[] | null>(null);
     const [dateFromText, setDateFromText] = useState('');
     const [dateToText, setDateToText] = useState('');
     const [appliedFrom, setAppliedFrom] = useState<string | null>(null);
@@ -468,8 +459,6 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
     };
     const firstShown = matchingTransactions.length === 0 ? 0 : (currentPage - 1) * (pageSize || matchingTransactions.length) + 1;
     const lastShown = firstShown + visibleTransactions.length - 1;
-    const analyticsTransactions = transactions.filter(tx => inDateRange(tx) &&
-        (analysisCategories === null || analysisCategories.includes(tx.category || '')));
 
     const transferTargets = allBanks.filter(b => b.id !== bank.id);
     const displayCurrency = user?.display_currency ?? 'NTD';
@@ -493,100 +482,6 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
     const receivedValue = editingCredit ? Number(amount) : Number(otherAmount);
     const impliedRate = hasOtherAmount && sentValue > 0 && receivedValue > 0
         ? receivedValue / sentValue : null;
-
-    // Group transactions by the selected view scale (daily, monthly, or yearly).
-    // On daily scale, `t` is UTC midnight so the time axis spaces calendar days evenly.
-    const periodTotals = new Map<string, { income: number; expense: number; net: number }>();
-    for (const tx of analyticsTransactions) {
-        const key = periodKey(isoDatePart(tx.date), viewScale);
-        const totals = periodTotals.get(key) ?? { income: 0, expense: 0, net: 0 };
-        if (tx.type !== 'transfer') {
-            if (tx.amount > 0) totals.income += tx.amount;
-            else totals.expense += Math.abs(tx.amount);
-        }
-        totals.net += tx.amount;
-        periodTotals.set(key, totals);
-    }
-    let runningBalance = appliedFrom
-        ? transactions.filter(tx => isoDatePart(tx.date) < appliedFrom).reduce((sum, tx) => sum + tx.amount, 0)
-        : 0;
-    const lineChartData = [...periodTotals.entries()]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([period, totals]) => {
-            runningBalance += totals.net;
-            const [y, m = 1, d = 1] = period.split('-').map(Number);
-            return {
-                t: Date.UTC(y, m - 1, d),
-                period,
-                balance: Math.round(runningBalance * 100) / 100,
-                income: Math.round(totals.income * 100) / 100,
-                expense: Math.round(totals.expense * 100) / 100,
-            };
-        });
-
-    // Tick at the start of each month in range on daily scale, thinned to at most ~8 labels.
-    const monthTicks: number[] = [];
-    if (viewScale === 'day' && lineChartData.length > 0) {
-        const first = new Date(lineChartData[0].t);
-        const last = lineChartData[lineChartData.length - 1].t;
-        for (let y = first.getUTCFullYear(), m = first.getUTCMonth() + 1; ; m++) {
-            if (m > 11) { y++; m = 0; }
-            const tick = Date.UTC(y, m, 1);
-            if (tick > last) break;
-            monthTicks.push(tick);
-        }
-    }
-    const tickStep = Math.max(1, Math.ceil(monthTicks.length / 8));
-    const xTicks = monthTicks.length >= 2 ? monthTicks.filter((_, i) => i % tickStep === 0) : undefined;
-    const formatMonthTick = (t: number) => {
-        const date = new Date(t);
-        return xTicks
-            ? formatMonth(`${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`, dateFormat)
-            : formatDate(date.toISOString(), dateFormat);
-    };
-    const lineColor = lineMetric === 'expense' ? '#ff8da1' : '#f4b740';
-    const scaleLabel = viewScale === 'day' ? 'Daily' : viewScale === 'month' ? 'Monthly' : 'Yearly';
-    const barData = lineChartData;
-
-    const handleChartClick = (state: MouseHandlerDataParam) => {
-        if (state.activeTooltipIndex !== undefined && state.activeTooltipIndex !== null) {
-            const idx = Number(state.activeTooltipIndex);
-            if (Number.isInteger(idx) && idx >= 0 && idx < lineChartData.length) {
-                setInspectedPeriod(lineChartData[idx].period);
-                return;
-            }
-        }
-        if (typeof state.activeLabel === 'number') {
-            const match = lineChartData.find(row => row.t === state.activeLabel);
-            if (match) setInspectedPeriod(match.period);
-        } else if (typeof state.activeLabel === 'string' && lineChartData.some(row => row.period === state.activeLabel)) {
-            setInspectedPeriod(state.activeLabel);
-        }
-    };
-    const inspectedIndex = inspectedPeriod ? lineChartData.findIndex(row => row.period === inspectedPeriod) : -1;
-    const inspectedRow = inspectedIndex >= 0 ? lineChartData[inspectedIndex] : null;
-    const inspectedEntries = inspectedRow
-        ? analyticsTransactions
-            .filter(tx => periodKey(isoDatePart(tx.date), viewScale) === inspectedRow.period)
-            .map(tx => ({
-                transaction: tx,
-                bankId: bank.id,
-                bankName: bank.name,
-                bankCurrency: bank.currency,
-            }))
-        : [];
-
-    // Group category totals for Pie Chart
-    const catTotals: Record<string, number> = {};
-    analyticsTransactions.forEach(tx => {
-        if (tx.type !== 'transfer' && tx.amount < 0 && tx.category) {
-            catTotals[tx.category] = (catTotals[tx.category] || 0) + Math.abs(tx.amount);
-        }
-    });
-    const pieData = Object.entries(catTotals)
-        .map(([name, value]) => ({ name, value }))
-        .filter(d => d.value > 0)
-        .sort((a, b) => b.value - a.value);
 
     const transactionForm = (
         <form
@@ -941,208 +836,6 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
         </form>
     );
 
-    const analyticsPanel = (
-                <div className="glass-panel p-6 mb-8 animate-fade-in">
-                    <div className="analytics-heading mb-6">
-                        <h3 className="text-xl font-bold">PiggyBank Analytics</h3>
-                        <div className="analytics-heading-actions">
-                            <ThemedSelect
-                                ariaLabel="View scale"
-                                className="analytics-select"
-                                value={viewScale}
-                                onChange={(value) => setViewScale(value as 'day' | 'month' | 'year')}
-                                options={[
-                                    { value: 'day', label: 'Daily' },
-                                    { value: 'month', label: 'Monthly' },
-                                    { value: 'year', label: 'Yearly' },
-                                ]}
-                            />
-                            <ThemedSelect
-                                ariaLabel="Analytics metric"
-                                className="analytics-select"
-                                value={lineMetric}
-                                onChange={(value) => setLineMetric(value as 'balance' | 'income' | 'expense')}
-                                options={[
-                                    { value: 'balance', label: 'Running Balance' },
-                                    { value: 'income', label: 'Income' },
-                                    { value: 'expense', label: 'Expenses' },
-                                ]}
-                            />
-
-                        </div>
-                    </div>
-
-                    <div style={{ height: '300px', width: '100%' }} className="mb-8">
-                        {lineChartData.length > 0 ? (
-                            <ResponsiveContainer width="100%" height="100%">
-                                <AreaChart
-                                    data={lineChartData}
-                                    margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
-                                    onClick={handleChartClick}
-                                    style={{ cursor: 'pointer' }}
-                                >
-                                    <defs>
-                                        <linearGradient id="analytics-area-fill" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="0%" stopColor={lineColor} stopOpacity={0.28} />
-                                            <stop offset="100%" stopColor={lineColor} stopOpacity={0.02} />
-                                        </linearGradient>
-                                    </defs>
-                                    <CartesianGrid strokeDasharray="4 4" stroke="rgba(255, 141, 161, 0.15)" vertical={false} />
-                                    {viewScale === 'day' ? (
-                                        <XAxis
-                                            dataKey="t"
-                                            type="number"
-                                            scale="time"
-                                            domain={['dataMin', 'dataMax']}
-                                            ticks={xTicks}
-                                            tickFormatter={formatMonthTick}
-                                            minTickGap={24}
-                                            stroke="#8c768f"
-                                            style={{ fontSize: '0.85rem', fontWeight: 600 }}
-                                        />
-                                    ) : (
-                                        <XAxis
-                                            dataKey="period"
-                                            tickFormatter={value => formatPeriod(String(value), viewScale, dateFormat)}
-                                            minTickGap={24}
-                                            stroke="#8c768f"
-                                            style={{ fontSize: '0.85rem', fontWeight: 600 }}
-                                        />
-                                    )}
-                                    <YAxis stroke="#8c768f" style={{ fontSize: '0.85rem', fontWeight: 600 }} width={56} />
-                                    <Tooltip
-                                        labelFormatter={(value) => viewScale === 'day'
-                                            ? formatDate(new Date(Number(value)).toISOString(), dateFormat)
-                                            : formatPeriod(String(value), viewScale, dateFormat)}
-                                        formatter={(value) => formatMoney(Number(value), bank.currency)}
-                                        contentStyle={{
-                                            backgroundColor: 'var(--chart-tooltip-bg)',
-                                            border: '2px solid var(--glass-border)',
-                                            borderRadius: '16px',
-                                            boxShadow: '0 8px 24px rgba(255, 141, 161, 0.1)',
-                                            color: 'var(--text-primary)',
-                                        }}
-                                    />
-                                    <Legend wrapperStyle={{ paddingTop: '10px' }} />
-                                    <Area
-                                        type="monotone"
-                                        dataKey={lineMetric}
-                                        name={
-                                            lineMetric === 'balance' ? 'Running Balance' :
-                                            lineMetric === 'income' ? 'Income' :
-                                            'Expenses'
-                                        }
-                                        stroke={lineColor}
-                                        strokeWidth={2.5}
-                                        fill="url(#analytics-area-fill)"
-                                        dot={false}
-                                        activeDot={{ r: 6, strokeWidth: 2, stroke: '#fff', fill: lineColor, style: { cursor: 'pointer' } }}
-                                    />
-                                </AreaChart>
-                            </ResponsiveContainer>
-                        ) : (
-                            <div className="flex items-center justify-center h-full text-muted">
-                                No transaction data available for graphing.
-                            </div>
-                        )}
-                    </div>
-                    {lineChartData.length > 0 && (
-                        <p className="analytics-chart-hint mb-6">Click any point or bar to inspect transactions in that interval.</p>
-                    )}
-
-                    {lineChartData.length > 0 && (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 border-t border-glass-border pt-8 mt-4">
-                            {/* Bar Chart: Period Summary */}
-                            <div>
-                                <h4 className="text-center font-semibold mb-4 text-text-secondary">{scaleLabel} Summary</h4>
-                                <div style={{ height: '250px', width: '100%' }}>
-                                    {barData.length > 0 ? (
-                                        <ResponsiveContainer width="100%" height="100%">
-                                            <BarChart
-                                                data={barData}
-                                                margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
-                                                onClick={handleChartClick}
-                                                style={{ cursor: 'pointer' }}
-                                            >
-                                                <CartesianGrid strokeDasharray="4 4" stroke="rgba(255, 141, 161, 0.15)" />
-                                                <XAxis
-                                                    dataKey="period"
-                                                    minTickGap={24}
-                                                    tickFormatter={value => formatPeriod(String(value), viewScale, dateFormat)}
-                                                    stroke="#8c768f"
-                                                    style={{ fontSize: '0.8rem', fontWeight: 600 }}
-                                                />
-                                                <YAxis stroke="#8c768f" style={{ fontSize: '0.8rem', fontWeight: 600 }} />
-                                                <Tooltip
-                                                    labelFormatter={value => formatPeriod(String(value), viewScale, dateFormat)}
-                                                    formatter={(value) => formatMoney(Number(value), bank.currency)}
-                                                    cursor={{ fill: 'rgba(255, 141, 161, 0.05)' }}
-                                                    contentStyle={{
-                                                        backgroundColor: 'var(--chart-tooltip-bg)',
-                                                        border: '2px solid var(--glass-border)',
-                                                        borderRadius: '16px',
-                                                        color: 'var(--text-primary)',
-                                                    }}
-                                                />
-                                                <Legend />
-                                                <Bar dataKey="income" name="Income" fill="#ffd166" radius={[6, 6, 0, 0]} maxBarSize={35} />
-                                                <Bar dataKey="expense" name="Expenses" fill="#ff8da1" radius={[6, 6, 0, 0]} maxBarSize={35} />
-                                            </BarChart>
-                                        </ResponsiveContainer>
-                                    ) : (
-                                        <div className="flex h-full items-center justify-center text-muted text-sm pb-8">No {scaleLabel.toLowerCase()} flow data yet.</div>
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* Pie Chart: Expense Breakdown by Category */}
-                            <div>
-                                <ExpenseCategoryChart data={pieData} currency={bank.currency} />
-                            </div>
-                        </div>
-                    )}
-                    {inspectedRow && (
-                        <PeriodTransactionsModal
-                            period={inspectedRow.period}
-                            scale={viewScale}
-                            dateFormat={dateFormat}
-                            displayCurrency={bank.currency}
-                            entries={inspectedEntries}
-                            summary={{
-                                income: inspectedRow.income,
-                                expense: inspectedRow.expense,
-                                balance: inspectedRow.balance,
-                            }}
-                            onPrev={inspectedIndex > 0 ? () => setInspectedPeriod(lineChartData[inspectedIndex - 1].period) : undefined}
-                            onNext={inspectedIndex < lineChartData.length - 1 ? () => setInspectedPeriod(lineChartData[inspectedIndex + 1].period) : undefined}
-                            onClose={() => setInspectedPeriod(null)}
-                        />
-                    )}
-                </div>
-
-
-    );
-    if (analyticsOnly) return <main className="container page-layout-container with-floating-tools animate-fade-in analysis-page">
-        <Link to={`/piggybanks/${bank.id}`} className="back-to-dashboard-link">← Back to {bank.name}</Link>
-        <h1 className="dashboard-title">Graph Analysis</h1>
-        <div className="glass-panel p-6 mb-8">
-            <div className="analytics-picker-row">
-                <FilterPicker label="Categories" options={filterCategories.map(category => ({ value: category, label: category || 'Uncategorized' }))}
-                    selected={analysisCategories ?? filterCategories} onChange={setAnalysisCategories}
-                    emptyLabel="None" allLabel="All categories" clearLabel="Clear" />
-            </div>
-            <div className="analytics-date-filter">
-                <DateTextField id="analysis-date-from" label={`From (${dateFormat})`} value={dateFromText}
-                    onChange={value => changeDateRange(value, dateToText)} dateFormat={dateFormat} invalid={!!dateRangeError} />
-                <DateTextField id="analysis-date-to" label={`To (${dateFormat})`} value={dateToText}
-                    onChange={value => changeDateRange(dateFromText, value)} dateFormat={dateFormat} invalid={!!dateRangeError} />
-                {dateRangeError && <span className="text-sm text-danger" role="alert">{dateRangeError}</span>}
-            </div>
-        </div>
-        {analyticsPanel}
-        <FloatingTools bankId={bank.id} />
-    </main>;
-
     return (
         <div className="container page-layout-container animate-fade-in with-floating-tools">
             <div className="piggybank-page-header">
@@ -1303,7 +996,7 @@ export const PiggyBankView = ({ analyticsOnly = false, bankId }: { analyticsOnly
                 </div>
                 {dateRangeError && <p className="text-sm text-danger" role="alert">{dateRangeError} The previous valid range remains applied.</p>}
                 <div className="transaction-filter-footer">
-                    <p className="text-sm text-muted">{matchingTransactions.length} matching transactions. Date range also applies to analytics.</p>
+                    <p className="text-sm text-muted">{matchingTransactions.length} matching transactions.</p>
                     <button type="button" className="btn btn-secondary text-sm" onClick={() => {
                         setSortField('date');
                         setSortDirection('desc');
