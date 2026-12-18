@@ -560,7 +560,7 @@ export const PiggyBankView = () => {
 
                 <DateTextField
                     id="transaction-date"
-                    label={addMode === 'pending' && type !== 'transfer' ? `Expected Date (optional, ${dateFormat})` : `Date (${dateFormat})`}
+                    label={addMode === 'pending' && type !== 'transfer' ? 'Expected Date (optional)' : `Date (${dateFormat})`}
                     value={txDate}
                     onChange={setTxDate}
                     dateFormat={dateFormat}
@@ -745,7 +745,7 @@ export const PiggyBankView = () => {
                         </div>
                         <DateTextField
                             id="tx-recurring-end"
-                            label={`End Date (optional, ${dateFormat})`}
+                            label="End Date (optional)"
                             value={recEndDate}
                             onChange={setRecEndDate}
                             dateFormat={dateFormat}
