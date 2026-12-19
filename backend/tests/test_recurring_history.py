@@ -1,0 +1,59 @@
+from datetime import datetime
+
+import pytest
+
+from app.domain.recurring import process_due_recurring_rules
+from app.domain.recurring_history import HistoryError, attach_history
+from app.models.piggy_bank import PiggyBank
+from app.models.recurring_rule import RecurringExecution
+from app.models.transaction import Transaction
+from app.models.user import User
+
+
+def _setup(db):
+    user = User(username="hist", email="hist@example.com", hashed_password="h")
+    other = User(username="hist2", email="hist2@example.com", hashed_password="h")
+    db.add_all([user, other])
+    db.flush()
+    bank = PiggyBank(user_id=user.id, name="UOB", currency="SGD")
+    other_bank = PiggyBank(user_id=other.id, name="Other", currency="SGD")
+    db.add_all([bank, other_bank])
+    db.flush()
+    txs = [Transaction(piggy_bank_id=bank.id, amount_minor=amt, type="expense", category="Rental",
+                       date=datetime.fromisoformat(day)) for day, amt in
+           [("2026-10-08", -70000), ("2026-11-10", -70000), ("2026-12-10", -75000)]]
+    foreign = Transaction(piggy_bank_id=other_bank.id, amount_minor=-1, type="expense",
+                          date=datetime(2026, 12, 1))
+    db.add_all(txs + [foreign])
+    db.flush()
+    return user, bank, txs, foreign
+
+
+def test_attach_history_links_past_runs_without_reposting(db):
+    user, bank, txs, _ = _setup(db)
+    rule = attach_history(
+        db, user_id=user.id, piggy_bank_id=bank.id, amount=-750, tx_type="expense", category="Rental",
+        description="Rental", frequency="monthly", start_date="2026-10-10", next_run_date="2027-01-10",
+        transaction_ids=[tx.id for tx in txs],
+    )
+    db.commit()
+    assert {tx.recurring_rule_id for tx in txs} == {rule.id}
+    assert [tx.amount_minor for tx in txs] == [-70000, -70000, -75000]
+    days = sorted(e.scheduled_date for e in db.query(RecurringExecution).filter_by(rule_id=rule.id))
+    assert days == ["2026-10-08", "2026-11-10", "2026-12-10"]
+
+    assert process_due_recurring_rules(db, user.id, as_of="2026-12-31") == []
+    posted = process_due_recurring_rules(db, user.id, as_of="2027-02-10")
+    assert [(tx.date.date().isoformat(), tx.amount_minor) for tx in posted] == [("2027-01-10", -75000), ("2027-02-10", -75000)]
+
+
+def test_attach_history_rejects_unsafe_input_and_writes_nothing(db):
+    user, bank, txs, foreign = _setup(db)
+    base = dict(user_id=user.id, piggy_bank_id=bank.id, amount=-750, tx_type="expense", category=None,
+                description="Rental", frequency="monthly", start_date="2026-10-10", next_run_date="2027-01-10")
+    with pytest.raises(HistoryError):
+        attach_history(db, **base, transaction_ids=[txs[0].id, foreign.id])  # another user's entry
+    with pytest.raises(HistoryError):
+        attach_history(db, **{**base, "next_run_date": "2026-12-01"}, transaction_ids=[txs[2].id])
+    db.rollback()
+    assert all(tx.recurring_rule_id is None for tx in db.query(Transaction).all())
