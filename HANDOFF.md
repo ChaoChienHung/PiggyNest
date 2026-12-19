@@ -11,7 +11,7 @@
 ## In-progress work
 
 - 2026-12-19 vault `../PiggyBank/piggynest.db` (now revision `0009`): schedules created with `attach_recurring_history.py`: Claude Pro (UOB, S$30.84, 19th), Rental (UOB, S$1,000, 5th), Rental (LudwigSingapore, stopped), Gemini Pro (UOB, NT$160 inferred from charges vs the 2026-11-20 transfer rate, flexible date, staged on the 8th). Transaction count and sum unchanged (5015 / 6996532 minor units). Vault committed and pushed (`5139d69`).
-- Owner answers (2026-12-19): Twitch is no longer subscribed (no schedule); #232 is a rental agent fee, not a duplicate of #2393 (left unlinked); `Recurring only` keeps the current Running Balance semantics.
+- Owner answers (2026-12-19): Twitch is no longer subscribed (no schedule); #232 is a rental agent fee, not a duplicate of #2393 (left unlinked; description set to `Rental agent fee` with the tested `backend/relabel_transaction.py`); `Recurring only` keeps the current Running Balance semantics.
 
 ## Verification notes
 
