@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis, type MouseHandlerDataParam } from 'recharts';
 import { useAuth } from '../context/useAuth';
 import { useRates } from '../context/useRates';
 import { useLedgerEntries, type LedgerEntriesState } from '../context/useLedgerEntries';
 import { asDateFormat, formatDate, formatMonth, formatPeriod, isoDatePart, parseDate } from '../utils/dates';
-import { convertLedger, periodKey, summarizePeriods, type ConvertedEntry } from '../utils/ledgerAnalytics';
+import { convertLedger, matchesRecurringScope, periodKey, summarizePeriods, summarizeRecurringRules, type ConvertedEntry, type RecurringScope } from '../utils/ledgerAnalytics';
+import { recurringApi } from '../api/recurring';
+import type { RecurringRule } from '../types';
 import { formatMoney } from '../utils/money';
 import { rateSummary } from '../utils/currency';
 import { ThemedSelect } from './ThemedSelect';
@@ -36,6 +38,16 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
     const [from, setFrom] = useState<string | null>(null);
     const [to, setTo] = useState<string | null>(null);
     const [inspectedPeriod, setInspectedPeriod] = useState<string | null>(null);
+    const [scope, setScope] = useState<RecurringScope>('all');
+    const [rules, setRules] = useState<RecurringRule[]>([]);
+
+    useEffect(() => {
+        let active = true;
+        recurringApi.list()
+            .then(loaded => { if (active) setRules(loaded); })
+            .catch(err => console.error('Could not load recurring schedules', err));
+        return () => { active = false; };
+    }, []);
 
     const displayCurrency = user?.display_currency ?? 'NTD';
     const effectiveCurrency = isSingleBank && lockedBank ? lockedBank.currency : displayCurrency;
@@ -77,7 +89,9 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
 
     const categoryOptions = [...new Set(scopedEntries.map(entry => entry.transaction.category || ''))].sort();
     const selectedCategories = categories ?? categoryOptions;
-    const { periods } = summarizePeriods(converted, timeframe, from, to, selectedCategories);
+    const { periods } = summarizePeriods(converted, timeframe, from, to, selectedCategories, scope);
+    const ruleSummaries = scope === 'one-time' ? [] : summarizeRecurringRules(converted, from, to, selectedCategories);
+    const rulesById = new Map(rules.map(rule => [rule.id, rule]));
 
     const chartData = periods.map(row => {
         const [y, m = 1, d = 1] = row.period.split('-').map(Number);
@@ -87,6 +101,10 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
             balance: Math.round(row.balance * 100) / 100,
             income: Math.round(row.income * 100) / 100,
             expense: Math.round(row.expense * 100) / 100,
+            recurringIncome: Math.round(row.recurringIncome * 100) / 100,
+            oneTimeIncome: Math.round((row.income - row.recurringIncome) * 100) / 100,
+            recurringExpense: Math.round(row.recurringExpense * 100) / 100,
+            oneTimeExpense: Math.round((row.expense - row.recurringExpense) * 100) / 100,
         };
     });
 
@@ -129,7 +147,17 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
 
     const lineColor = lineMetric === 'expense' ? '#ff8da1' : '#f4b740';
     const scaleLabel = timeframe === 'day' ? 'Daily' : timeframe === 'month' ? 'Monthly' : 'Yearly';
-    const metricLabel = lineMetric === 'balance' ? 'Running Balance' : lineMetric === 'income' ? 'Income' : 'Expenses';
+    const baseMetricLabel = lineMetric === 'balance' ? 'Running Balance' : lineMetric === 'income' ? 'Income' : 'Expenses';
+    const scopeLabel = scope === 'recurring' ? 'Recurring' : scope === 'one-time' ? 'One-time' : '';
+    const metricLabel = scopeLabel ? `${baseMetricLabel} (${scopeLabel})` : baseMetricLabel;
+    const totalRecurringExpense = periods.reduce((sum, row) => sum + row.recurringExpense, 0);
+    const totalRecurringIncome = periods.reduce((sum, row) => sum + row.recurringIncome, 0);
+    const showRecurringSplit = scope === 'all' && (totalRecurringExpense > 0 || totalRecurringIncome > 0);
+    const cadenceLabel = (rule: RecurringRule) => rule.interval === 1 ? rule.frequency : `every ${rule.interval} ${rule.frequency}`;
+    const ruleLabel = (ruleId: number) => {
+        const rule = rulesById.get(ruleId);
+        return rule?.description || rule?.category || `Schedule #${ruleId}`;
+    };
 
     const handleChartClick = (state: MouseHandlerDataParam) => {
         if (state.activeTooltipIndex !== undefined && state.activeTooltipIndex !== null) {
@@ -155,6 +183,7 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                 (!from || entry.day >= from)
                 && (!to || entry.day <= to)
                 && (!selectedCategories.length || selectedCategories.includes(entry.transaction.category || ''))
+                && matchesRecurringScope(entry, scope)
                 && periodKey(entry.day, timeframe) === inspectedRow.period,
             )
             .map(entry => ({
@@ -197,6 +226,17 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                         { value: 'balance', label: 'Running Balance' },
                         { value: 'income', label: 'Income' },
                         { value: 'expense', label: 'Expenses' },
+                    ]}
+                />
+                <ThemedSelect
+                    ariaLabel="Transactions included"
+                    className="analytics-select"
+                    value={scope}
+                    onChange={value => { setScope(value as RecurringScope); setInspectedPeriod(null); }}
+                    options={[
+                        { value: 'all', label: 'All entries' },
+                        { value: 'recurring', label: 'Recurring only' },
+                        { value: 'one-time', label: 'One-time only' },
                     ]}
                 />
             </div>
@@ -247,7 +287,10 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
             : missing.length > 0 ? <p className="text-danger p-4">Rate needed for {missing.join(', ')}.{' '}
                 {onOpenSettings && <button type="button" className="networth-settings-link" onClick={onOpenSettings}>Open Settings</button>}
             </p>
-            : chartData.length === 0 ? <p className="text-muted text-center p-8">No transactions in this date range.</p>
+            : chartData.length === 0 ? <p className="text-muted text-center p-8">{scope === 'recurring'
+                ? 'No recurring transactions in this date range.'
+                : scope === 'one-time' ? 'No one-time transactions in this date range.'
+                : 'No transactions in this date range.'}</p>
             : <>
                 <div className="analytics-summary-grid" role="region" aria-label="Period totals">
                     <div className="analytics-summary-card" title={ratesTitle}>
@@ -375,6 +418,91 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                         <ExpenseCategoryChart data={categoryData} currency={effectiveCurrency} />
                     </div>
                 </div>
+                {showRecurringSplit && (
+                    <div className="analytics-recurring-section">
+                        <h3 className="text-center font-semibold mb-4 text-text-secondary">Recurring vs One-time</h3>
+                        <div
+                            className="analytics-pie-chart"
+                            role="img"
+                            aria-label={`Recurring and one-time income and spending per period in ${effectiveCurrency}`}
+                        >
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart
+                                    data={chartData}
+                                    margin={{ top: 20, right: 20, left: 10, bottom: 5 }}
+                                    onClick={handleChartClick}
+                                    style={{ cursor: 'pointer' }}
+                                >
+                                    <CartesianGrid strokeDasharray="4 4" stroke="var(--chart-grid)" />
+                                    <XAxis
+                                        dataKey="period"
+                                        minTickGap={24}
+                                        tickFormatter={value => formatPeriod(String(value), timeframe, dateFormat)}
+                                        stroke="var(--chart-axis)"
+                                        style={{ fontSize: '0.8rem', fontWeight: 600 }}
+                                    />
+                                    <YAxis stroke="var(--chart-axis)" style={{ fontSize: '0.8rem', fontWeight: 600 }} />
+                                    <Tooltip
+                                        labelFormatter={value => formatPeriod(String(value), timeframe, dateFormat)}
+                                        formatter={(value) => formatMoney(Number(value), effectiveCurrency)}
+                                        cursor={{ fill: 'rgba(255, 141, 161, 0.06)' }}
+                                        contentStyle={{
+                                            backgroundColor: 'var(--chart-tooltip-bg)',
+                                            border: '2px solid var(--glass-border)',
+                                            borderRadius: '16px',
+                                            color: 'var(--text-primary)',
+                                        }}
+                                    />
+                                    <Legend />
+                                    <Bar dataKey="recurringIncome" name="Recurring income" stackId="income" fill="#f4b740" maxBarSize={35} />
+                                    <Bar dataKey="oneTimeIncome" name="One-time income" stackId="income" fill="#ffe3a3" radius={[6, 6, 0, 0]} maxBarSize={35} />
+                                    <Bar dataKey="recurringExpense" name="Recurring spending" stackId="expense" fill="#ff5e7e" maxBarSize={35} />
+                                    <Bar dataKey="oneTimeExpense" name="One-time spending" stackId="expense" fill="#ffc2d1" radius={[6, 6, 0, 0]} maxBarSize={35} />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </div>
+                        <p className="analytics-chart-hint">
+                            Recurring share: {totalIncome > 0 ? Math.round(totalRecurringIncome / totalIncome * 100) : 0}% of income,{' '}
+                            {totalExpense > 0 ? Math.round(totalRecurringExpense / totalExpense * 100) : 0}% of spending.
+                        </p>
+                    </div>
+                )}
+                {ruleSummaries.length > 0 && (
+                    <div className="analytics-recurring-section" role="region" aria-label="Recurring schedules report">
+                        <h3 className="text-center font-semibold mb-4 text-text-secondary">Recurring Schedules</h3>
+                        <div className="analytics-table-wrap">
+                            <table className="analytics-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Schedule</th>
+                                        <th scope="col" className="is-number">Posted</th>
+                                        <th scope="col" className="is-number">Total</th>
+                                        <th scope="col" className="is-optional">Last posted</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {ruleSummaries.map(row => {
+                                        const rule = rulesById.get(row.ruleId);
+                                        return <tr key={row.ruleId}>
+                                            <td>
+                                                {ruleLabel(row.ruleId)}
+                                                <span className="analytics-table-sub">
+                                                    {[rule ? cadenceLabel(rule) : null,
+                                                        !isSingleBank ? rule?.piggy_bank_name : null,
+                                                        rule && rule.status !== 'active' ? rule.status : null,
+                                                    ].filter(Boolean).join(' · ')}
+                                                </span>
+                                            </td>
+                                            <td className="is-number">{row.count}</td>
+                                            <td className={`is-number ${row.net >= 0 ? 'is-income' : 'is-spending'}`}>{formatMoney(row.net, effectiveCurrency)}</td>
+                                            <td className="is-optional">{formatDate(row.lastDay, dateFormat)}</td>
+                                        </tr>;
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                )}
                 {inspectedRow && (
                     <PeriodTransactionsModal
                         period={inspectedRow.period}

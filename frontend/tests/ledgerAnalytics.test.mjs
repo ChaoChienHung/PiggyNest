@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { convertAmount } from '../src/utils/currency.ts';
-import { convertLedger, summarizePeriods } from '../src/utils/ledgerAnalytics.ts';
+import { convertLedger, summarizePeriods, summarizeRecurringRules } from '../src/utils/ledgerAnalytics.ts';
 
 const rates = [
     { currency: 'SGD', rate_to_ntd: 24, updated_at: '2026-01-01' },
@@ -44,4 +44,30 @@ assert.deepEqual(yearly.map(row => row.period), ['2026', '2027']);
 assert.equal(yearly[0].balance, 2400);
 assert.equal(yearly[1].expense, 600);
 assert.equal(yearly[1].balance, 1800);
-console.log('Ledger conversion and transfer checks passed');
+
+// Recurring scope: All / Recurring / One-time filter the same entries the charts and reports use.
+const sgd = { id: 2, currency: 'SGD' };
+const rec = (id, amount, type, date, ruleId, category = 'Bills') => ({ bank: sgd, transaction: {
+    id, amount, type, date, category, piggy_bank_id: 2, recurring_rule_id: ruleId,
+} });
+const recurringLedger = convertLedger([
+    rec(10, 3000, 'income', '2027-02-01T09:00:00', 7, 'Salary'),
+    rec(11, -50, 'expense', '2027-02-03T09:00:00', 8),
+    rec(12, -20, 'expense', '2027-02-10T09:00:00', null, 'Food'),
+    rec(13, -50, 'expense', '2027-03-03T09:00:00', 8),
+    rec(14, -100, 'transfer', '2027-03-05T09:00:00', null, 'Transfer'),
+], 'SGD', rates).converted;
+const allMonths = summarizePeriods(recurringLedger, 'month', null, null).periods;
+assert.equal(allMonths[0].expense, 70);
+assert.equal(allMonths[0].recurringExpense, 50);
+assert.equal(allMonths[0].recurringIncome, 3000);
+const recurringMonths = summarizePeriods(recurringLedger, 'month', null, null, [], 'recurring').periods;
+assert.deepEqual(recurringMonths.map(row => [row.period, row.income, row.expense, row.balance]),
+    [['2027-02', 3000, 50, 2950], ['2027-03', 0, 50, 2900]]);
+const oneTimeMonths = summarizePeriods(recurringLedger, 'month', null, null, [], 'one-time').periods;
+assert.deepEqual(oneTimeMonths.map(row => [row.period, row.expense, row.recurringExpense, row.net]),
+    [['2027-02', 20, 0, -20], ['2027-03', 0, 0, -100]]);
+const ruleRows = summarizeRecurringRules(recurringLedger, '2027-02-02', null);
+assert.deepEqual(ruleRows, [{ ruleId: 8, count: 2, income: 0, expense: 100, net: -100, lastDay: '2027-03-03' }]);
+assert.deepEqual(summarizeRecurringRules(recurringLedger, null, null, ['Salary']).map(row => row.ruleId), [7]);
+console.log('Ledger conversion and transfer, recurring-scope checks passed');

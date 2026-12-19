@@ -4009,3 +4009,54 @@ table tr:last-child td:last-child {
     min-height: 14rem;
   }
 }
+
+/* Analytics: recurring split chart and per-schedule report */
+.analytics-recurring-section {
+  border-top: 1px solid var(--glass-border);
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+}
+
+.analytics-table-wrap {
+  overflow-x: auto;
+}
+
+.analytics-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.analytics-table th,
+.analytics-table td {
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--glass-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.analytics-table th {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.analytics-table .is-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-table-sub {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+@media (max-width: 640px) {
+  .analytics-table th,
+  .analytics-table td { padding: 0.5rem 0.4rem; }
+  .analytics-table .is-optional { display: none; }
+  .analytics-table td:first-child { white-space: normal; }
+}
+
+.analytics-table .is-income { color: var(--warning); }
+.analytics-table .is-spending { color: var(--accent-primary); }
