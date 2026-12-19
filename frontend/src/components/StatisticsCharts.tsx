@@ -39,6 +39,7 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
     const [to, setTo] = useState<string | null>(null);
     const [inspectedPeriod, setInspectedPeriod] = useState<string | null>(null);
     const [scope, setScope] = useState<RecurringScope>('all');
+    const [reportInCharged, setReportInCharged] = useState(false);
     const [rules, setRules] = useState<RecurringRule[]>([]);
 
     useEffect(() => {
@@ -470,6 +471,20 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                 {ruleSummaries.length > 0 && (
                     <div className="analytics-recurring-section" role="region" aria-label="Recurring schedules report">
                         <h3 className="text-center font-semibold mb-4 text-text-secondary">Recurring Schedules</h3>
+                        {ruleSummaries.some(row => row.originalCurrency) && (
+                            <div className="analytics-report-currency">
+                                <ThemedSelect
+                                    ariaLabel="Recurring report currency"
+                                    className="analytics-select"
+                                    value={reportInCharged ? 'charged' : 'ledger'}
+                                    onChange={value => setReportInCharged(value === 'charged')}
+                                    options={[
+                                        { value: 'ledger', label: `In ${effectiveCurrency}` },
+                                        { value: 'charged', label: 'In charged currency' },
+                                    ]}
+                                />
+                            </div>
+                        )}
                         <div className="analytics-table-wrap">
                             <table className="analytics-table">
                                 <thead>
@@ -494,7 +509,11 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                                                 </span>
                                             </td>
                                             <td className="is-number">{row.count}</td>
-                                            <td className={`is-number ${row.net >= 0 ? 'is-income' : 'is-spending'}`}>{formatMoney(row.net, effectiveCurrency)}</td>
+                                            <td className={`is-number ${row.net >= 0 ? 'is-income' : 'is-spending'}`}>
+                                                {reportInCharged && row.originalCurrency && row.originalNet != null
+                                                    ? formatMoney(row.originalNet, row.originalCurrency)
+                                                    : formatMoney(row.net, effectiveCurrency)}
+                                            </td>
                                             <td className="is-optional">{formatDate(row.lastDay, dateFormat)}</td>
                                         </tr>;
                                     })}

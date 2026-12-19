@@ -4060,3 +4060,35 @@ table tr:last-child td:last-child {
 
 .analytics-table .is-income { color: var(--warning); }
 .analytics-table .is-spending { color: var(--accent-primary); }
+
+/* Cross-currency recurring: currency picker and the original charge under an amount */
+.tx-recurring-currency {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 640px) {
+  .tx-recurring-currency { grid-template-columns: minmax(0, 1fr); }
+}
+
+.tx-original-amount {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.utility-estimate-note {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.analytics-report-currency {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.75rem;
+}

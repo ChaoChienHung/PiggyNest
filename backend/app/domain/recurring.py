@@ -5,6 +5,8 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from app.domain.category_names import canonical_category
+from app.domain.fx import estimate_minor, rates_to_ntd
+from app.models.pending_transaction import PendingTransaction
 from app.domain.notifications import create_notification
 from app.models.piggy_bank import PiggyBank
 from app.models.recurring_rule import RecurringExecution, RecurringRule
@@ -72,6 +74,7 @@ def process_due_recurring_rules(
         for pb in db.query(PiggyBank).filter(PiggyBank.user_id == user_id).all()
     }
     created: List[Transaction] = []
+    rates = None
 
     for rule in rules:
         bank = banks_by_id.get(rule.piggy_bank_id)
@@ -99,7 +102,51 @@ def process_due_recurring_rules(
                 )
                 .first()
             )
-            if existing is None:
+            rule_currency = rule.currency or bank.currency
+            if existing is None and rule_currency != bank.currency:
+                # Cross-currency: stage in the Pending Cart with an estimate at today's saved
+                # rate; the owner confirms the actual PiggyBank-currency amount charged.
+                if rates is None:
+                    rates = rates_to_ntd(db, user_id)
+                estimate = estimate_minor(rule.amount_minor, rule_currency, bank.currency, rates)
+                if estimate is None:
+                    break  # No rate yet: leave this occurrence due until one is saved.
+                pending = PendingTransaction(
+                    user_id=user_id,
+                    piggy_bank_id=rule.piggy_bank_id,
+                    amount_minor=estimate,
+                    original_amount_minor=rule.amount_minor,
+                    original_currency=rule_currency,
+                    type=rule.type,
+                    category=canonical_category(rule.category),
+                    description=rule.description,
+                    expected_date=scheduled,
+                    status="pending",
+                )
+                db.add(pending)
+                db.flush()
+                db.add(RecurringExecution(
+                    rule_id=rule.id,
+                    scheduled_date=scheduled,
+                    pending_transaction_id=pending.id,
+                ))
+                label = rule.description or rule.category or rule.type.title()
+                create_notification(
+                    db,
+                    user_id=user_id,
+                    kind="recurring_pending",
+                    title=f"Confirm recurring charge: {label}",
+                    body=(
+                        f"Your {rule_currency} recurring schedule is due for {bank.name} and is waiting "
+                        f"in your Pending Cart.\n\n"
+                        f"Date: {scheduled}\n"
+                        f"Charged: {rule.amount:.2f} {rule_currency}\n"
+                        f"Estimate: {estimate / 100:.2f} {bank.currency} (today's saved rate)\n\n"
+                        f"Confirm it with the {bank.currency} amount your bank actually charged."
+                    ),
+                    event_key=f"recurring:{rule.id}:{scheduled}",
+                )
+            elif existing is None:
                 tx = Transaction(
                     piggy_bank_id=rule.piggy_bank_id,
                     amount_minor=rule.amount_minor,

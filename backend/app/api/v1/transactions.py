@@ -407,6 +407,8 @@ def convert_transaction_to_pending(
         category=final_category,
         description=final_description,
         expected_date=final_expected_date,
+        original_amount_minor=transaction.original_amount_minor,
+        original_currency=transaction.original_currency,
         status="pending",
     )
     item.amount = final_amount

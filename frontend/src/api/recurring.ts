@@ -16,6 +16,8 @@ export const recurringApi = {
         interval: number;
         start_date: string;
         end_date?: string | null;
+        /** The schedule's own currency; a different one stages each run in the Pending Cart. */
+        currency?: string | null;
         initial_transaction_id?: number;
     }): Promise<RecurringRule> => {
         const res = await apiClient.post('/recurring', payload);

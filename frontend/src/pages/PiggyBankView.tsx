@@ -14,10 +14,10 @@ import { ThemedSelect } from '../components/ThemedSelect';
 import { SettingsDialog } from '../components/SettingsDialog';
 import { DateTextField } from '../components/DateTextField';
 import { FilterPicker } from '../components/FilterPicker';
-import { formatMoney } from '../utils/money';
+import { formatMoney, impliedRateLabel } from '../utils/money';
 import { useAuth } from '../context/useAuth';
 import { useRates } from '../context/useRates';
-import { convertAmount } from '../utils/currency';
+import { convertAmount, displayCurrencyOptions } from '../utils/currency';
 import { asDateFormat, formatDate, isoDatePart, parseDate, todayIsoDate } from '../utils/dates';
 
 const transferNote = (description?: string) => {
@@ -90,6 +90,8 @@ export const PiggyBankView = () => {
     const [txDate, setTxDate] = useState(() => formatDate(todayIsoDate(), dateFormat));
     const [addMode, setAddMode] = useState<'one-time' | 'recurring' | 'pending'>('one-time');
     const [recFrequency, setRecFrequency] = useState<RecurrenceFrequency>('monthly');
+    // Currency a new recurring schedule is charged in; '' means this PiggyBank's currency.
+    const [recCurrency, setRecCurrency] = useState('');
     const [recInterval, setRecInterval] = useState('1');
     const [recEndDate, setRecEndDate] = useState('');
     const [quickToolsRefresh, setQuickToolsRefresh] = useState(0);
@@ -272,11 +274,13 @@ export const PiggyBankView = () => {
                 if (isoDate) {
                     finalDate = `${isoDate}T00:00:00`;
                 }
-                const created = await transactionsApi.create(parseInt(id), finalAmount, type, desc, finalCategoryName, finalDate);
-                if (addMode === 'recurring' && isoDate) {
+                const crossCurrency = addMode === 'recurring' && !!recCurrency && recCurrency !== bank?.currency;
+                if (crossCurrency && isoDate) {
+                    // Each run (including this first one) waits in the Pending Cart for the charged amount.
                     await recurringApi.create({
                         piggy_bank_id: parseInt(id),
                         amount: finalAmount,
+                        currency: recCurrency,
                         type,
                         category: finalCategoryName || null,
                         description: desc || null,
@@ -284,9 +288,25 @@ export const PiggyBankView = () => {
                         interval: Math.max(1, Number(recInterval) || 1),
                         start_date: isoDate,
                         end_date: parsedRecEnd,
-                        initial_transaction_id: created.id,
                     });
                     setQuickToolsRefresh(v => v + 1);
+                } else {
+                    const created = await transactionsApi.create(parseInt(id), finalAmount, type, desc, finalCategoryName, finalDate);
+                    if (addMode === 'recurring' && isoDate) {
+                        await recurringApi.create({
+                            piggy_bank_id: parseInt(id),
+                            amount: finalAmount,
+                            type,
+                            category: finalCategoryName || null,
+                            description: desc || null,
+                            frequency: recFrequency,
+                            interval: Math.max(1, Number(recInterval) || 1),
+                            start_date: isoDate,
+                            end_date: parsedRecEnd,
+                            initial_transaction_id: created.id,
+                        });
+                        setQuickToolsRefresh(v => v + 1);
+                    }
                 }
             }
 
@@ -302,6 +322,7 @@ export const PiggyBankView = () => {
             setTxDate(formatDate(todayIsoDate(), dateFormat));
             setAddMode('one-time');
             setRecFrequency('monthly');
+            setRecCurrency('');
             setRecInterval('1');
             setRecEndDate('');
             setRuleActionMsg('');
@@ -315,6 +336,12 @@ export const PiggyBankView = () => {
 
     if (isLoading) return <div className="p-8 text-center text-muted animate-fade-in">Loading...</div>;
     if (!bank) return <div className="p-8 text-center text-danger animate-fade-in">PiggyBank not found.</div>;
+
+    const recurringForeign = addMode === 'recurring' && editingTxId === null && type !== 'transfer'
+        && !!recCurrency && recCurrency !== bank.currency;
+    const recurringEstimate = recurringForeign && Number(amount) > 0
+        ? convertAmount(Number(amount), recCurrency, bank.currency, rates)
+        : null;
 
     const parsedFrom = dateFromText.trim() ? parseDate(dateFromText, dateFormat) : null;
     const parsedTo = dateToText.trim() ? parseDate(dateToText, dateFormat) : null;
@@ -586,7 +613,7 @@ export const PiggyBankView = () => {
                     <label className="block text-sm font-medium text-text-secondary mb-1">
                         {type === 'transfer'
                             ? `${editingTransaction?.amount && editingTransaction.amount > 0 ? 'Amount Received' : 'Amount Sent'} (${bank.currency})`
-                            : 'Amount'}
+                            : recurringForeign ? `Amount (${recCurrency})` : 'Amount'}
                     </label>
                     <input
                         type="number"
@@ -695,6 +722,27 @@ export const PiggyBankView = () => {
                         <p className="text-sm text-text-secondary mb-3">
                             Saves any edits above and starts a recurring schedule with this transaction as the first occurrence.
                         </p>
+                    )}
+                    {editingTxId === null && (
+                        <div className="tx-recurring-currency">
+                            <div>
+                                <label className="block text-xs font-medium text-text-secondary mb-1">Charged in</label>
+                                <ThemedSelect
+                                    ariaLabel="Recurring charge currency"
+                                    value={recCurrency || bank.currency}
+                                    onChange={setRecCurrency}
+                                    options={displayCurrencyOptions([bank.currency])}
+                                />
+                            </div>
+                            {recurringForeign && (
+                                <p className="text-sm text-text-secondary" role="note">
+                                    {recurringEstimate
+                                        ? `≈ ${formatMoney(recurringEstimate.amount, bank.currency)} at today's rate (estimate). `
+                                        : `No saved ${recCurrency} rate yet, so no ${bank.currency} estimate. `}
+                                    Each run waits in the Pending Cart until you confirm the {bank.currency} amount your bank charged.
+                                </p>
+                            )}
+                        </div>
                     )}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <div>
@@ -1158,6 +1206,15 @@ export const PiggyBankView = () => {
                                             <td className="p-4 text-text-secondary">{tx.description || '-'}</td>
                                             <td className={`p-4 text-right font-medium ${textClass}`}>
                                                 {formatMoney(tx.amount, bank.currency, true)}
+                                                {tx.original_amount != null && tx.original_currency && (
+                                                    <span
+                                                        className="tx-original-amount"
+                                                        title={`Charged ${formatMoney(tx.original_amount, tx.original_currency)}; fixed at the confirmed ${bank.currency} amount`}
+                                                    >
+                                                        {formatMoney(tx.original_amount, tx.original_currency)}
+                                                        {' @ '}{impliedRateLabel(tx.amount, tx.original_amount, bank.currency, tx.original_currency)}
+                                                    </span>
+                                                )}
                                             </td>
                                             <td className="p-4 text-center transaction-actions-cell">
                                                 <div className="transaction-actions">

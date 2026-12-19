@@ -106,6 +106,9 @@ export interface RecurringRuleSummary {
     expense: number;
     net: number;
     lastDay: string;
+    /** Sum of the charged foreign amounts when every entry of the schedule has one in the same currency. */
+    originalNet: number | null;
+    originalCurrency: string | null;
 }
 
 /**
@@ -121,7 +124,18 @@ export const summarizeRecurringRules = (
         if (ruleId == null || !isMoneyFlow(entry)) continue;
         if ((from && entry.day < from) || (to && entry.day > to)) continue;
         if (categories.length && !categories.includes(entry.transaction.category || '')) continue;
-        const row = rules.get(ruleId) ?? { ruleId, count: 0, income: 0, expense: 0, net: 0, lastDay: entry.day };
+        const tx = entry.transaction;
+        const isFirst = !rules.has(ruleId);
+        const row = rules.get(ruleId) ?? {
+            ruleId, count: 0, income: 0, expense: 0, net: 0, lastDay: entry.day,
+            originalNet: 0, originalCurrency: tx.original_currency ?? null,
+        };
+        if (tx.original_amount != null && tx.original_currency && (isFirst || row.originalCurrency === tx.original_currency)) {
+            row.originalNet = (row.originalNet ?? 0) + tx.original_amount;
+        } else {
+            row.originalNet = null;
+            row.originalCurrency = null;
+        }
         row.count += 1;
         row.net += entry.amount;
         if (entry.amount >= 0) row.income += entry.amount;

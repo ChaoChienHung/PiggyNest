@@ -35,6 +35,9 @@ export interface Transaction {
   description?: string;
   date: string;
   recurring_rule_id?: number | null;
+  /** Cross-currency entries only: the foreign amount charged; `amount` is the confirmed PiggyBank-currency amount. */
+  original_amount?: number | null;
+  original_currency?: string | null;
 }
 
 export interface PendingTransaction {
@@ -47,6 +50,10 @@ export interface PendingTransaction {
   category?: string | null;
   description?: string | null;
   expected_date?: string | null;
+  /** Cross-currency only: the foreign charge; `amount` is then an estimate until confirmed. */
+  original_amount?: number | null;
+  original_currency?: string | null;
+  recurring_rule_id?: number | null;
   status: 'pending' | 'confirmed' | 'cancelled';
   confirmed_transaction_id?: number | null;
   created_at?: string | null;
@@ -78,6 +85,10 @@ export interface RecurringRule {
   piggy_bank_name?: string | null;
   piggy_bank_currency?: string | null;
   amount: number;
+  /** Currency of `amount`; differs from piggy_bank_currency for a cross-currency schedule. */
+  currency?: string | null;
+  /** Cross-currency only: `amount` in the PiggyBank's currency at today's saved rate (estimate). */
+  estimated_amount?: number | null;
   type: string;
   category?: string | null;
   description?: string | null;

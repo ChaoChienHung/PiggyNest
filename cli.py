@@ -1351,6 +1351,8 @@ def manage_pending_transactions():
             expected = format_date(item["expected_date"]) if item.get("expected_date") else "Undecided"
             cat = item.get("category") or "-"
             desc = item.get("description") or "-"
+            if item.get("original_currency"):
+                curr += f" (est. from {item['original_amount']:+.2f} {item['original_currency']}; confirm the charged amount)"
             print(
                 f"ID [{item['id']}] | {bank_name} | {item['amount']:+.2f} {curr} | "
                 f"{item['type']} | {cat} | {desc} | Expected: {expected}"
@@ -1446,6 +1448,10 @@ def manage_recurring_rules():
             bank_name = rule.get("piggy_bank_name") or f"PB#{rule['piggy_bank_id']}"
             end_str = format_date(rule["end_date"]) if rule.get("end_date") else "None"
             desc = rule.get("description") or rule.get("category") or "-"
+            if rule.get("currency") and rule["currency"] != curr:
+                estimate = rule.get("estimated_amount")
+                est = f" ≈ {estimate:+.2f} {curr} est." if estimate is not None else ""
+                curr = f"{rule['currency']}{est} → Pending Cart"
             print(
                 f"ID [{rule['id']}] | [{rule['status']}] | {bank_name} | {rule['amount']:+.2f} {curr} | "
                 f"every {rule['interval']} {rule['frequency']} | Next: {format_date(rule['next_run_date'])} | "
@@ -1467,6 +1473,7 @@ def manage_recurring_rules():
             amount = float(input("Amount: "))
             if not math.isfinite(amount):
                 raise ValueError("Amount must be finite")
+            currency = input("Currency of this amount (Enter for the PiggyBank's currency): ").strip().upper() or None
             tx_type = (input("Type [expense/income/transfer_out/transfer_in] (Default 'expense'): ").strip() or "expense").lower()
             category = choose_category()
             desc = input("Description/Note: ")
@@ -1490,9 +1497,12 @@ def manage_recurring_rules():
                     "interval": interval,
                     "start_date": start_date,
                     "end_date": end_date,
+                    "currency": currency,
                 },
             )
             if isinstance(res, dict) and "id" in res:
+                if res.get("currency") != res.get("piggy_bank_currency"):
+                    print("ℹ️  Each run is staged in the Pending Cart; confirm it with the amount your bank charged.")
                 print(f"✅ Created recurring schedule (Rule ID {res['id']}, next run: {res['next_run_date']}).")
             else:
                 print("❌ Failed:", res)
