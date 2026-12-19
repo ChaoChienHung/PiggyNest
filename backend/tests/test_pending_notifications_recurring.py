@@ -590,3 +590,76 @@ def test_convert_transaction_to_recurring_and_then_to_pending(client, user_a, us
     assert client.get(f"/api/v1/transactions/{second_tx_id}", headers=headers_a).status_code == 404
     rules_after = client.get("/api/v1/recurring", headers=headers_a).json()
     assert any(r["id"] == rule["id"] for r in rules_after)
+
+
+def test_cross_currency_recurring_stages_pending_and_snapshots_confirmed_amount(client):
+    headers = _register_and_login(client, "fx_rec", "fx_rec@example.com")
+    sgd = client.post("/api/v1/piggy-banks", headers=headers, json={"name": "UOB", "currency": "SGD"}).json()
+    # New accounts start with 1 SGD = 24.00 NTD.
+    create = client.post("/api/v1/recurring", headers=headers, json={
+        "piggy_bank_id": sgd["id"], "amount": -1000, "currency": "NTD", "type": "expense",
+        "category": "Insurance", "description": "Insurance", "frequency": "monthly",
+        "start_date": "2026-10-05", "end_date": "2026-11-30",
+    })
+    assert create.status_code == 200, create.text
+    rule = create.json()
+    assert rule["currency"] == "NTD" and rule["piggy_bank_currency"] == "SGD"
+    assert rule["estimated_amount"] == -41.67
+
+    # Due occurrences go to the Pending Cart, never straight to the ledger.
+    client.post("/api/v1/recurring/run-due", headers=headers, json={"as_of": "2026-11-30"})
+    assert client.get(f"/api/v1/piggy-banks/{sgd['id']}/transactions", headers=headers).json() == []
+    pending = client.get("/api/v1/pending-transactions", headers=headers).json()
+    assert sorted(p["expected_date"] for p in pending) == ["2026-10-05", "2026-11-05"]
+    first = next(p for p in pending if p["expected_date"] == "2026-10-05")
+    assert (first["amount"], first["original_amount"], first["original_currency"]) == (-41.67, -1000.0, "NTD")
+    assert first["recurring_rule_id"] == rule["id"]
+    # Running again never stages the same occurrence twice.
+    client.post("/api/v1/recurring/run-due", headers=headers, json={"as_of": "2026-11-30"})
+    assert len(client.get("/api/v1/pending-transactions", headers=headers).json()) == 2
+
+    # The sign must match the original charge.
+    bad = client.post(f"/api/v1/pending-transactions/{first['id']}/confirm", headers=headers, json={"amount": 41.5})
+    assert bad.status_code == 400
+
+    # The owner enters the SGD amount the bank actually charged.
+    tx = client.post(f"/api/v1/pending-transactions/{first['id']}/confirm", headers=headers, json={"amount": -41.5}).json()
+    assert (tx["amount"], tx["original_amount"], tx["original_currency"]) == (-41.5, -1000.0, "NTD")
+    assert tx["recurring_rule_id"] == rule["id"]
+
+    # Editing the rate later changes estimates only, never the posted transaction.
+    client.put("/api/v1/auth/me/rates/SGD", headers=headers, json={"rate_to_ntd": 20})
+    rules = client.get("/api/v1/recurring", headers=headers).json()
+    assert rules[0]["estimated_amount"] == -50.0
+    assert rules[0]["execution_count"] == 2
+    ledger = client.get(f"/api/v1/piggy-banks/{sgd['id']}/transactions", headers=headers).json()
+    assert [(t["amount"], t["original_amount"]) for t in ledger] == [(-41.5, -1000.0)]
+    balance = client.get(f"/api/v1/piggy-banks/{sgd['id']}/balance", headers=headers).json()
+    assert balance["balance"] == -41.5
+
+    # Deleting the other staged occurrence skips it for good.
+    second = next(p for p in pending if p["expected_date"] == "2026-11-05")
+    assert client.delete(f"/api/v1/pending-transactions/{second['id']}", headers=headers).status_code == 200
+    client.post("/api/v1/recurring/run-due", headers=headers, json={"as_of": "2026-11-30"})
+    assert client.get("/api/v1/pending-transactions", headers=headers).json() == []
+
+
+def test_same_currency_recurring_still_posts_directly_and_rejects_initial_tx_for_cross_currency(client):
+    headers = _register_and_login(client, "fx_same", "fx_same@example.com")
+    sgd = client.post("/api/v1/piggy-banks", headers=headers, json={"name": "UOB", "currency": "SGD"}).json()
+    rule = client.post("/api/v1/recurring", headers=headers, json={
+        "piggy_bank_id": sgd["id"], "amount": -15, "currency": "SGD", "type": "expense",
+        "frequency": "monthly", "start_date": "2026-11-01", "end_date": "2026-11-30",
+    }).json()
+    assert rule["currency"] == "SGD" and rule["estimated_amount"] is None
+    client.post("/api/v1/recurring/run-due", headers=headers, json={"as_of": "2026-11-30"})
+    ledger = client.get(f"/api/v1/piggy-banks/{sgd['id']}/transactions", headers=headers).json()
+    assert [(t["amount"], t["original_amount"]) for t in ledger] == [(-15.0, None)]
+
+    tx = client.post(f"/api/v1/piggy-banks/{sgd['id']}/transactions", headers=headers,
+                     json={"amount": -40, "type": "expense"}).json()
+    res = client.post("/api/v1/recurring", headers=headers, json={
+        "piggy_bank_id": sgd["id"], "amount": -1000, "currency": "NTD", "type": "expense",
+        "frequency": "monthly", "start_date": "2026-12-01", "initial_transaction_id": tx["id"],
+    })
+    assert res.status_code == 400

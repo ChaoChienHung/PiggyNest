@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.migrations import _build_alembic_config, run_migrations
 
-HEAD_REVISION = "0007_plan_is_active"
+HEAD_REVISION = "0008_cross_currency_recurring"
 
 
 EXPECTED_TABLES = {
@@ -297,4 +297,47 @@ def test_migration_0007_plan_is_active_upgrade_constraint_and_downgrade(tmp_path
 
     plan_cols = {col["name"] for col in inspect(engine).get_columns("monthly_plans")}
     assert "is_active" not in plan_cols
+    engine.dispose()
+
+
+def test_migration_0008_cross_currency_columns_keep_existing_rows_and_downgrade(tmp_path):
+    db_path = tmp_path / "fx0008.db"
+    engine = create_engine(f"sqlite:///{db_path}")
+    cfg = _build_alembic_config(engine)
+
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0007_plan_is_active")
+        conn.exec_driver_sql(
+            "INSERT INTO users (id, username, email, hashed_password) VALUES (1, 'a', 'a@example.com', 'h')"
+        )
+        conn.exec_driver_sql("INSERT INTO piggy_banks (id, user_id, name, currency) VALUES (1, 1, 'UOB', 'SGD')")
+        conn.exec_driver_sql(
+            "INSERT INTO transactions (id, piggy_bank_id, amount_minor, type, date) "
+            "VALUES (1, 1, -1234, 'expense', '2026-12-01 00:00:00')"
+        )
+
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
+
+    inspector = inspect(engine)
+    assert "currency" in {c["name"] for c in inspector.get_columns("recurring_rules")}
+    for table in ("transactions", "pending_transactions"):
+        assert {"original_amount_minor", "original_currency"}.issubset(
+            {c["name"] for c in inspector.get_columns(table)}
+        )
+    assert "pending_transaction_id" in {c["name"] for c in inspector.get_columns("recurring_executions")}
+    with engine.connect() as conn:
+        row = conn.execute(text(
+            "SELECT amount_minor, original_amount_minor, original_currency FROM transactions WHERE id = 1"
+        )).one()
+    assert tuple(row) == (-1234, None, None)
+
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0007_plan_is_active")
+    inspector = inspect(engine)
+    assert "original_amount_minor" not in {c["name"] for c in inspector.get_columns("transactions")}
+    assert "currency" not in {c["name"] for c in inspector.get_columns("recurring_rules")}
     engine.dispose()

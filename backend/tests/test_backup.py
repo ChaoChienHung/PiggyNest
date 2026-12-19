@@ -508,3 +508,38 @@ def test_export_import_double_round_trip_preserves_all_data_and_balances(client)
     assert snap_1 == snap_src
     assert snap_2 == snap_src
     assert snap_src[0] == {"Cash": 2866.55, "Bank_NTD": 44600.0, "Travel_SGD": 75.0}
+
+
+def test_cross_currency_entry_backup_round_trip_and_pre_fx_sheet(client):
+    source = headers_for(client, "fx_backup_src")
+    target = headers_for(client, "fx_backup_dst")
+    target_old = headers_for(client, "fx_backup_old")
+    bank_id = client.post("/api/v1/piggy-banks", headers=source, json={"name": "UOB", "currency": "SGD"}).json()["id"]
+    pending = client.post("/api/v1/recurring", headers=source, json={
+        "piggy_bank_id": bank_id, "amount": -1000, "currency": "NTD", "type": "expense",
+        "frequency": "monthly", "start_date": "2026-11-01", "end_date": "2026-11-30",
+    })
+    assert pending.status_code == 200, pending.text
+    client.post("/api/v1/recurring/run-due", headers=source, json={"as_of": "2026-11-30"})
+    item = client.get("/api/v1/pending-transactions", headers=source).json()[0]
+    client.post(f"/api/v1/pending-transactions/{item['id']}/confirm", headers=source, json={"amount": -41.5})
+
+    raw = client.get("/api/v1/backup/export", headers=source).content
+    wb = load_workbook(BytesIO(raw))
+    sheet = wb["Transactions"]
+    assert [c.value for c in sheet[1]][-2:] == ["original_amount", "original_currency"]
+    assert [sheet.cell(2, 3).value, sheet.cell(2, 9).value, sheet.cell(2, 10).value] == [-41.5, -1000, "NTD"]
+
+    assert upload(client, target, raw).status_code == 200
+    new_bank = client.get("/api/v1/piggy-banks", headers=target).json()[0]
+    txs = client.get(f"/api/v1/piggy-banks/{new_bank['id']}/transactions", headers=target).json()
+    assert [(t["amount"], t["original_amount"], t["original_currency"]) for t in txs] == [(-41.5, -1000.0, "NTD")]
+
+    # A workbook exported before revision 0008 (8 transaction columns) still imports.
+    sheet.delete_cols(9, 2)
+    out = BytesIO()
+    wb.save(out)
+    assert upload(client, target_old, out.getvalue()).status_code == 200
+    old_bank = client.get("/api/v1/piggy-banks", headers=target_old).json()[0]
+    txs = client.get(f"/api/v1/piggy-banks/{old_bank['id']}/transactions", headers=target_old).json()
+    assert [(t["amount"], t["original_amount"]) for t in txs] == [(-41.5, None)]

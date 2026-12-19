@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { convertAmount } from '../src/utils/currency.ts';
+import { impliedRateLabel } from '../src/utils/money.ts';
 import { convertLedger, summarizePeriods, summarizeRecurringRules } from '../src/utils/ledgerAnalytics.ts';
 
 const rates = [
@@ -68,6 +69,23 @@ const oneTimeMonths = summarizePeriods(recurringLedger, 'month', null, null, [],
 assert.deepEqual(oneTimeMonths.map(row => [row.period, row.expense, row.recurringExpense, row.net]),
     [['2027-02', 20, 0, -20], ['2027-03', 0, 0, -100]]);
 const ruleRows = summarizeRecurringRules(recurringLedger, '2027-02-02', null);
-assert.deepEqual(ruleRows, [{ ruleId: 8, count: 2, income: 0, expense: 100, net: -100, lastDay: '2027-03-03' }]);
+assert.deepEqual(ruleRows, [{ ruleId: 8, count: 2, income: 0, expense: 100, net: -100, lastDay: '2027-03-03', originalNet: null, originalCurrency: null }]);
 assert.deepEqual(summarizeRecurringRules(recurringLedger, null, null, ['Salary']).map(row => row.ruleId), [7]);
+
+// Cross-currency schedule: the report can show what was charged in the original currency.
+const fxLedger = convertLedger([
+    { bank: sgd, transaction: { id: 20, amount: -41.5, type: 'expense', date: '2027-02-05T00:00:00', category: 'Insurance',
+        piggy_bank_id: 2, recurring_rule_id: 9, original_amount: -1000, original_currency: 'NTD' } },
+    { bank: sgd, transaction: { id: 21, amount: -42.1, type: 'expense', date: '2027-03-05T00:00:00', category: 'Insurance',
+        piggy_bank_id: 2, recurring_rule_id: 9, original_amount: -1000, original_currency: 'NTD' } },
+    rec(22, -15, 'expense', '2027-03-06T00:00:00', 10),
+], 'SGD', rates).converted;
+const fxRows = summarizeRecurringRules(fxLedger, null, null);
+const insurance = fxRows.find(row => row.ruleId === 9);
+assert.equal(Math.round(insurance.net * 100) / 100, -83.6);
+assert.deepEqual([insurance.originalNet, insurance.originalCurrency], [-2000, 'NTD']);
+const plain = fxRows.find(row => row.ruleId === 10);
+assert.deepEqual([plain.originalNet, plain.originalCurrency], [null, null]);
+assert.equal(impliedRateLabel(-41.5, -1000, 'SGD', 'NTD'), '1 SGD = 24.0964 NTD');
+assert.equal(impliedRateLabel(30, 1000, 'NTD', 'JPY'), '1 NTD = 33.3333 JPY');
 console.log('Ledger conversion and transfer, recurring-scope checks passed');

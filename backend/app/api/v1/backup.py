@@ -29,7 +29,12 @@ from app.schemas.planning import HUNDRED, SHARE_TOLERANCE, convert_period_amount
 
 router = APIRouter()
 BANK_HEADERS = ("bank_id", "name", "currency")
-TX_HEADERS = ("entry_id", "bank_id", "amount", "type", "category", "description", "date", "transaction_id")
+TX_HEADERS = (
+    "entry_id", "bank_id", "amount", "type", "category", "description", "date", "transaction_id",
+    "original_amount", "original_currency",
+)
+# Before cross-currency entries (revision 0008) the sheet had no original_* columns.
+PRE_FX_TX_HEADERS = TX_HEADERS[:8]
 OLD_TX_HEADERS = ("transaction_id", "bank_id", "amount", "type", "category", "description", "date", "transfer_group_id")
 CATEGORY_HEADERS = ("name",)
 PLAN_HEADERS = ("plan_id", "name", "period", "start_date", "income_mode", "manual_income", "is_active")
@@ -117,6 +122,9 @@ def export_account(
         tx_sheet.cell(row, 7, tx.date.isoformat())
         logical_id = tx.transfer_group_id or legacy_groups.get(tx.id) or f"entry:{tx.id}"
         _text_cell(tx_sheet, row, 8, logical_id)
+        if tx.original_amount_minor is not None:
+            tx_sheet.cell(row, 9, tx.original_amount)
+            _text_cell(tx_sheet, row, 10, tx.original_currency)
 
     category_sheet = workbook.create_sheet("Categories")
     category_sheet.append(CATEGORY_HEADERS)
@@ -471,7 +479,9 @@ def _parse(workbook):
     groups = defaultdict(list)
     transaction_headers = tuple(cell.value for cell in workbook["Transactions"][1]) if "Transactions" in workbook else ()
     old_format = transaction_headers == OLD_TX_HEADERS
-    for row, values in _rows(workbook, "Transactions", OLD_TX_HEADERS if old_format else TX_HEADERS):
+    tx_headers = (OLD_TX_HEADERS if old_format
+                  else PRE_FX_TX_HEADERS if transaction_headers == PRE_FX_TX_HEADERS else TX_HEADERS)
+    for row, values in _rows(workbook, "Transactions", tx_headers):
         tx_id = _id(values[0], f"Transactions row {row} entry_id")
         bank_id = _id(values[1], f"Transactions row {row} bank_id")
         if tx_id in ids or bank_id not in banks:
@@ -509,7 +519,25 @@ def _parse(workbook):
             if tx_type != "transfer":
                 _fail(f"Non-transfer transaction has shared transaction ID in row {row}")
             group = logical_id
-        record = (bank_id, float(amount), tx_type, category, description, tx_date, group)
+        original_amount = values[8] if len(values) > 8 else None
+        original_currency = values[9] if len(values) > 9 else None
+        if (original_amount is None) != (original_currency is None):
+            _fail(f"Transactions row {row} needs both original_amount and original_currency or neither")
+        if original_amount is not None:
+            if (isinstance(original_amount, bool) or not isinstance(original_amount, (float, int))
+                    or not isfinite(original_amount) or original_amount == 0
+                    or (original_amount > 0) != (amount > 0)):
+                _fail(f"Invalid original_amount in row {row}")
+            try:
+                to_minor_units(original_amount)
+            except ValueError:
+                _fail(f"Original amount in row {row} must have at most two decimal places")
+            original_currency = _string(original_currency, f"Transactions row {row} original_currency", 10, True)
+            if group or original_currency == banks[bank_id][1]:
+                _fail(f"Original currency in row {row} must differ from its piggy bank and not be a transfer")
+            original_amount = float(original_amount)
+        record = (bank_id, float(amount), tx_type, category, description, tx_date, group,
+                  original_amount, original_currency)
         transactions.append(record)
         if group:
             groups[group].append(record)
@@ -568,13 +596,16 @@ async def import_account(
             db.flush()
             bank_ids[old_id] = bank.id
         group_ids = {}
-        for old_bank_id, amount, tx_type, category, description, tx_date, group in transactions:
+        for (old_bank_id, amount, tx_type, category, description, tx_date, group,
+             original_amount, original_currency) in transactions:
             if group and group not in group_ids:
                 group_ids[group] = str(uuid4())
             db.add(Transaction(
                 piggy_bank_id=bank_ids[old_bank_id], amount=amount, type=tx_type,
                 category=category, description=description, date=tx_date,
                 transfer_group_id=group_ids.get(group),
+                original_amount_minor=None if original_amount is None else to_minor_units(original_amount),
+                original_currency=original_currency,
             ))
         existing_categories = {category.name for category in db.query(Category).filter(Category.user_id == current_user.id)}
         new_categories = categories - existing_categories

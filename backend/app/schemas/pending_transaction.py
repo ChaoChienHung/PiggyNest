@@ -83,6 +83,9 @@ class PendingTransactionRead(BaseModel):
     category: Optional[str] = None
     description: Optional[str] = None
     expected_date: Optional[str] = None
+    original_amount: Optional[float] = None
+    original_currency: Optional[str] = None
+    recurring_rule_id: Optional[int] = None
     status: str
     confirmed_transaction_id: Optional[int] = None
     created_at: Optional[datetime] = None

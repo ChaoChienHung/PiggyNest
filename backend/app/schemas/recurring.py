@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.money import to_minor_units
 from app.schemas.transaction import EntryType
+from app.schemas.user import Currency
 
 RecurrenceFrequency = Literal["daily", "weekly", "monthly", "yearly"]
 RecurrenceStatus = Literal["active", "paused", "stopped"]
@@ -25,6 +26,8 @@ class RecurringRuleCreate(BaseModel):
     interval: int = Field(default=1, ge=1, le=365)
     start_date: str
     end_date: Optional[str] = None
+    # The schedule's own currency for `amount`; omitted means the PiggyBank's currency.
+    currency: Optional[Currency] = None
     # When attaching a rule to an already-created transaction, pass its ID so that
     # start_date is recorded as already executed instead of double-posting.
     initial_transaction_id: Optional[int] = None
@@ -58,6 +61,7 @@ class RecurringRuleUpdate(BaseModel):
     next_run_date: Optional[str] = None
     end_date: Optional[str] = None
     status: Optional[RecurrenceStatus] = None
+    currency: Optional[Currency] = None
 
     @field_validator("amount")
     @classmethod
@@ -91,6 +95,10 @@ class RecurringRuleRead(BaseModel):
     piggy_bank_name: Optional[str] = None
     piggy_bank_currency: Optional[str] = None
     amount: float
+    # Currency of `amount`; differs from piggy_bank_currency for cross-currency schedules.
+    currency: Optional[str] = None
+    # Cross-currency only: `amount` in the PiggyBank's currency at today's saved rate (an estimate).
+    estimated_amount: Optional[float] = None
     type: str
     category: Optional[str] = None
     description: Optional[str] = None

@@ -27,6 +27,10 @@ class RecurringRule(Base):
     type: Mapped[str] = mapped_column(String(50), nullable=False, default="expense")
     category: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    # The schedule's own currency for `amount_minor`; NULL means the PiggyBank's currency.
+    # A different currency posts each occurrence to the Pending Cart for the owner to confirm
+    # the final PiggyBank-currency amount.
+    currency: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
 
     # 'daily' | 'weekly' | 'monthly' | 'yearly'
     frequency: Mapped[str] = mapped_column(String(20), nullable=False, default="monthly")
@@ -65,6 +69,10 @@ class RecurringExecution(Base):
     scheduled_date: Mapped[str] = mapped_column(String(10), nullable=False)
     transaction_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
+    )
+    # Set when a cross-currency occurrence was staged in the Pending Cart instead of posted.
+    pending_transaction_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("pending_transactions.id", ondelete="SET NULL"), nullable=True, index=True
     )
     executed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

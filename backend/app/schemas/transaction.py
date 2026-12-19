@@ -42,6 +42,10 @@ class TransactionRead(BaseModel):
     date: datetime
     created_at: datetime
     recurring_rule_id: Optional[int] = None
+    # Cross-currency entries only: what was charged in the foreign currency. `amount` is the
+    # confirmed PiggyBank-currency amount; the implied rate is amount / original_amount.
+    original_amount: Optional[float] = None
+    original_currency: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

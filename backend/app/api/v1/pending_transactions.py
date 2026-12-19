@@ -10,6 +10,7 @@ from app.domain.category_names import canonical_category
 from app.domain.notifications import create_notification
 from app.models.pending_transaction import PendingTransaction
 from app.models.piggy_bank import PiggyBank
+from app.models.recurring_rule import RecurringExecution
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.pending_transaction import (
@@ -49,7 +50,17 @@ def _get_user_pending(db: Session, pending_id: int, user_id: int) -> PendingTran
     return item
 
 
-def _serialize(item: PendingTransaction, bank: Optional[PiggyBank] = None) -> PendingTransactionRead:
+def _recurring_execution(db: Session, item: PendingTransaction) -> Optional[RecurringExecution]:
+    return (
+        db.query(RecurringExecution)
+        .filter(RecurringExecution.pending_transaction_id == item.id)
+        .first()
+    )
+
+
+def _serialize(
+    item: PendingTransaction, bank: Optional[PiggyBank] = None, recurring_rule_id: Optional[int] = None,
+) -> PendingTransactionRead:
     pb = bank or item.piggy_bank
     return PendingTransactionRead(
         id=item.id,
@@ -61,6 +72,9 @@ def _serialize(item: PendingTransaction, bank: Optional[PiggyBank] = None) -> Pe
         category=item.category,
         description=item.description,
         expected_date=item.expected_date,
+        original_amount=item.original_amount,
+        original_currency=item.original_currency,
+        recurring_rule_id=recurring_rule_id,
         status=item.status,
         confirmed_transaction_id=item.confirmed_transaction_id,
         created_at=item.created_at,
@@ -83,7 +97,12 @@ def list_pending_transactions(
         pb.id: pb
         for pb in db.query(PiggyBank).filter(PiggyBank.user_id == current_user.id).all()
     }
-    return [_serialize(item, banks.get(item.piggy_bank_id)) for item in items]
+    rule_ids = dict(
+        db.query(RecurringExecution.pending_transaction_id, RecurringExecution.rule_id)
+        .filter(RecurringExecution.pending_transaction_id.in_([item.id for item in items]))
+        .all()
+    ) if items else {}
+    return [_serialize(item, banks.get(item.piggy_bank_id), rule_ids.get(item.id)) for item in items]
 
 
 @router.post("", response_model=PendingTransactionRead)
@@ -167,7 +186,8 @@ def update_pending_transaction(
     db.commit()
     db.refresh(item)
     bank = _get_user_bank(db, item.piggy_bank_id, current_user.id)
-    return _serialize(item, bank)
+    execution = _recurring_execution(db, item)
+    return _serialize(item, bank, execution.rule_id if execution else None)
 
 
 @router.post("/{pending_id}/confirm", response_model=TransactionRead)
@@ -187,6 +207,15 @@ def confirm_pending_transaction(
 
     final_amount = payload.amount if payload.amount is not None else item.amount
     _validate_transfer_direction(item.type, final_amount)
+    # A foreign charge keeps its original amount; the confirmed PiggyBank-currency amount is
+    # fixed on the transaction, so later rate edits never change it.
+    keep_original = item.original_amount_minor is not None and item.original_currency != bank.currency
+    if keep_original and (final_amount == 0 or (final_amount > 0) != (item.original_amount_minor > 0)):
+        raise HTTPException(
+            status_code=400,
+            detail="The confirmed amount must have the same sign as the original charge",
+        )
+    execution = _recurring_execution(db, item)
 
     final_category = canonical_category(payload.category) if payload.category is not None else item.category
     final_description = payload.description if payload.description is not None else item.description
@@ -203,10 +232,15 @@ def confirm_pending_transaction(
         category=final_category,
         description=final_description,
         date=final_date,
+        original_amount_minor=item.original_amount_minor if keep_original else None,
+        original_currency=item.original_currency if keep_original else None,
+        recurring_rule_id=execution.rule_id if execution else None,
     )
     tx.amount = final_amount
     db.add(tx)
     db.flush()
+    if execution is not None:
+        execution.transaction_id = tx.id
 
     item.piggy_bank_id = bank.id
     item.amount = final_amount
@@ -246,6 +280,10 @@ def delete_pending_transaction(
 ):
     """Remove a pending transaction from the user's cart."""
     item = _get_user_pending(db, pending_id, current_user.id)
+    # Keep the schedule's execution row (that occurrence stays skipped) but drop the link.
+    db.query(RecurringExecution).filter(RecurringExecution.pending_transaction_id == item.id).update(
+        {RecurringExecution.pending_transaction_id: None}
+    )
     db.delete(item)
     db.commit()
     return {"success": True}

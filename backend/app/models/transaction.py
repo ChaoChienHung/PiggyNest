@@ -41,8 +41,18 @@ class Transaction(Base):
         Integer, ForeignKey("recurring_rules.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
+
+    # Cross-currency entries only: the foreign amount and currency the entry was charged in.
+    # `amount_minor` stays the PiggyBank-currency amount that balances and reports use.
+    original_amount_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    original_currency: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+
     # Relationships
     piggy_bank = relationship("PiggyBank", back_populates="transactions")
+
+    @property
+    def original_amount(self) -> Optional[float]:
+        return None if self.original_amount_minor is None else from_minor_units(self.original_amount_minor)
 
     @property
     def amount(self) -> float:

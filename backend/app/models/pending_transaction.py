@@ -39,7 +39,16 @@ class PendingTransaction(Base):
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now())
     confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # Cross-currency entries only: the foreign amount and currency the entry was charged in.
+    # `amount_minor` stays the PiggyBank-currency amount that balances and reports use.
+    original_amount_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    original_currency: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+
     piggy_bank = relationship("PiggyBank")
+
+    @property
+    def original_amount(self) -> Optional[float]:
+        return None if self.original_amount_minor is None else from_minor_units(self.original_amount_minor)
 
     @property
     def amount(self) -> float:

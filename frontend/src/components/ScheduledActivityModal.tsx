@@ -18,7 +18,7 @@ import { getApiError } from '../api/client';
 import type { PendingTransaction, RecurrenceStatus, RecurringRule } from '../types';
 import { useAuth } from '../context/useAuth';
 import { asDateFormat, formatDate, parseDate, todayIsoDate } from '../utils/dates';
-import { formatMoney } from '../utils/money';
+import { formatMoney, impliedRateLabel } from '../utils/money';
 import { DateTextField } from './DateTextField';
 
 interface ScheduledActivityModalProps {
@@ -258,9 +258,20 @@ export const ScheduledActivityModal: React.FC<ScheduledActivityModalProps> = ({
                                                     </p>
                                                 </div>
                                                 <div className="utility-card-right">
-                                                    <span className={`font-bold ${item.amount >= 0 ? 'text-success' : 'text-danger'}`}>
-                                                        {formatMoney(item.amount, currency, true)}
-                                                    </span>
+                                                    {item.original_amount != null && item.original_currency ? (
+                                                        <span className="text-right">
+                                                            <span className={`font-bold ${item.amount >= 0 ? 'text-success' : 'text-danger'}`}>
+                                                                {formatMoney(item.original_amount, item.original_currency, true)}
+                                                            </span>
+                                                            <span className="utility-estimate-note block">
+                                                                ≈ {formatMoney(item.amount, currency)} (estimate)
+                                                            </span>
+                                                        </span>
+                                                    ) : (
+                                                        <span className={`font-bold ${item.amount >= 0 ? 'text-success' : 'text-danger'}`}>
+                                                            {formatMoney(item.amount, currency, true)}
+                                                        </span>
+                                                    )}
                                                     <div className="flex items-center gap-2">
                                                         <button
                                                             type="button"
@@ -295,10 +306,14 @@ export const ScheduledActivityModal: React.FC<ScheduledActivityModalProps> = ({
                                                         dateFormat={dateFormat}
                                                     />
                                                     <div>
-                                                        <label className="block text-xs font-medium text-text-secondary mb-1">
-                                                            Final Amount ({currency})
+                                                        <label
+                                                            htmlFor={`confirm-amount-${item.id}`}
+                                                            className="block text-xs font-medium text-text-secondary mb-1"
+                                                        >
+                                                            {item.original_currency ? `Amount charged (${currency})` : `Final Amount (${currency})`}
                                                         </label>
                                                         <input
+                                                            id={`confirm-amount-${item.id}`}
                                                             type="number"
                                                             step="0.01"
                                                             min="0.01"
@@ -317,6 +332,14 @@ export const ScheduledActivityModal: React.FC<ScheduledActivityModalProps> = ({
                                                     </button>
                                                 </div>
                                             )}
+                                            {isConfirming && item.original_amount != null && item.original_currency && Number(confirmAmount) > 0 && (
+                                                <p className="utility-estimate-note mt-2">
+                                                    Enter the {currency} amount your bank charged for{' '}
+                                                    {formatMoney(Math.abs(item.original_amount), item.original_currency)}:{' '}
+                                                    {impliedRateLabel(Number(confirmAmount), item.original_amount, currency, item.original_currency)}.
+                                                    {' '}Once posted, it stays fixed even if rates change.
+                                                </p>
+                                            )}
                                         </div>
                                     );
                                 })}
@@ -331,6 +354,8 @@ export const ScheduledActivityModal: React.FC<ScheduledActivityModalProps> = ({
                         <div className="utility-list">
                             {rules.map((rule) => {
                                 const currency = rule.piggy_bank_currency || 'USD';
+                                const ruleCurrency = rule.currency || currency;
+                                const isForeign = ruleCurrency !== currency;
                                 const bankLabel = rule.piggy_bank_name
                                     ? `${rule.piggy_bank_name} (${currency})`
                                     : `PiggyBank #${rule.piggy_bank_id}`;
@@ -355,12 +380,24 @@ export const ScheduledActivityModal: React.FC<ScheduledActivityModalProps> = ({
                                                 <p className="text-xs text-muted mt-1">
                                                     Next run: {rule.status === 'stopped' ? 'Stopped' : formatDate(rule.next_run_date, dateFormat)}
                                                     {rule.end_date ? ` · Ends ${formatDate(rule.end_date, dateFormat)}` : ''}
-                                                    {` · Posted ${rule.execution_count}×`}
+                                                    {` · ${isForeign ? 'Run' : 'Posted'} ${rule.execution_count}×`}
                                                 </p>
+                                                {isForeign && (
+                                                    <p className="utility-estimate-note mt-1">
+                                                        Each run waits in Pending for the {currency} amount charged.
+                                                    </p>
+                                                )}
                                             </div>
                                             <div className="utility-card-right">
-                                                <span className={`font-bold ${rule.amount >= 0 ? 'text-success' : 'text-danger'}`}>
-                                                    {formatMoney(rule.amount, currency, true)}
+                                                <span className="text-right">
+                                                    <span className={`font-bold ${rule.amount >= 0 ? 'text-success' : 'text-danger'}`}>
+                                                        {formatMoney(rule.amount, ruleCurrency, true)}
+                                                    </span>
+                                                    {isForeign && rule.estimated_amount != null && (
+                                                        <span className="utility-estimate-note block">
+                                                            ≈ {formatMoney(rule.estimated_amount, currency)} (estimate)
+                                                        </span>
+                                                    )}
                                                 </span>
                                                 <div className="flex items-center gap-2">
                                                     {rule.status === 'active' && (
