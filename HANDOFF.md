@@ -2,7 +2,8 @@
 
 ## Snapshot
 
-- Updated: 2026-12-16. Branch: `main`. Latest work:
+- Updated: 2026-12-19. Branch: `main`. Latest work:
+  0. Graph Analysis recurring view (`frontend/src/components/StatisticsCharts.tsx`, `frontend/src/utils/ledgerAnalytics.ts`, `frontend/src/index.css`): third heading selector `All entries` / `Recurring only` / `One-time only` filters charts, totals, and drill-down by `transactions.recurring_rule_id`; new stacked **Recurring vs One-time** bar chart (All entries only) and **Recurring Schedules** report table (posts, signed total, last post). Frontend-only; no schema change.
   1. Unified Graph Analysis UI across Dashboard (`/analysis`) and single-PiggyBank (`/analysis?bank=<id>`) in `frontend/src/components/StatisticsCharts.tsx`, `frontend/src/pages/Analysis.tsx`, `frontend/src/context/useLedgerEntries.ts`, and `frontend/src/index.css`; removed the duplicated `analyticsOnly` analytics block from `frontend/src/pages/PiggyBankView.tsx`. Single-card layout with View Scale + Analytics Metric (`Running Balance` / `Income` / `Expenses`) selectors, prominent 3-card KPI summary strip (`Ending Balance` / `Income` / `Spending`) above the main gradient `AreaChart` (with evenly spaced daily time axis), and side-by-side `{Daily/Monthly/Yearly} Summary` `BarChart` + `ExpenseCategoryChart` below. Single-bank mode preserves native currency without requiring exchange rates.
   2. Finance Notes Markdown viewer (`frontend/src/utils/markdown.ts`, `frontend/src/components/MarkdownView.tsx`, `frontend/src/pages/FinanceNotes.tsx`, `frontend/src/index.css`) renders KaTeX LaTeX formulas (`$...$` / `$$...$$`, `trust: false`, currency `$` kept plain) and Ludwigia-style scrollable flexible tables with column alignment; fixed pinned-button dark-mode CSS specificity + filled `<Pin>` icon + sidebar `<Pin>` flex-shrink.
   3. Built-in multi-plan Budget Planning (`backend/migrations/versions/0007_plan_is_active.py`, `backend/app/models/planning.py`, `backend/app/schemas/planning.py`, `backend/app/api/v1/planning.py`, `frontend/src/api/planning.ts`, `frontend/src/pages/Planning.tsx`): always available without a Settings module toggle (`monthly_planning_enabled` dropped from API/UI, DB column kept unused alongside `finance_notes_enabled`); users can save multiple plans, turn one active at a time (`uq_monthly_plans_one_active_per_user`), or disable all without deleting; future multi-active conflict detection and `cli.py` parity recorded in `TODO.md`.
@@ -11,9 +12,12 @@
 
 ## In-progress work
 
-None.
+- **Awaiting owner decision (do not implement before approval):** (1) per-transaction FX snapshot — today each transaction stores only its PiggyBank-currency amount, and combined Dashboard/Graph Analysis/Reports convert every past row with the *latest* fixed rate in `currency_rates`, so converted history shifts when a rate is edited; fixing it needs new columns + Alembic migration + backfill. (2) Cross-currency recurring (e.g. TWD rule paid from an SGD PiggyBank): recurring rules currently have no currency of their own. Proposals were sent to the owner; record the decision in `docs/design/design-decisions.md` before building.
+- Open question on the recurring view: with `Recurring only`, `Ending Balance` / `Running Balance` show the running sum of recurring entries on top of the pre-`From` balance (same semantics as the category filter); confirm with the owner whether that is wanted.
 
 ## Verification notes
+
+- 2026-12-19: backend `pytest tests -q` -> `105 passed`; frontend lint, build, and all four `node tests/*.mjs` pass. Recurring view checked at desktop and 375px mobile width against a throwaway DB (Bob, `bob@example.com`) on separate ports; the owner's running servers and vault were not touched.
 
 - Backend `venv/bin/python -m pytest tests -q` -> `105 passed` (includes `test_export_import_double_round_trip_preserves_all_data_and_balances`, full backup round-trip/legacy/validation tests, and built-in multi-plan/migration tests).
 - Frontend `npm run lint` and `npm run build` passed after final edits.

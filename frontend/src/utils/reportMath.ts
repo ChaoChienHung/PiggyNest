@@ -32,7 +32,7 @@ export const fillReportPeriods = (
             filled.push(existing);
         } else filled.push({
             period: key, income: 0, expense: 0, net: 0, balance,
-            transactionCount: 0, incomeCount: 0, expenseCount: 0, netCount: 0,
+            transactionCount: 0, incomeCount: 0, expenseCount: 0, netCount: 0, recurringIncome: 0, recurringExpense: 0,
             categoryExpenses: {},
         });
     }
