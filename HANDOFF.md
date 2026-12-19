@@ -10,8 +10,8 @@
 
 ## In-progress work
 
-- 2026-12-19 vault `../PiggyBank/piggynest.db` (now revision `0008`): schedules created with `attach_recurring_history.py`: Claude Pro (UOB, S$30.84, 19th, active), Rental (UOB, S$1,000, 5th, active), Rental (LudwigSingapore, stopped). Transaction count and sum were unchanged (5015 / 6996532 minor units). Pre-change copy is only in a temporary session folder. Vault is **not committed or pushed** (awaiting owner).
-- Waiting on owner: Gemini Pro's charge currency/amount, whether Twitch is still subscribed, and whether entry #232 duplicates #2393 (both LudwigSingapore 2025-08-05 -S$900).
+- 2026-12-19 vault `../PiggyBank/piggynest.db` (now revision `0009`): schedules created with `attach_recurring_history.py`: Claude Pro (UOB, S$30.84, 19th), Rental (UOB, S$1,000, 5th), Rental (LudwigSingapore, stopped), Gemini Pro (UOB, NT$160 inferred from charges vs the 2026-11-20 transfer rate, flexible date, staged on the 8th). Transaction count and sum unchanged (5015 / 6996532 minor units). Vault **not committed or pushed** (awaiting owner).
+- Waiting on owner: whether Twitch is still subscribed, and whether entry #232 duplicates #2393 (both LudwigSingapore 2025-08-05 -S$900).
 - Open question: with `Recurring only`, `Running Balance` / `Ending Balance` add recurring entries on top of the pre-`From` balance; unconfirmed with the owner.
 
 ## Verification notes
