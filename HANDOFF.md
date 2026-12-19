@@ -13,8 +13,9 @@
 
 ## In-progress work
 
-- Owner asked (2026-12-19) to turn past subscription charges (Twitch, Gemini AI Pro, Claude) and rent into recurring schedules in the real vault (`../PiggyBank/piggynest.db`, still at revision `0007` until the backend next starts). Plan: list matching transactions read-only, get the owner's OK on each schedule, then write through the API (never hand-edit rows).
-- Open question: with `Recurring only`, `Running Balance` / `Ending Balance` add recurring entries on top of the pre-`From` balance (same as the category filter); unconfirmed with the owner.
+- 2026-12-19 vault `../PiggyBank/piggynest.db` (now revision `0008`): schedules created with `attach_recurring_history.py`: Claude Pro (UOB, S$30.84, 19th, active), Rental (UOB, S$1,000, 5th, active), Rental (LudwigSingapore, stopped). Transaction count and sum were unchanged (5015 / 6996532 minor units). Pre-change copy is only in a temporary session folder. Vault is **not committed or pushed** (awaiting owner).
+- Waiting on owner: Gemini Pro's charge currency/amount, whether Twitch is still subscribed, and whether entry #232 duplicates #2393 (both LudwigSingapore 2025-08-05 -S$900).
+- Open question: with `Recurring only`, `Running Balance` / `Ending Balance` add recurring entries on top of the pre-`From` balance; unconfirmed with the owner.
 
 ## Verification notes
 
