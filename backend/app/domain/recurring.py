@@ -47,6 +47,13 @@ def advance_date(
     raise ValueError(f"Unsupported recurrence frequency: {frequency}")
 
 
+def rule_requires_confirmation(rule: RecurringRule) -> bool:
+    """Runs wait in the Pending Cart when asked, when the date is flexible, or across currencies."""
+    bank_currency = rule.piggy_bank.currency if rule.piggy_bank is not None else None
+    foreign = bool(rule.currency) and rule.currency != bank_currency
+    return bool(rule.requires_confirmation or rule.flexible_date or foreign)
+
+
 def process_due_recurring_rules(
     db: Session,
     user_id: int,
@@ -103,24 +110,28 @@ def process_due_recurring_rules(
                 .first()
             )
             rule_currency = rule.currency or bank.currency
-            if existing is None and rule_currency != bank.currency:
-                # Cross-currency: stage in the Pending Cart with an estimate at today's saved
-                # rate; the owner confirms the actual PiggyBank-currency amount charged.
-                if rates is None:
-                    rates = rates_to_ntd(db, user_id)
-                estimate = estimate_minor(rule.amount_minor, rule_currency, bank.currency, rates)
-                if estimate is None:
-                    break  # No rate yet: leave this occurrence due until one is saved.
+            foreign = rule_currency != bank.currency
+            if existing is None and (foreign or rule_requires_confirmation(rule)):
+                # Stage in the Pending Cart: a cross-currency run carries an estimate at today's
+                # saved rate; the owner confirms the amount (and, for a flexible-date rule, the
+                # real date) before anything reaches the ledger.
+                amount_minor = rule.amount_minor
+                if foreign:
+                    if rates is None:
+                        rates = rates_to_ntd(db, user_id)
+                    amount_minor = estimate_minor(rule.amount_minor, rule_currency, bank.currency, rates)
+                    if amount_minor is None:
+                        break  # No rate yet: leave this occurrence due until one is saved.
                 pending = PendingTransaction(
                     user_id=user_id,
                     piggy_bank_id=rule.piggy_bank_id,
-                    amount_minor=estimate,
-                    original_amount_minor=rule.amount_minor,
-                    original_currency=rule_currency,
+                    amount_minor=amount_minor,
+                    original_amount_minor=rule.amount_minor if foreign else None,
+                    original_currency=rule_currency if foreign else None,
                     type=rule.type,
                     category=canonical_category(rule.category),
                     description=rule.description,
-                    expected_date=scheduled,
+                    expected_date=None if rule.flexible_date else scheduled,
                     status="pending",
                 )
                 db.add(pending)
@@ -131,17 +142,23 @@ def process_due_recurring_rules(
                     pending_transaction_id=pending.id,
                 ))
                 label = rule.description or rule.category or rule.type.title()
+                amount_lines = (
+                    f"Charged: {rule.amount:.2f} {rule_currency}\n"
+                    f"Estimate: {amount_minor / 100:.2f} {bank.currency} (today's saved rate)\n"
+                    if foreign else f"Amount: {rule.amount:.2f} {bank.currency}\n"
+                )
+                date_line = (
+                    f"Period starting: {scheduled} (enter the real charge date when you confirm)\n"
+                    if rule.flexible_date else f"Date: {scheduled}\n"
+                )
                 create_notification(
                     db,
                     user_id=user_id,
                     kind="recurring_pending",
                     title=f"Confirm recurring charge: {label}",
                     body=(
-                        f"Your {rule_currency} recurring schedule is due for {bank.name} and is waiting "
-                        f"in your Pending Cart.\n\n"
-                        f"Date: {scheduled}\n"
-                        f"Charged: {rule.amount:.2f} {rule_currency}\n"
-                        f"Estimate: {estimate / 100:.2f} {bank.currency} (today's saved rate)\n\n"
+                        f"Your recurring schedule for {bank.name} is waiting in your Pending Cart.\n\n"
+                        f"{date_line}{amount_lines}\n"
                         f"Confirm it with the {bank.currency} amount your bank actually charged."
                     ),
                     event_key=f"recurring:{rule.id}:{scheduled}",

@@ -18,6 +18,7 @@ import { formatMoney, impliedRateLabel } from '../utils/money';
 import { useAuth } from '../context/useAuth';
 import { useRates } from '../context/useRates';
 import { convertAmount, displayCurrencyOptions } from '../utils/currency';
+import { MONTH_DAYS, MONTH_NAMES, WEEKDAYS, anchorInPeriod, daysInMonthNoLeap, repeatDayFrom, type RepeatDay } from '../utils/recurrence';
 import { asDateFormat, formatDate, isoDatePart, parseDate, todayIsoDate } from '../utils/dates';
 
 const transferNote = (description?: string) => {
@@ -92,6 +93,10 @@ export const PiggyBankView = () => {
     const [recFrequency, setRecFrequency] = useState<RecurrenceFrequency>('monthly');
     // Currency a new recurring schedule is charged in; '' means this PiggyBank's currency.
     const [recCurrency, setRecCurrency] = useState('');
+    // The day a new schedule repeats on; null follows the transaction date.
+    const [recDay, setRecDay] = useState<RepeatDay | null>(null);
+    const [recFlexible, setRecFlexible] = useState(false);
+    const [recConfirm, setRecConfirm] = useState(false);
     const [recInterval, setRecInterval] = useState('1');
     const [recEndDate, setRecEndDate] = useState('');
     const [quickToolsRefresh, setQuickToolsRefresh] = useState(0);
@@ -275,7 +280,12 @@ export const PiggyBankView = () => {
                     finalDate = `${isoDate}T00:00:00`;
                 }
                 const crossCurrency = addMode === 'recurring' && !!recCurrency && recCurrency !== bank?.currency;
-                if (crossCurrency && isoDate) {
+                const ruleStart = isoDate ? anchorInPeriod(isoDate, recFrequency, recDay ?? repeatDayFrom(isoDate)) : null;
+                const ruleFlags = {
+                    requires_confirmation: crossCurrency || recFlexible || recConfirm,
+                    flexible_date: recFlexible,
+                };
+                if (crossCurrency && ruleStart) {
                     // Each run (including this first one) waits in the Pending Cart for the charged amount.
                     await recurringApi.create({
                         piggy_bank_id: parseInt(id),
@@ -286,13 +296,15 @@ export const PiggyBankView = () => {
                         description: desc || null,
                         frequency: recFrequency,
                         interval: Math.max(1, Number(recInterval) || 1),
-                        start_date: isoDate,
+                        start_date: ruleStart,
                         end_date: parsedRecEnd,
+                        ...ruleFlags,
                     });
                     setQuickToolsRefresh(v => v + 1);
                 } else {
                     const created = await transactionsApi.create(parseInt(id), finalAmount, type, desc, finalCategoryName, finalDate);
-                    if (addMode === 'recurring' && isoDate) {
+                    if (addMode === 'recurring' && ruleStart) {
+                        // This entry is the schedule's run for the current period.
                         await recurringApi.create({
                             piggy_bank_id: parseInt(id),
                             amount: finalAmount,
@@ -301,9 +313,10 @@ export const PiggyBankView = () => {
                             description: desc || null,
                             frequency: recFrequency,
                             interval: Math.max(1, Number(recInterval) || 1),
-                            start_date: isoDate,
+                            start_date: ruleStart,
                             end_date: parsedRecEnd,
                             initial_transaction_id: created.id,
+                            ...ruleFlags,
                         });
                         setQuickToolsRefresh(v => v + 1);
                     }
@@ -323,6 +336,9 @@ export const PiggyBankView = () => {
             setAddMode('one-time');
             setRecFrequency('monthly');
             setRecCurrency('');
+            setRecDay(null);
+            setRecFlexible(false);
+            setRecConfirm(false);
             setRecInterval('1');
             setRecEndDate('');
             setRuleActionMsg('');
@@ -339,6 +355,11 @@ export const PiggyBankView = () => {
 
     const recurringForeign = addMode === 'recurring' && editingTxId === null && type !== 'transfer'
         && !!recCurrency && recCurrency !== bank.currency;
+    const newRecurring = addMode === 'recurring' && editingTxId === null && type !== 'transfer';
+    const recBaseIso = (txDate.trim() ? parseDate(txDate, dateFormat) : null) ?? todayIsoDate();
+    const recPick = recDay ?? repeatDayFrom(recBaseIso);
+    const setRecPick = (patch: Partial<RepeatDay>) => setRecDay({ ...recPick, ...patch });
+    const recConfirmForced = recurringForeign || recFlexible;
     const recurringEstimate = recurringForeign && Number(amount) > 0
         ? convertAmount(Number(amount), recCurrency, bank.currency, rates)
         : null;
@@ -799,6 +820,71 @@ export const PiggyBankView = () => {
                             dateFormat={dateFormat}
                         />
                     </div>
+                    {newRecurring && recFrequency !== 'daily' && (
+                        <div className="tx-recurring-day">
+                            {recFrequency === 'yearly' && (
+                                <div>
+                                    <label className="block text-xs font-medium text-text-secondary mb-1">Month</label>
+                                    <ThemedSelect
+                                        ariaLabel="Repeat month"
+                                        value={String(recPick.month)}
+                                        onChange={v => setRecPick({
+                                            month: Number(v),
+                                            monthDay: Math.min(recPick.monthDay, daysInMonthNoLeap(Number(v))),
+                                        })}
+                                        options={MONTH_NAMES.map((name, i) => ({ value: String(i + 1), label: name }))}
+                                    />
+                                </div>
+                            )}
+                            <div>
+                                <label className="block text-xs font-medium text-text-secondary mb-1">
+                                    {recFlexible ? 'Add to Pending on' : 'Repeats on'}
+                                </label>
+                                {recFrequency === 'weekly' ? (
+                                    <ThemedSelect
+                                        ariaLabel="Repeat weekday"
+                                        value={String(recPick.weekday)}
+                                        onChange={v => setRecPick({ weekday: Number(v) })}
+                                        options={WEEKDAYS.map((name, i) => ({ value: String(i), label: name }))}
+                                    />
+                                ) : (
+                                    <ThemedSelect
+                                        ariaLabel="Repeat day of month"
+                                        value={String(recPick.monthDay)}
+                                        onChange={v => setRecPick({ monthDay: Number(v) })}
+                                        options={(recFrequency === 'yearly'
+                                            ? MONTH_DAYS.concat([29, 30, 31]).filter(d => d <= daysInMonthNoLeap(recPick.month))
+                                            : MONTH_DAYS
+                                        ).map(d => ({ value: String(d), label: `Day ${d}` }))}
+                                    />
+                                )}
+                            </div>
+                        </div>
+                    )}
+                    {newRecurring && (
+                        <div className="tx-recurring-flags">
+                            <label className="planning-activate-checkbox">
+                                <input
+                                    type="checkbox"
+                                    checked={recFlexible}
+                                    onChange={e => setRecFlexible(e.target.checked)}
+                                />
+                                <span>Charge date varies (enter the real date when confirming)</span>
+                            </label>
+                            <label className="planning-activate-checkbox">
+                                <input
+                                    type="checkbox"
+                                    checked={recConfirmForced || recConfirm}
+                                    disabled={recConfirmForced}
+                                    onChange={e => setRecConfirm(e.target.checked)}
+                                />
+                                <span>
+                                    Confirm each run in the Pending Cart first
+                                    {recConfirmForced && (recurringForeign ? ' (needed for another currency)' : ' (needed when the date varies)')}
+                                </span>
+                            </label>
+                        </div>
+                    )}
                 </div>
             )}
 

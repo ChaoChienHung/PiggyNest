@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.migrations import _build_alembic_config, run_migrations
 
-HEAD_REVISION = "0008_cross_currency_recurring"
+HEAD_REVISION = "0009_recurring_confirm_flexible"
 
 
 EXPECTED_TABLES = {

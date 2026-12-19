@@ -54,6 +54,8 @@ export interface PendingTransaction {
   original_amount?: number | null;
   original_currency?: string | null;
   recurring_rule_id?: number | null;
+  /** The scheduled date of the recurring run that staged this item (its period). */
+  recurring_scheduled_date?: string | null;
   status: 'pending' | 'confirmed' | 'cancelled';
   confirmed_transaction_id?: number | null;
   created_at?: string | null;
@@ -89,6 +91,10 @@ export interface RecurringRule {
   currency?: string | null;
   /** Cross-currency only: `amount` in the PiggyBank's currency at today's saved rate (estimate). */
   estimated_amount?: number | null;
+  /** Runs wait in the Pending Cart (always true for cross-currency or flexible-date rules). */
+  requires_confirmation?: boolean;
+  /** The charge date varies: runs are staged on the rule's day with the date left open. */
+  flexible_date?: boolean;
   type: string;
   category?: string | null;
   description?: string | null;

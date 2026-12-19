@@ -57,3 +57,21 @@ def test_attach_history_rejects_unsafe_input_and_writes_nothing(db):
         attach_history(db, **{**base, "next_run_date": "2026-12-01"}, transaction_ids=[txs[2].id])
     db.rollback()
     assert all(tx.recurring_rule_id is None for tx in db.query(Transaction).all())
+
+
+def test_attach_history_foreign_flexible_rule_stages_future_runs(db):
+    user, bank, txs, _ = _setup(db)
+    from app.models.currency_rate import CurrencyRate
+    from app.models.pending_transaction import PendingTransaction
+    db.add(CurrencyRate(user_id=user.id, currency="SGD", rate_to_ntd=24))
+    rule = attach_history(
+        db, user_id=user.id, piggy_bank_id=bank.id, amount=-160, tx_type="expense", category="Software",
+        description="Gemini", frequency="monthly", start_date="2026-10-08", next_run_date="2027-01-08",
+        transaction_ids=[txs[0].id], currency="NTD", flexible_date=True,
+    )
+    db.commit()
+    assert (rule.currency, rule.requires_confirmation, rule.flexible_date) == ("NTD", True, True)
+    assert txs[0].amount_minor == -95000 and txs[0].original_amount_minor is None
+    assert process_due_recurring_rules(db, user.id, as_of="2027-01-08") == []
+    staged = db.query(PendingTransaction).one()
+    assert (staged.amount_minor, staged.original_amount_minor, staged.expected_date) == (-667, -16000, None)

@@ -18,6 +18,8 @@ export const recurringApi = {
         end_date?: string | null;
         /** The schedule's own currency; a different one stages each run in the Pending Cart. */
         currency?: string | null;
+        requires_confirmation?: boolean;
+        flexible_date?: boolean;
         initial_transaction_id?: number;
     }): Promise<RecurringRule> => {
         const res = await apiClient.post('/recurring', payload);
@@ -35,6 +37,8 @@ export const recurringApi = {
             next_run_date?: string;
             end_date?: string | null;
             status?: RecurrenceStatus;
+            requires_confirmation?: boolean;
+            flexible_date?: boolean;
         },
     ): Promise<RecurringRule> => {
         const res = await apiClient.put(`/recurring/${id}`, payload);

@@ -4092,3 +4092,40 @@ table tr:last-child td:last-child {
   justify-content: flex-end;
   margin-bottom: 0.75rem;
 }
+
+.tx-recurring-day {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 12rem));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.tx-recurring-flags {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.tx-recurring-flags input:disabled + span {
+  color: var(--text-secondary);
+}
+
+@media (max-width: 640px) {
+  .tx-recurring-day { grid-template-columns: minmax(0, 1fr); }
+}
+
+.tx-recurring-flags label.planning-activate-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+.tx-recurring-flags input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--accent-primary);
+}

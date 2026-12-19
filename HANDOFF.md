@@ -2,14 +2,11 @@
 
 ## Snapshot
 
-- Updated: 2026-12-19. Branch: `main`. Latest work:
-  00. Cross-currency recurring (Alembic `0008_cross_currency_recurring`): a schedule can be charged in another currency; each run is staged in the Pending Cart with an estimate and posted only when the owner confirms the charged PiggyBank-currency amount, keeping `original_amount`/`original_currency`. Covers API, CLI, Excel backup (2 optional columns), Ledger Queue, add form, transaction rows, Analytics report currency menu. Owner decided no per-transaction rate snapshot is needed (see `docs/design/design-decisions.md`).
-  0. Graph Analysis recurring view (`frontend/src/components/StatisticsCharts.tsx`, `frontend/src/utils/ledgerAnalytics.ts`, `frontend/src/index.css`): third heading selector `All entries` / `Recurring only` / `One-time only` filters charts, totals, and drill-down by `transactions.recurring_rule_id`; new stacked **Recurring vs One-time** bar chart (All entries only) and **Recurring Schedules** report table (posts, signed total, last post). Frontend-only; no schema change.
-  1. Unified Graph Analysis UI across Dashboard (`/analysis`) and single-PiggyBank (`/analysis?bank=<id>`) in `frontend/src/components/StatisticsCharts.tsx`, `frontend/src/pages/Analysis.tsx`, `frontend/src/context/useLedgerEntries.ts`, and `frontend/src/index.css`; removed the duplicated `analyticsOnly` analytics block from `frontend/src/pages/PiggyBankView.tsx`. Single-card layout with View Scale + Analytics Metric (`Running Balance` / `Income` / `Expenses`) selectors, prominent 3-card KPI summary strip (`Ending Balance` / `Income` / `Spending`) above the main gradient `AreaChart` (with evenly spaced daily time axis), and side-by-side `{Daily/Monthly/Yearly} Summary` `BarChart` + `ExpenseCategoryChart` below. Single-bank mode preserves native currency without requiring exchange rates.
-  2. Finance Notes Markdown viewer (`frontend/src/utils/markdown.ts`, `frontend/src/components/MarkdownView.tsx`, `frontend/src/pages/FinanceNotes.tsx`, `frontend/src/index.css`) renders KaTeX LaTeX formulas (`$...$` / `$$...$$`, `trust: false`, currency `$` kept plain) and Ludwigia-style scrollable flexible tables with column alignment; fixed pinned-button dark-mode CSS specificity + filled `<Pin>` icon + sidebar `<Pin>` flex-shrink.
-  3. Built-in multi-plan Budget Planning (`backend/migrations/versions/0007_plan_is_active.py`, `backend/app/models/planning.py`, `backend/app/schemas/planning.py`, `backend/app/api/v1/planning.py`, `frontend/src/api/planning.ts`, `frontend/src/pages/Planning.tsx`): always available without a Settings module toggle (`monthly_planning_enabled` dropped from API/UI, DB column kept unused alongside `finance_notes_enabled`); users can save multiple plans, turn one active at a time (`uq_monthly_plans_one_active_per_user`), or disable all without deleting; future multi-active conflict detection and `cli.py` parity recorded in `TODO.md`.
-  4. Full Excel backup (`backend/app/api/v1/backup.py`, `frontend/src/api/backup.ts`, `frontend/src/pages/Settings.tsx`, `cli.py`): exports/imports `Budget Plans`, `Plan Items` (remapping target `piggy_bank_ids` to newly created banks), and `Finance Notes` alongside `Piggy Banks`, `Transactions`, and `Categories`; fixed browser blob revoke timing (`setTimeout`) + export confirmation message, and added double-round-trip verification in `backend/tests/test_backup.py`. Single-DB-by-tables rationale and layout documented in `docs/design/design-decisions.md`, `docs/tech/tech-stack.md`, `docs/specs/architecture-spec.md`, and `docs/specs/data-sync-spec.md`.
-  5. Repo hygiene: `.DS_Store` added to `.gitignore` and untracked via `git rm --cached .DS_Store`; `../PiggyBank` vault synced (`PRAGMA integrity_check` `ok`, revision `0007_plan_is_active`).
+- Updated: 2026-12-19. Branch: `main`. Latest work (details in git history and the routed specs):
+  1. Recurring rules: own currency (`0008`), day picker plus `requires_confirmation` / `flexible_date` flags (`0009`). Cross-currency, confirm-each-run, and flexible-date runs are staged in the Pending Cart; the owner confirms the charged amount (and date), which is then fixed; `original_amount`/`original_currency` are kept. Covers API, CLI, Excel backup, Ledger Queue, add form, transaction rows. Spec: `docs/specs/pending-notifications-recurring-theme-spec.md`.
+  2. Graph Analysis: `All entries` / `Recurring only` / `One-time only` selector, Recurring vs One-time chart, Recurring Schedules report with a charged-currency option.
+  3. `backend/attach_recurring_history.py`: links owner-reviewed past entries to a new schedule without changing amounts.
+  4. Earlier (2026-12-16): unified Graph Analysis UI, Finance Notes Markdown/KaTeX viewer, multi-plan Budget Planning (`0007`), full Excel backup with plans and notes.
 
 ## In-progress work
 
@@ -19,10 +16,5 @@
 
 ## Verification notes
 
-- 2026-12-19 (cross-currency recurring): backend `109 passed`; frontend lint/build/all `node tests/*.mjs` pass; Ledger Queue, add form (375px), transaction row, and Analytics report checked against a throwaway DB.
-- 2026-12-19: backend `pytest tests -q` -> `105 passed`; frontend lint, build, and all four `node tests/*.mjs` pass. Recurring view checked at desktop and 375px mobile width against a throwaway DB (Bob, `bob@example.com`) on separate ports; the owner's running servers and vault were not touched.
-
-- Backend `venv/bin/python -m pytest tests -q` -> `105 passed` (includes `test_export_import_double_round_trip_preserves_all_data_and_balances`, full backup round-trip/legacy/validation tests, and built-in multi-plan/migration tests).
-- Frontend `npm run lint` and `npm run build` passed after final edits.
-- Read-only export+import simulation against `../PiggyBank/piggynest.db` (`user_id=2`: 9 banks, 4,991 txs, 22 categories, 1 plan, 7 notes) passed with exact cent-accurate balances, remapped plan targets, and verbatim notes.
-- README's Bob email `bob@piggynest.test` is rejected by the backend email validator (`.test` is reserved); manual testing should use `bob@example.com`.
+- 2026-12-19 (day picker + flags): backend `pytest tests -q` -> `113 passed`; frontend lint, build, and all five `node tests/*.mjs` pass. Add form (desktop, 375px), Ledger Queue flexible run, and a form-submitted flexible rule checked against a throwaway DB on separate ports (Bob, `bob@example.com`; the README's `bob@piggynest.test` is rejected by the email validator).
+- Not verified: light theme for the new controls.

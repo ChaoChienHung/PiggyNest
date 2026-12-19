@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -31,6 +31,11 @@ class RecurringRule(Base):
     # A different currency posts each occurrence to the Pending Cart for the owner to confirm
     # the final PiggyBank-currency amount.
     currency: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    # Stage every run in the Pending Cart for the owner to confirm (forced for cross-currency).
+    requires_confirmation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    # No fixed charge date: the rule's day is only when a run is staged, the expected date stays
+    # empty, and the owner enters the real date when confirming. Implies requires_confirmation.
+    flexible_date: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
 
     # 'daily' | 'weekly' | 'monthly' | 'yearly'
     frequency: Mapped[str] = mapped_column(String(20), nullable=False, default="monthly")

@@ -700,7 +700,7 @@ def test_cli_pending_cart_and_recurring_management(monkeypatch, client, capsys):
     assert cli.api_get("/pending-transactions?status=pending") == []
 
     # 4) Create recurring rule, pause it, run due, and delete it
-    answers = iter(["1", str(pb["id"]), "99", "", "expense", "", "Cloud", "monthly", "1", "2099-05-01", ""])
+    answers = iter(["1", str(pb["id"]), "99", "", "expense", "", "Cloud", "monthly", "1", "2099-05-01", "", "", ""])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     cli.manage_recurring_rules()
     assert "Created recurring schedule" in capsys.readouterr().out
