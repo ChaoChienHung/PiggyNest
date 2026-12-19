@@ -7,7 +7,7 @@ Explicit acceptance criteria and verification gates for agent-driven edits and a
 The full gate is the backend tests plus the frontend build and lint listed in [AGENTS.md](../../AGENTS.md#commands); the per-check commands live there.
 
 - Backend pytest suite passes without relaxed assertions, covering both **PiggyBank transfers** and **bank transfers** whenever transaction or backup behavior changes.
-- Frontend `npm run build && npm run lint` reports zero errors; `node tests/ledgerAnalytics.test.mjs` and `node tests/reportMath.test.mjs` pass when analytics or reports change.
+- Frontend `npm run build && npm run lint` reports zero errors; `node tests/ledgerAnalytics.test.mjs` and `node tests/reportMath.test.mjs` pass when analytics or reports change; `node tests/recurrence.test.mjs` when recurring day picking changes.
 - Alembic migrations upgrade fresh and pre-Alembic databases (`backend/tests/test_migrations.py`).
 
 ## Workflow Eval Criteria

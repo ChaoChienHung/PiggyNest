@@ -663,3 +663,41 @@ def test_same_currency_recurring_still_posts_directly_and_rejects_initial_tx_for
         "frequency": "monthly", "start_date": "2026-12-01", "initial_transaction_id": tx["id"],
     })
     assert res.status_code == 400
+
+
+def test_confirm_each_run_and_flexible_date_rules_stage_pending(client):
+    headers = _register_and_login(client, "flex_rec", "flex_rec@example.com")
+    sgd = client.post("/api/v1/piggy-banks", headers=headers, json={"name": "UOB", "currency": "SGD"}).json()
+    base = {"piggy_bank_id": sgd["id"], "type": "expense", "frequency": "monthly", "end_date": "2026-11-30"}
+
+    # Same currency, variable amount: staged with its own date and the rule's amount as the default.
+    utility = client.post("/api/v1/recurring", headers=headers, json={
+        **base, "amount": -80, "description": "Utilities", "start_date": "2026-11-15", "requires_confirmation": True,
+    }).json()
+    assert (utility["requires_confirmation"], utility["flexible_date"]) == (True, False)
+
+    # Flexible date (implies confirmation) in another currency: staged on the chosen day, date left empty.
+    gemini = client.post("/api/v1/recurring", headers=headers, json={
+        **base, "amount": -160, "currency": "NTD", "description": "Gemini", "start_date": "2026-11-08",
+        "flexible_date": True,
+    }).json()
+    assert (gemini["requires_confirmation"], gemini["flexible_date"]) == (True, True)
+
+    client.post("/api/v1/recurring/run-due", headers=headers, json={"as_of": "2026-11-30"})
+    assert client.get(f"/api/v1/piggy-banks/{sgd['id']}/transactions", headers=headers).json() == []
+    pending = {p["description"]: p for p in client.get("/api/v1/pending-transactions", headers=headers).json()}
+    assert (pending["Utilities"]["amount"], pending["Utilities"]["expected_date"], pending["Utilities"]["original_currency"]) == (-80.0, "2026-11-15", None)
+    assert (pending["Gemini"]["amount"], pending["Gemini"]["expected_date"]) == (-6.67, None)
+    assert pending["Gemini"]["recurring_scheduled_date"] == "2026-11-08"
+
+    tx = client.post(f"/api/v1/pending-transactions/{pending['Gemini']['id']}/confirm", headers=headers,
+                     json={"amount": -6.42, "date": "2026-11-11T00:00:00"}).json()
+    assert (tx["date"][:10], tx["amount"], tx["original_amount"], tx["recurring_rule_id"]) == ("2026-11-11", -6.42, -160.0, gemini["id"])
+
+    # Turning flexible_date on later also turns confirmation on.
+    plain = client.post("/api/v1/recurring", headers=headers, json={
+        **base, "amount": -5, "description": "Plain", "start_date": "2026-12-01", "end_date": None,
+    }).json()
+    assert plain["requires_confirmation"] is False
+    updated = client.put(f"/api/v1/recurring/{plain['id']}", headers=headers, json={"flexible_date": True}).json()
+    assert (updated["requires_confirmation"], updated["flexible_date"]) == (True, True)

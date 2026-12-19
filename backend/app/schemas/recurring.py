@@ -28,6 +28,8 @@ class RecurringRuleCreate(BaseModel):
     end_date: Optional[str] = None
     # The schedule's own currency for `amount`; omitted means the PiggyBank's currency.
     currency: Optional[Currency] = None
+    requires_confirmation: bool = False
+    flexible_date: bool = False
     # When attaching a rule to an already-created transaction, pass its ID so that
     # start_date is recorded as already executed instead of double-posting.
     initial_transaction_id: Optional[int] = None
@@ -62,6 +64,8 @@ class RecurringRuleUpdate(BaseModel):
     end_date: Optional[str] = None
     status: Optional[RecurrenceStatus] = None
     currency: Optional[Currency] = None
+    requires_confirmation: Optional[bool] = None
+    flexible_date: Optional[bool] = None
 
     @field_validator("amount")
     @classmethod
@@ -99,6 +103,9 @@ class RecurringRuleRead(BaseModel):
     currency: Optional[str] = None
     # Cross-currency only: `amount` in the PiggyBank's currency at today's saved rate (an estimate).
     estimated_amount: Optional[float] = None
+    # Effective values: true whenever runs wait in the Pending Cart (always for cross-currency).
+    requires_confirmation: bool = False
+    flexible_date: bool = False
     type: str
     category: Optional[str] = None
     description: Optional[str] = None

@@ -7,7 +7,7 @@ PiggyNest is a personal finance app for tracking money across separate PiggyBank
 - **Accounts:** Register and sign in with email. With SMTP configured, users can receive a username reminder or a code to reset a forgotten password.
 - **PiggyBanks and transactions:** Keep a balance for each PiggyBank and currency. Add, categorize, and edit transactions by ID in the browser or CLI.
 - **Transfers:** Move money between owned PiggyBanks with two linked transactions, or record a transfer to or from an outside account with one transaction.
-- **Recurring and pending:** Schedule repeating entries, including charges in another currency that wait in the Pending Cart until you confirm the amount your bank charged; stage delayed payments before they settle.
+- **Recurring and pending:** Schedule repeating entries, on a day you pick; bills whose amount, date, or currency varies wait in the Pending Cart until you confirm what your bank charged; stage delayed payments before they settle.
 - **Reports:** Compare PiggyBanks in one display currency with fixed rates, view combined charts, and inspect daily, monthly, and yearly numeric summaries.
 - **Budget planning:** Save multiple budget plans (turning one active at a time or disabling all without deleting); set spending caps and savings targets as a percentage or amount of income, each on its own daily, weekly, monthly, or yearly cycle from a start date, track rollover and savings transfers, and view the planned shares in a pie chart.
 - **Backups:** Export and import Excel backups. Import adds new PiggyBanks; it does not merge independently edited copies of an existing PiggyBank.
@@ -158,7 +158,7 @@ PiggyNest/
 cd backend && venv/bin/python -m pytest tests -q                   # Backend API & business-logic tests (isolated DB)
 cd backend && venv/bin/python -m uvicorn app.main:app --reload     # Run the local API
 cd frontend && npm run build && npm run lint                        # Frontend TypeScript/Vite build & lint
-cd frontend && node tests/ledgerAnalytics.test.mjs && node tests/reportMath.test.mjs   # Frontend calculation tests
+cd frontend && node tests/ledgerAnalytics.test.mjs && node tests/reportMath.test.mjs && node tests/recurrence.test.mjs   # Frontend calculation tests
 cd frontend && npm run dev                                          # Run the local frontend
 ```
 

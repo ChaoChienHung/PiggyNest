@@ -59,7 +59,8 @@ def _recurring_execution(db: Session, item: PendingTransaction) -> Optional[Recu
 
 
 def _serialize(
-    item: PendingTransaction, bank: Optional[PiggyBank] = None, recurring_rule_id: Optional[int] = None,
+    item: PendingTransaction, bank: Optional[PiggyBank] = None,
+    execution: Optional[RecurringExecution] = None,
 ) -> PendingTransactionRead:
     pb = bank or item.piggy_bank
     return PendingTransactionRead(
@@ -74,7 +75,8 @@ def _serialize(
         expected_date=item.expected_date,
         original_amount=item.original_amount,
         original_currency=item.original_currency,
-        recurring_rule_id=recurring_rule_id,
+        recurring_rule_id=execution.rule_id if execution else None,
+        recurring_scheduled_date=execution.scheduled_date if execution else None,
         status=item.status,
         confirmed_transaction_id=item.confirmed_transaction_id,
         created_at=item.created_at,
@@ -97,12 +99,13 @@ def list_pending_transactions(
         pb.id: pb
         for pb in db.query(PiggyBank).filter(PiggyBank.user_id == current_user.id).all()
     }
-    rule_ids = dict(
-        db.query(RecurringExecution.pending_transaction_id, RecurringExecution.rule_id)
+    executions = {
+        execution.pending_transaction_id: execution
+        for execution in db.query(RecurringExecution)
         .filter(RecurringExecution.pending_transaction_id.in_([item.id for item in items]))
         .all()
-    ) if items else {}
-    return [_serialize(item, banks.get(item.piggy_bank_id), rule_ids.get(item.id)) for item in items]
+    } if items else {}
+    return [_serialize(item, banks.get(item.piggy_bank_id), executions.get(item.id)) for item in items]
 
 
 @router.post("", response_model=PendingTransactionRead)
@@ -186,8 +189,7 @@ def update_pending_transaction(
     db.commit()
     db.refresh(item)
     bank = _get_user_bank(db, item.piggy_bank_id, current_user.id)
-    execution = _recurring_execution(db, item)
-    return _serialize(item, bank, execution.rule_id if execution else None)
+    return _serialize(item, bank, _recurring_execution(db, item))
 
 
 @router.post("/{pending_id}/confirm", response_model=TransactionRead)

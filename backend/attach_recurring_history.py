@@ -17,7 +17,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--user-id", type=int, required=True)
     parser.add_argument("--bank-id", type=int, required=True)
-    parser.add_argument("--amount", type=float, required=True, help="Signed amount in the PiggyBank's currency")
+    parser.add_argument("--amount", type=float, required=True,
+                        help="Signed amount in --currency (default: the PiggyBank's currency)")
+    parser.add_argument("--currency", help="Charge currency when it differs from the PiggyBank's")
+    parser.add_argument("--requires-confirmation", action="store_true", help="Stage each future run in the Pending Cart")
+    parser.add_argument("--flexible-date", action="store_true",
+                        help="Charge date varies: stage runs on the start date's day with the date left open")
     parser.add_argument("--type", default="expense")
     parser.add_argument("--category")
     parser.add_argument("--description")
@@ -36,9 +41,11 @@ def main():
                 db, user_id=args.user_id, piggy_bank_id=args.bank_id, amount=args.amount,
                 tx_type=args.type, category=args.category, description=args.description,
                 frequency=args.frequency, start_date=args.start_date, next_run_date=args.next_run_date,
-                transaction_ids=args.tx, status=args.status,
+                transaction_ids=args.tx, status=args.status, currency=args.currency,
+                requires_confirmation=args.requires_confirmation, flexible_date=args.flexible_date,
             )
-            summary = (f"Schedule '{args.description}' on bank {args.bank_id}: {args.amount} {args.frequency}, "
+            summary = (f"Schedule '{args.description}' on bank {args.bank_id}: {args.amount} {args.currency or ''} {args.frequency}, "
+                       f"confirm each run {rule.requires_confirmation}, flexible date {rule.flexible_date}, "
                        f"status {args.status}, next run {args.next_run_date}, {len(args.tx)} past entries linked")
             if args.apply:
                 db.commit()

@@ -86,6 +86,8 @@ class PendingTransactionRead(BaseModel):
     original_amount: Optional[float] = None
     original_currency: Optional[str] = None
     recurring_rule_id: Optional[int] = None
+    # The scheduled date of the recurring run that staged this item (its period), if any.
+    recurring_scheduled_date: Optional[str] = None
     status: str
     confirmed_transaction_id: Optional[int] = None
     created_at: Optional[datetime] = None

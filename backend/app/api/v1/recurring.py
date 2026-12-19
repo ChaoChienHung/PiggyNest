@@ -75,6 +75,9 @@ def _serialize(
         amount=rule.amount,
         currency=currency,
         estimated_amount=estimated,
+        requires_confirmation=bool(rule.requires_confirmation or rule.flexible_date
+                                   or (pb is not None and currency != pb.currency)),
+        flexible_date=bool(rule.flexible_date),
         type=rule.type,
         category=rule.category,
         description=rule.description,
@@ -162,6 +165,8 @@ def create_recurring_rule(
         user_id=current_user.id,
         piggy_bank_id=bank.id,
         currency=rule_currency,
+        requires_confirmation=payload.requires_confirmation or payload.flexible_date,
+        flexible_date=payload.flexible_date,
         type=payload.type,
         category=canonical_category(payload.category),
         description=payload.description,
@@ -228,6 +233,12 @@ def update_recurring_rule(
         rule.status = data["status"]
     if "currency" in data:
         rule.currency = _rule_currency(data["currency"], _get_user_bank(db, rule.piggy_bank_id, current_user.id))
+    if data.get("flexible_date") is not None:
+        rule.flexible_date = data["flexible_date"]
+    if data.get("requires_confirmation") is not None:
+        rule.requires_confirmation = data["requires_confirmation"]
+    if rule.flexible_date:
+        rule.requires_confirmation = True
 
     if rule.end_date and rule.end_date < rule.start_date:
         raise HTTPException(status_code=400, detail="End date must be on or after start date")

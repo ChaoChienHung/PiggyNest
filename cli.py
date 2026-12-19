@@ -1452,6 +1452,10 @@ def manage_recurring_rules():
                 estimate = rule.get("estimated_amount")
                 est = f" ≈ {estimate:+.2f} {curr} est." if estimate is not None else ""
                 curr = f"{rule['currency']}{est} → Pending Cart"
+            elif rule.get("requires_confirmation"):
+                curr += " → Pending Cart"
+            if rule.get("flexible_date"):
+                curr += " (date varies)"
             print(
                 f"ID [{rule['id']}] | [{rule['status']}] | {bank_name} | {rule['amount']:+.2f} {curr} | "
                 f"every {rule['interval']} {rule['frequency']} | Next: {format_date(rule['next_run_date'])} | "
@@ -1484,6 +1488,8 @@ def manage_recurring_rules():
             start_date = parse_date(start_in)[:10] if start_in else date.today().isoformat()
             end_in = input(f"End date {date_format} (Enter for none): ").strip()
             end_date = parse_date(end_in)[:10] if end_in else None
+            flexible = input("Charge date varies? Stage each run on the start date's day with the date left open (y/N): ").strip().lower() == "y"
+            confirm_each = flexible or input("Confirm each run in the Pending Cart first? (y/N): ").strip().lower() == "y"
 
             res = api_post(
                 "/recurring",
@@ -1498,11 +1504,13 @@ def manage_recurring_rules():
                     "start_date": start_date,
                     "end_date": end_date,
                     "currency": currency,
+                    "requires_confirmation": confirm_each,
+                    "flexible_date": flexible,
                 },
             )
             if isinstance(res, dict) and "id" in res:
-                if res.get("currency") != res.get("piggy_bank_currency"):
-                    print("ℹ️  Each run is staged in the Pending Cart; confirm it with the amount your bank charged.")
+                if res.get("requires_confirmation"):
+                    print("ℹ️  Each run is staged in the Pending Cart; confirm it with the amount (and date) your bank charged.")
                 print(f"✅ Created recurring schedule (Rule ID {res['id']}, next run: {res['next_run_date']}).")
             else:
                 print("❌ Failed:", res)

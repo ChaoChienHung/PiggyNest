@@ -77,10 +77,11 @@ export const ScheduledActivityModal: React.FC<ScheduledActivityModalProps> = ({
     const startConfirm = (item: PendingTransaction) => {
         setError('');
         setConfirmingId(item.id);
+        // A flexible-date recurring run leaves the date empty so the real charge date is entered.
         setConfirmDateText(
             item.expected_date
                 ? formatDate(item.expected_date, dateFormat)
-                : formatDate(todayIsoDate(), dateFormat),
+                : item.recurring_scheduled_date ? '' : formatDate(todayIsoDate(), dateFormat),
         );
         setConfirmAmount(String(Math.abs(item.amount)));
     };
@@ -158,6 +159,9 @@ export const ScheduledActivityModal: React.FC<ScheduledActivityModalProps> = ({
     };
 
     const activeRuleCount = rules.filter((r) => r.status === 'active').length;
+    /** `2026-12-08` → `Dec 2026`: the period a flexible-date run belongs to. */
+    const periodLabel = (iso: string) =>
+        new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
     return createPortal(
         <div
@@ -250,7 +254,9 @@ export const ScheduledActivityModal: React.FC<ScheduledActivityModalProps> = ({
                                                         <span className="text-xs text-muted">
                                                             {item.expected_date
                                                                 ? `Expected: ${formatDate(item.expected_date, dateFormat)}`
-                                                                : 'Date undecided'}
+                                                                : item.recurring_scheduled_date
+                                                                    ? `${periodLabel(item.recurring_scheduled_date)} run · date undecided`
+                                                                    : 'Date undecided'}
                                                         </span>
                                                     </div>
                                                     <p className="font-semibold mt-1">
@@ -373,6 +379,8 @@ export const ScheduledActivityModal: React.FC<ScheduledActivityModalProps> = ({
                                                         <span>{bankLabel}</span>
                                                     </span>
                                                     <span className="utility-pill utility-pill-soft">{cadence}</span>
+                                                    {rule.flexible_date && <span className="utility-pill utility-pill-soft">date varies</span>}
+                                                    {rule.requires_confirmation && !isForeign && <span className="utility-pill utility-pill-soft">confirm each run</span>}
                                                 </div>
                                                 <p className="font-semibold mt-1">
                                                     {rule.description || rule.category || rule.type}
@@ -380,11 +388,13 @@ export const ScheduledActivityModal: React.FC<ScheduledActivityModalProps> = ({
                                                 <p className="text-xs text-muted mt-1">
                                                     Next run: {rule.status === 'stopped' ? 'Stopped' : formatDate(rule.next_run_date, dateFormat)}
                                                     {rule.end_date ? ` · Ends ${formatDate(rule.end_date, dateFormat)}` : ''}
-                                                    {` · ${isForeign ? 'Run' : 'Posted'} ${rule.execution_count}×`}
+                                                    {` · ${rule.requires_confirmation ? 'Run' : 'Posted'} ${rule.execution_count}×`}
                                                 </p>
-                                                {isForeign && (
+                                                {rule.requires_confirmation && (
                                                     <p className="utility-estimate-note mt-1">
-                                                        Each run waits in Pending for the {currency} amount charged.
+                                                        {rule.flexible_date
+                                                            ? `Each run waits in Pending; enter the real date and ${currency} amount once it is charged.`
+                                                            : `Each run waits in Pending for the ${currency} amount charged.`}
                                                     </p>
                                                 )}
                                             </div>

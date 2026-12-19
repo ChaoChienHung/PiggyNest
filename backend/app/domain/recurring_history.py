@@ -30,6 +30,9 @@ def attach_history(
     transaction_ids: Sequence[int],
     status: str = "active",
     interval: int = 1,
+    currency: Optional[str] = None,
+    requires_confirmation: bool = False,
+    flexible_date: bool = False,
 ) -> RecurringRule:
     """Create a schedule and mark each listed past transaction as one of its runs.
 
@@ -72,7 +75,7 @@ def attach_history(
     rule = RecurringRule(
         user_id=user_id,
         piggy_bank_id=bank.id,
-        amount_minor=to_minor_units(amount),
+        amount_minor=to_minor_units(amount),  # in `currency` when given, else the PiggyBank's
         type=tx_type,
         category=canonical_category(category),
         description=description,
@@ -81,6 +84,9 @@ def attach_history(
         start_date=start_date,
         next_run_date=next_run_date,
         status=status,
+        currency=currency if currency and currency != bank.currency else None,
+        requires_confirmation=requires_confirmation or flexible_date,
+        flexible_date=flexible_date,
     )
     db.add(rule)
     db.flush()
