@@ -1129,6 +1129,9 @@ table tr:last-child td:last-child {
   .md\:grid-cols-2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .md\:grid-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 1024px) {
@@ -4061,18 +4064,7 @@ table tr:last-child td:last-child {
 .analytics-table .is-income { color: var(--warning); }
 .analytics-table .is-spending { color: var(--accent-primary); }
 
-/* Cross-currency recurring: currency picker and the original charge under an amount */
-.tx-recurring-currency {
-  display: grid;
-  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
-  gap: 1rem;
-  align-items: end;
-  margin-bottom: 1rem;
-}
-
-@media (max-width: 640px) {
-  .tx-recurring-currency { grid-template-columns: minmax(0, 1fr); }
-}
+/* Cross-currency recurring: original charge under an amount */
 
 .tx-original-amount {
   display: block;
@@ -4093,18 +4085,60 @@ table tr:last-child td:last-child {
   margin-bottom: 0.75rem;
 }
 
-.tx-recurring-day {
+.tx-recurring-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem 1rem;
+  align-items: end;
+}
+
+.tx-recurring-schedule label,
+.tx-recurring-schedule .date-text-field > label {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.tx-recurring-field-currency {
+  flex: 0 1 8.5rem;
+  min-width: 7.5rem;
+}
+
+.tx-recurring-field {
+  flex: 0 1 10.5rem;
+  min-width: 9rem;
+}
+
+.tx-recurring-field-cadence {
+  flex: 0 1 17rem;
+  min-width: 15rem;
+}
+
+.tx-recurring-cadence-pair {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 12rem));
-  gap: 1rem;
-  margin-top: 1rem;
+  grid-template-columns: minmax(0, 8rem) minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.tx-recurring-cadence-pair .number-stepper-btn {
+  width: 2.35rem;
+}
+
+.tx-recurring-field-date {
+  flex: 0 1 13.5rem;
+  min-width: 12rem;
+}
+
+.tx-recurring-note {
+  margin-top: 0.75rem;
 }
 
 .tx-recurring-flags {
   display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin-top: 1rem;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.75rem;
+  margin-top: 0.9rem;
 }
 
 .tx-recurring-flags input:disabled + span {
@@ -4112,7 +4146,27 @@ table tr:last-child td:last-child {
 }
 
 @media (max-width: 640px) {
-  .tx-recurring-day { grid-template-columns: minmax(0, 1fr); }
+  .tx-recurring-schedule {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tx-recurring-field,
+  .tx-recurring-field-currency,
+  .tx-recurring-field-cadence,
+  .tx-recurring-field-date {
+    min-width: 0;
+  }
+  .tx-recurring-field-cadence {
+    order: -1;
+    grid-column: 1 / -1;
+  }
+  .tx-recurring-field-date {
+    grid-column: 1 / -1;
+  }
+  .tx-recurring-flags {
+    flex-direction: column;
+    gap: 0.5rem;
+  }
 }
 
 .tx-recurring-flags label.planning-activate-checkbox {

@@ -744,10 +744,10 @@ export const PiggyBankView = () => {
                             Saves any edits above and starts a recurring schedule with this transaction as the first occurrence.
                         </p>
                     )}
-                    {editingTxId === null && (
-                        <div className="tx-recurring-currency">
-                            <div>
-                                <label className="block text-xs font-medium text-text-secondary mb-1">Charged in</label>
+                    <div className="tx-recurring-schedule">
+                        {editingTxId === null && (
+                            <div className="tx-recurring-field-currency">
+                                <label className="block font-medium text-text-secondary mb-1">Charged in</label>
                                 <ThemedSelect
                                     ariaLabel="Recurring charge currency"
                                     value={recCurrency || bank.currency}
@@ -755,89 +755,74 @@ export const PiggyBankView = () => {
                                     options={displayCurrencyOptions([bank.currency])}
                                 />
                             </div>
-                            {recurringForeign && (
-                                <p className="text-sm text-text-secondary" role="note">
-                                    {recurringEstimate
-                                        ? `≈ ${formatMoney(recurringEstimate.amount, bank.currency)} at today's rate (estimate). `
-                                        : `No saved ${recCurrency} rate yet, so no ${bank.currency} estimate. `}
-                                    Each run waits in the Pending Cart until you confirm the {bank.currency} amount your bank charged.
-                                </p>
-                            )}
-                        </div>
-                    )}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div>
-                            <label className="block text-xs font-medium text-text-secondary mb-1">Frequency</label>
-                            <ThemedSelect
-                                value={recFrequency}
-                                onChange={(v) => setRecFrequency(v as RecurrenceFrequency)}
-                                options={[
-                                    { value: 'daily', label: 'Daily' },
-                                    { value: 'weekly', label: 'Weekly' },
-                                    { value: 'monthly', label: 'Monthly' },
-                                    { value: 'yearly', label: 'Yearly' },
-                                ]}
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-xs font-medium text-text-secondary mb-1">Every N periods</label>
-                            <div className="number-stepper">
-                                <button
-                                    type="button"
-                                    className="number-stepper-btn"
-                                    aria-label="Decrease interval"
-                                    onClick={() =>
-                                        setRecInterval(String(Math.max(1, (parseInt(recInterval, 10) || 1) - 1)))
-                                    }
-                                >
-                                    −
-                                </button>
-                                <input
-                                    type="number"
-                                    min="1"
-                                    max="365"
-                                    className="number-stepper-input"
-                                    value={recInterval}
-                                    onChange={(e) => setRecInterval(e.target.value)}
+                        )}
+                        <div className="tx-recurring-field-cadence">
+                            <label className="block font-medium text-text-secondary mb-1">Repeat every</label>
+                            <div className="tx-recurring-cadence-pair">
+                                <div className="number-stepper">
+                                    <button
+                                        type="button"
+                                        className="number-stepper-btn"
+                                        aria-label="Decrease repeat interval"
+                                        onClick={() =>
+                                            setRecInterval(String(Math.max(1, (parseInt(recInterval, 10) || 1) - 1)))
+                                        }
+                                    >
+                                        −
+                                    </button>
+                                    <input
+                                        type="number"
+                                        min="1"
+                                        max="365"
+                                        aria-label="Repeat interval"
+                                        className="number-stepper-input"
+                                        value={recInterval}
+                                        onChange={(e) => setRecInterval(e.target.value)}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="number-stepper-btn"
+                                        aria-label="Increase repeat interval"
+                                        onClick={() =>
+                                            setRecInterval(String(Math.min(365, (parseInt(recInterval, 10) || 1) + 1)))
+                                        }
+                                    >
+                                        +
+                                    </button>
+                                </div>
+                                <ThemedSelect
+                                    ariaLabel="Repeat unit"
+                                    value={recFrequency}
+                                    onChange={(v) => setRecFrequency(v as RecurrenceFrequency)}
+                                    options={(() => {
+                                        const singular = (parseInt(recInterval, 10) || 1) === 1;
+                                        return [
+                                            { value: 'daily', label: singular ? 'day' : 'days' },
+                                            { value: 'weekly', label: singular ? 'week' : 'weeks' },
+                                            { value: 'monthly', label: singular ? 'month' : 'months' },
+                                            { value: 'yearly', label: singular ? 'year' : 'years' },
+                                        ];
+                                    })()}
                                 />
-                                <button
-                                    type="button"
-                                    className="number-stepper-btn"
-                                    aria-label="Increase interval"
-                                    onClick={() =>
-                                        setRecInterval(String(Math.min(365, (parseInt(recInterval, 10) || 1) + 1)))
-                                    }
-                                >
-                                    +
-                                </button>
                             </div>
                         </div>
-                        <DateTextField
-                            id="tx-recurring-end"
-                            label="End Date (optional)"
-                            value={recEndDate}
-                            onChange={setRecEndDate}
-                            dateFormat={dateFormat}
-                        />
-                    </div>
-                    {newRecurring && recFrequency !== 'daily' && (
-                        <div className="tx-recurring-day">
-                            {recFrequency === 'yearly' && (
-                                <div>
-                                    <label className="block text-xs font-medium text-text-secondary mb-1">Month</label>
-                                    <ThemedSelect
-                                        ariaLabel="Repeat month"
-                                        value={String(recPick.month)}
-                                        onChange={v => setRecPick({
-                                            month: Number(v),
-                                            monthDay: Math.min(recPick.monthDay, daysInMonthNoLeap(Number(v))),
-                                        })}
-                                        options={MONTH_NAMES.map((name, i) => ({ value: String(i + 1), label: name }))}
-                                    />
-                                </div>
-                            )}
-                            <div>
-                                <label className="block text-xs font-medium text-text-secondary mb-1">
+                        {newRecurring && recFrequency === 'yearly' && (
+                            <div className="tx-recurring-field">
+                                <label className="block font-medium text-text-secondary mb-1">Month</label>
+                                <ThemedSelect
+                                    ariaLabel="Repeat month"
+                                    value={String(recPick.month)}
+                                    onChange={v => setRecPick({
+                                        month: Number(v),
+                                        monthDay: Math.min(recPick.monthDay, daysInMonthNoLeap(Number(v))),
+                                    })}
+                                    options={MONTH_NAMES.map((name, i) => ({ value: String(i + 1), label: name }))}
+                                />
+                            </div>
+                        )}
+                        {newRecurring && recFrequency !== 'daily' && (
+                            <div className="tx-recurring-field">
+                                <label className="block font-medium text-text-secondary mb-1">
                                     {recFlexible ? 'Add to Pending on' : 'Repeats on'}
                                 </label>
                                 {recFrequency === 'weekly' ? (
@@ -859,7 +844,24 @@ export const PiggyBankView = () => {
                                     />
                                 )}
                             </div>
+                        )}
+                        <div className="tx-recurring-field-date">
+                            <DateTextField
+                                id="tx-recurring-end"
+                                label="End Date (optional)"
+                                value={recEndDate}
+                                onChange={setRecEndDate}
+                                dateFormat={dateFormat}
+                            />
                         </div>
+                    </div>
+                    {editingTxId === null && recurringForeign && (
+                        <p className="tx-recurring-note text-sm text-text-secondary" role="note">
+                            {recurringEstimate
+                                ? `≈ ${formatMoney(recurringEstimate.amount, bank.currency)} at today's rate (estimate). `
+                                : `No saved ${recCurrency} rate yet, so no ${bank.currency} estimate. `}
+                            Each run waits in the Pending Cart until you confirm the {bank.currency} amount your bank charged.
+                        </p>
                     )}
                     {newRecurring && (
                         <div className="tx-recurring-flags">
