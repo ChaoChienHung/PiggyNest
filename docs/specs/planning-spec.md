@@ -12,7 +12,7 @@ Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revisio
 | | `name` | Plan name (default `My Plan`). |
 | | `period` | The plan cycle: `daily`, `weekly`, `monthly`, or `yearly`. It sets the income period and the report's cycle navigator; new items start with it. |
 | | `start_date` | First day of cycle 0, for the plan and every item. |
-| | `income_mode`, `manual_income_minor` | `actual`: all income recorded in each plan cycle; `manual`: a fixed expected income per plan cycle. |
+| | `income_mode`, `manual_income_minor` | `actual`: all income recorded in each plan cycle; `manual`: a fixed expected income per plan cycle, shown as the Income Goal. |
 | | `is_active` | Whether this plan is currently enabled (`0` or `1`). Partial unique index `uq_monthly_plans_one_active_per_user` enforces at most one active plan per user while allowing all plans to be disabled without deletion. |
 | `plan_allocations` | `name`, `sort_order` | One item. |
 | | `kind` | `cap` ("at most", measured by spending) or `target` ("at least", measured by saving). |
@@ -33,6 +33,14 @@ A fixed amount requires `income_mode = manual`; its share is the amount converte
 - Plan cycles give the income base; each item runs its own cycles from the same start date. A percentage item's budget for one of its cycles is its share of the income base of the plan cycle that cycle starts in, converted to the item's period.
 - The report counts through a report date: the selected plan cycle's last day, or today if earlier. Each item shows its own cycle containing that date.
 - Entries before `start_date` are ignored. PiggyBank internal transfers are excluded from income and spending, as everywhere else.
+
+## Plan contents and report
+
+The page always shows a plan's **contents**: income, planned and unplanned share, the allocation pie, and each item's size and links. The **report** (cycle navigator, Plan Report chart, spending, income received, and each item's Spent / Saved) appears only while the plan is enabled and has started. Disabling a plan hides its report but deletes nothing.
+
+## Income goal
+
+With `income_mode = manual`, the expected income is shown as an **Income Goal**: the income received in the selected plan cycle against that amount (**Met**, **In progress**, or **Short** once the cycle has ended below it). It is not a target: it takes no share of the 100%, never carries into the next cycle, and never changes a budget, which always uses the goal amount. Plans on actual income have no goal; while they have no report, the pie shows shares without amounts.
 
 ## Caps: rollover
 

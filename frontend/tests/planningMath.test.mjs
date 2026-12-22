@@ -291,4 +291,26 @@ assert.equal(behind.status, 'behind');
 const dailyPie = buildPlanPieSlices(dailyPlan, 50000, 'monthly');
 close(dailyPie[0].amount, 9125);
 
+// Income goal: progress for the selected cycle only; it never carries over or changes budgets
+const goalPlan = {
+    exists: true, name: 'Goal', period: 'monthly', start_date: '2027-03-01', income_mode: 'manual', manual_income: 1000, is_active: true,
+    allocations: [{ name: 'Fun', kind: 'cap', period: 'monthly', percentage: 10, amount: null, categories: ['Fun'], piggy_bank_ids: [] }],
+};
+const goalEntry = (id, day, amount, type = 'income') => ({
+    bank: { id: 1, name: 'Main', currency: 'SGD' }, day, amount,
+    transaction: { id, piggy_bank_id: 1, amount, type, date: day, transaction_id: `entry:${id}` },
+});
+const goalEntries = [
+    goalEntry(1, '2027-03-05', 700), goalEntry(2, '2027-03-06', 300, 'transfer'), goalEntry(3, '2027-03-07', -50, 'expense'),
+    goalEntry(4, '2027-04-05', 1200), goalEntry(5, '2027-04-25', 90),
+];
+const goalAt = (cycle, today) => computePlanReport(goalEntries, goalPlan, cycle, today);
+assert.deepEqual(goalAt(0, '2027-03-20').incomeGoal, { goal: 1000, received: 700, remaining: 300, above: 0, status: 'pending' });
+assert.equal(goalAt(0, '2027-03-31').incomeGoal.status, 'pending');
+assert.equal(goalAt(0, '2027-04-01').incomeGoal.status, 'short');
+assert.deepEqual(goalAt(1, '2027-04-10').incomeGoal, { goal: 1000, received: 1200, remaining: 0, above: 200, status: 'met' });
+assert.equal(goalAt(1, '2027-04-10').items[0].cycleBudget, 100);
+assert.equal(goalAt(-1, '2027-02-10').incomeGoal, null);
+assert.equal(computePlanReport(goalEntries, { ...goalPlan, income_mode: 'actual', manual_income: null }, 0, '2027-03-20').incomeGoal, null);
+
 console.log('Planning math checks passed');

@@ -85,6 +85,8 @@ const dayBefore = (iso: string) => {
     return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 };
 
+const INCOME_GOAL_LABELS = { met: 'Met', pending: 'In progress', short: 'Short' } as const;
+
 const STATUS_LABELS: Record<AllocationStatus, string> = {
     ok: 'On track',
     warning: 'Near limit',
@@ -224,7 +226,10 @@ export const Planning = () => {
 
     const today = todayIsoDate();
     const currentCycle = cycleIndexFor(plan.start_date, plan.period, today);
-    const cycle = selectedCycle ?? currentCycle;
+    const notStarted = plan.exists && currentCycle < 0;
+    /** Only an enabled plan that has started has a report; any other plan shows just its contents. */
+    const tracking = plan.exists && plan.is_active && !notStarted;
+    const cycle = tracking ? selectedCycle ?? currentCycle : -1;
 
     const pocketChanges = useMemo(
         () => convertPocketChanges(pockets, banks, displayCurrency, rates),
@@ -522,13 +527,13 @@ export const Planning = () => {
         if (incomeMode === 'manual') {
             if (!draftManualValid) {
                 setSettingsOpen(true);
-                setSaveError(`Enter a positive expected income per ${PERIOD_UNITS[periodInput]}.`);
+                setSaveError(`Enter a positive income goal per ${PERIOD_UNITS[periodInput]}.`);
                 return;
             }
             manualIncome = draftManualIncome;
         } else if (hasFixedAmounts) {
             setSettingsOpen(true);
-            setSaveError('Fixed amounts need an expected income. Switch the income base to Expected Income or use percentages.');
+            setSaveError('Fixed amounts need an income goal. Switch Income to Income Goal or use percentages.');
             return;
         }
 
@@ -617,8 +622,6 @@ export const Planning = () => {
         else if (plans.length > 0) selectSavedPlan(activePlan ?? plans[0]);
     };
 
-    const notStarted = plan.exists && cycle < 0;
-
     return (
         <main className="container page-layout-container with-floating-tools animate-fade-in planning-page">
             <header className="reports-header">
@@ -630,7 +633,7 @@ export const Planning = () => {
                     </p>
                 </div>
                 <div className="planning-header-controls">
-                    {plan.exists && !notStarted && (
+                    {tracking && (
                         <div className="planning-month-switcher" role="group" aria-label="Select plan cycle">
                             <button
                                 type="button"
@@ -810,8 +813,8 @@ export const Planning = () => {
                         <div className="glass-panel planning-status-banner mb-6" role="status">
                             <p className="text-sm text-text-secondary">
                                 {activePlan
-                                    ? `Viewing disabled plan (preview). Your active plan is "${activePlan.name}".`
-                                    : 'All financial plans are currently disabled. Enable one when you want to track it.'}
+                                    ? `This plan is disabled, so only its contents are shown. Your active plan is "${activePlan.name}".`
+                                    : 'This plan is disabled, so only its contents are shown. Enable it to track income, spending, and savings.'}
                             </p>
                             {activePlan && (
                                 <button
@@ -834,7 +837,7 @@ export const Planning = () => {
                         </div>
                     )}
 
-                    {notStarted && (
+                    {plan.is_active && notStarted && (
                         <div className="glass-panel p-6 mb-8">
                             <p className="text-text-secondary">
                                 This plan starts on {formatDate(plan.start_date, dateFormat)}. The report begins with its first cycle.
@@ -842,7 +845,7 @@ export const Planning = () => {
                         </div>
                     )}
 
-                    {plan.exists && !notStarted && (
+                    {tracking && (
                         <PlanBudgetReport
                             report={report}
                             currency={displayCurrency}
@@ -854,18 +857,48 @@ export const Planning = () => {
 
                     {plan.exists && (
                         <section className="planning-kpi-grid mb-8" aria-label="Plan summary">
-                            <article className="glass-panel planning-kpi-card">
-                                <span className="planning-kpi-label">
-                                    Income Base ({plan.income_mode === 'manual' ? `Expected per ${PERIOD_UNITS[plan.period]}` : 'Actual this cycle'})
-                                </span>
-                                <strong className="planning-kpi-value">{money(report.incomeBase)}</strong>
-                                <span className="text-xs text-muted">Actual this cycle: {money(report.cycleIncome)}</span>
-                            </article>
-                            <article className="glass-panel planning-kpi-card">
-                                <span className="planning-kpi-label">Spent This Cycle</span>
-                                <strong className="planning-kpi-value">{money(report.cycleSpending)}</strong>
-                                <span className="text-xs text-muted">All spending, linked or not</span>
-                            </article>
+                            {report.incomeGoal ? (
+                                <article className="glass-panel planning-kpi-card">
+                                    <div className="planning-kpi-heading">
+                                        <span className="planning-kpi-label">Income Goal</span>
+                                        <span className={`planning-status-pill is-${report.incomeGoal.status === 'short' ? 'behind' : report.incomeGoal.status}`}>
+                                            {INCOME_GOAL_LABELS[report.incomeGoal.status]}
+                                        </span>
+                                    </div>
+                                    <strong className="planning-kpi-value">{money(report.incomeGoal.received)}</strong>
+                                    <div className="planning-progress-track" aria-hidden="true">
+                                        <div
+                                            className={`planning-progress-fill is-${report.incomeGoal.status === 'short' ? 'behind' : report.incomeGoal.status}`}
+                                            style={{ width: `${Math.min(100, (report.incomeGoal.received / report.incomeGoal.goal) * 100)}%` }}
+                                        />
+                                    </div>
+                                    <span className="text-sm text-muted">
+                                        of {money(report.incomeGoal.goal)}
+                                        {report.incomeGoal.remaining > 0
+                                            ? ` · ${money(report.incomeGoal.remaining)} ${report.incomeGoal.status === 'short' ? 'short' : 'to go'}`
+                                            : report.incomeGoal.above > 0 ? ` · ${money(report.incomeGoal.above)} above` : ''}
+                                    </span>
+                                </article>
+                            ) : (
+                                <article className="glass-panel planning-kpi-card">
+                                    <span className="planning-kpi-label">{plan.income_mode === 'manual' ? 'Income Goal' : 'Income'}</span>
+                                    <strong className="planning-kpi-value">
+                                        {plan.income_mode === 'manual' || tracking ? money(report.incomeBase) : 'Actual'}
+                                    </strong>
+                                    <span className="text-xs text-muted">
+                                        {plan.income_mode === 'manual'
+                                            ? `Per ${PERIOD_UNITS[plan.period]}`
+                                            : tracking ? 'Actual this cycle' : 'Budgets follow the income of each cycle'}
+                                    </span>
+                                </article>
+                            )}
+                            {tracking && (
+                                <article className="glass-panel planning-kpi-card">
+                                    <span className="planning-kpi-label">Spent This Cycle</span>
+                                    <strong className="planning-kpi-value">{money(report.cycleSpending)}</strong>
+                                    <span className="text-xs text-muted">All spending, linked or not</span>
+                                </article>
+                            )}
                             <article className="glass-panel planning-kpi-card">
                                 <span className="planning-kpi-label">Planned Share</span>
                                 <strong className="planning-kpi-value">{report.plannedPct}%</strong>
@@ -887,6 +920,7 @@ export const Planning = () => {
                                 slices={pieSlices}
                                 currency={displayCurrency}
                                 hidden={hidden}
+                                showAmounts={report.incomeBase > 0}
                                 displayPeriod={pieBasis}
                                 onDisplayPeriodChange={setPieBasis}
                             />
@@ -896,7 +930,7 @@ export const Planning = () => {
                     {plan.exists && (
                         <>
                             <div className="flex justify-between items-center mb-4 flex-wrap gap-3">
-                                <h2 className="text-xl font-bold">This Cycle</h2>
+                                <h2 className="text-xl font-bold">{tracking ? 'This Cycle' : 'Plan Items'}</h2>
                             </div>
 
                             {report.items.length === 0 ? (
@@ -905,8 +939,8 @@ export const Planning = () => {
                                         No plan items yet. Click Edit Plan to add caps and targets.
                                     </p>
                                 </div>
-                            ) : !notStarted && report.items.length > 0 && (
-                                <section className="planning-bucket-grid mb-8" aria-label="Plan items this cycle">
+                            ) : (
+                                <section className="planning-bucket-grid mb-8" aria-label={tracking ? 'Plan items this cycle' : 'Plan items'}>
                                     {report.items.map(item => {
                                         const isTarget = item.kind === 'target';
                                         const fillPct = item.available > 0
@@ -917,43 +951,47 @@ export const Planning = () => {
                                             <article key={item.name} className="glass-panel planning-bucket-card">
                                                 <div className="planning-bucket-header">
                                                     <h3 className="font-semibold text-lg">{item.name}</h3>
-                                                    <span className={`planning-status-pill is-${item.status}`}>
-                                                        {STATUS_LABELS[item.status]}
+                                                    <span className={`planning-status-pill is-${tracking ? item.status : 'pending'}`}>
+                                                        {tracking ? STATUS_LABELS[item.status] : isTarget ? 'Target' : 'Cap'}
                                                     </span>
                                                     <span className="planning-bucket-note text-xs text-muted">{sizeLabel(item)}</span>
-                                                    {item.period !== plan.period && (
+                                                    {tracking && item.period !== plan.period && (
                                                         <span className="planning-bucket-note text-xs text-muted">{PERIOD_LABELS[item.period]} cycle: {ownCycle}</span>
                                                     )}
                                                 </div>
 
                                                 <div className="planning-bucket-body">
-                                                    <div className="planning-bucket-amounts">
-                                                        <span>{isTarget ? 'Saved' : 'Spent'}: <strong>{money(item.cycleActual)}</strong></span>
-                                                        <span>{isTarget ? 'Need' : 'Available'}: <strong>{money(item.available)}</strong></span>
-                                                    </div>
+                                                    {tracking && (
+                                                        <>
+                                                            <div className="planning-bucket-amounts">
+                                                                <span>{isTarget ? 'Saved' : 'Spent'}: <strong>{money(item.cycleActual)}</strong></span>
+                                                                <span>{isTarget ? 'Need' : 'Available'}: <strong>{money(item.available)}</strong></span>
+                                                            </div>
 
-                                                    <div className="planning-progress-track" aria-hidden="true">
-                                                        <div className={`planning-progress-fill is-${item.status}`} style={{ width: `${fillPct}%` }} />
-                                                    </div>
+                                                            <div className="planning-progress-track" aria-hidden="true">
+                                                                <div className={`planning-progress-fill is-${item.status}`} style={{ width: `${fillPct}%` }} />
+                                                            </div>
 
-                                                    <div className="planning-bucket-footer">
-                                                        {isTarget ? (
-                                                            <span className={item.status === 'behind' ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
-                                                                {item.remaining > 0 ? `${money(item.remaining)} to go` : item.ahead > 0 ? `${money(item.ahead)} ahead` : 'Target reached'}
-                                                            </span>
-                                                        ) : (
-                                                            <span className={item.remaining < 0 ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
-                                                                {item.remaining >= 0 ? `${money(item.remaining)} left` : `${money(-item.remaining)} over`}
-                                                            </span>
-                                                        )}
-                                                        <span className="text-xs text-muted">
-                                                            {item.carryIn === 0
-                                                                ? `${isTarget ? 'Target' : 'Budget'} ${money(item.cycleBudget)}`
-                                                                : isTarget
-                                                                    ? `${money(item.cycleBudget)} ${item.carryIn > 0 ? '+' : '−'} ${money(Math.abs(item.carryIn))} ${item.carryIn > 0 ? 'owed' : 'saved ahead'}`
-                                                                    : `${money(item.cycleBudget)} ${item.carryIn > 0 ? '+' : '−'} ${money(Math.abs(item.carryIn))} carried`}
-                                                        </span>
-                                                    </div>
+                                                            <div className="planning-bucket-footer">
+                                                                {isTarget ? (
+                                                                    <span className={item.status === 'behind' ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
+                                                                        {item.remaining > 0 ? `${money(item.remaining)} to go` : item.ahead > 0 ? `${money(item.ahead)} ahead` : 'Target reached'}
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className={item.remaining < 0 ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
+                                                                        {item.remaining >= 0 ? `${money(item.remaining)} left` : `${money(-item.remaining)} over`}
+                                                                    </span>
+                                                                )}
+                                                                <span className="text-xs text-muted">
+                                                                    {item.carryIn === 0
+                                                                        ? `${isTarget ? 'Target' : 'Budget'} ${money(item.cycleBudget)}`
+                                                                        : isTarget
+                                                                            ? `${money(item.cycleBudget)} ${item.carryIn > 0 ? '+' : '−'} ${money(Math.abs(item.carryIn))} ${item.carryIn > 0 ? 'owed' : 'saved ahead'}`
+                                                                            : `${money(item.cycleBudget)} ${item.carryIn > 0 ? '+' : '−'} ${money(Math.abs(item.carryIn))} carried`}
+                                                                </span>
+                                                            </div>
+                                                        </>
+                                                    )}
 
                                                     {isTarget ? (
                                                         <div className="planning-category-tags">
@@ -1039,7 +1077,7 @@ export const Planning = () => {
                                     </div>
                                     {hasFixedAmounts && incomeMode !== 'manual' && (
                                         <p className="text-xs text-danger mt-2" role="alert">
-                                            Fixed amounts need Expected Income as the income base.
+                                            Fixed amounts need an income goal.
                                         </p>
                                     )}
                                 </div>
@@ -1060,7 +1098,7 @@ export const Planning = () => {
                                                 nameInput.trim() || 'Unnamed plan',
                                                 PERIOD_LABELS[periodInput],
                                                 `Starts ${startDateText || '—'}`,
-                                                incomeMode === 'actual' ? 'Actual income' : `Expected income ${draftManualValid ? money(draftManualIncome) : '—'}`,
+                                                incomeMode === 'actual' ? 'Actual income' : `Income goal ${draftManualValid ? money(draftManualIncome) : '—'}`,
                                             ].join(' · ')}
                                         </span>
                                     </button>
@@ -1125,7 +1163,7 @@ export const Planning = () => {
 
                                     <div className="planning-editor-top">
                                         <div className="planning-field">
-                                            <span className="text-sm font-medium text-text-secondary">Income Base</span>
+                                            <span className="text-sm font-medium text-text-secondary">Income</span>
                                             <div className="planning-mode-toggle" role="group" aria-label="Income mode">
                                                 <button
                                                     type="button"
@@ -1141,20 +1179,20 @@ export const Planning = () => {
                                                     className={`btn ${incomeMode === 'manual' ? 'btn-primary' : 'btn-secondary'}`}
                                                     onClick={() => setIncomeMode('manual')}
                                                 >
-                                                    Expected Income
+                                                    Income Goal
                                                 </button>
                                             </div>
                                             <span className="text-xs text-muted">
                                                 {incomeMode === 'actual'
                                                     ? 'All income recorded within each cycle.'
-                                                    : 'A fixed expected income for every cycle; needed for fixed amounts.'}
+                                                    : 'Budgets use this amount every cycle, and the report tracks what you received against it.'}
                                             </span>
                                         </div>
 
                                         {incomeMode === 'manual' && (
                                             <div className="planning-field">
                                                 <label htmlFor="manual-income-input" className="text-sm font-medium text-text-secondary">
-                                                    Expected Income per {PERIOD_UNITS[periodInput]} ({displayCurrency})
+                                                    Income Goal per {PERIOD_UNITS[periodInput]} ({displayCurrency})
                                                 </label>
                                                 <input
                                                     id="manual-income-input"

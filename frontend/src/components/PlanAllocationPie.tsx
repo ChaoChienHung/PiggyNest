@@ -11,13 +11,15 @@ interface PlanAllocationPieProps {
     slices: PlanPieSlice[];
     currency: string;
     hidden: boolean;
+    /** False when there is no income to turn shares into amounts yet. */
+    showAmounts: boolean;
     displayPeriod: PlanPeriod;
     onDisplayPeriodChange: (period: PlanPeriod) => void;
 }
 
 /** Planned shares of income (not actual spending), with amounts in the chosen display period. */
 export const PlanAllocationPie = ({
-    slices, currency, hidden, displayPeriod, onDisplayPeriodChange,
+    slices, currency, hidden, showAmounts, displayPeriod, onDisplayPeriodChange,
 }: PlanAllocationPieProps) => {
     const colorFor = (slice: PlanPieSlice, index: number) =>
         slice.isUnplanned ? UNPLANNED_COLOR : CATEGORY_COLORS[index % CATEGORY_COLORS.length];
@@ -27,7 +29,7 @@ export const PlanAllocationPie = ({
         <section className="glass-panel planning-pie-card" aria-label="Planned allocation chart">
             <div className="planning-pie-header">
                 <h2 className="text-xl font-bold">Planned Allocation</h2>
-                <ThemedSelect
+                {showAmounts && <ThemedSelect
                     ariaLabel="Amount basis"
                     className="analytics-select"
                     value={displayPeriod}
@@ -36,7 +38,7 @@ export const PlanAllocationPie = ({
                         value: period,
                         label: PERIOD_LABELS[period],
                     }))}
-                />
+                />}
             </div>
             <div className="planning-pie-body">
                 <div className="planning-pie-plot" aria-hidden="true">
@@ -57,7 +59,7 @@ export const PlanAllocationPie = ({
                                 return (
                                     <div className="category-slice-tooltip">
                                         <strong>{slice.name}</strong><br />
-                                        {slice.sharePct}% · {money(slice.amount)}
+                                        {slice.sharePct}%{showAmounts && ` · ${money(slice.amount)}`}
                                     </div>
                                 );
                             }} />
@@ -70,7 +72,7 @@ export const PlanAllocationPie = ({
                             <span className="category-list-swatch" style={{ backgroundColor: colorFor(slice, index) }} aria-hidden="true" />
                             <span className="planning-pie-legend-name">{slice.name}</span>
                             <span className="planning-pie-legend-pct">{slice.sharePct}%</span>
-                            <span className="planning-pie-legend-amount">{money(slice.amount)}</span>
+                            {showAmounts && <span className="planning-pie-legend-amount">{money(slice.amount)}</span>}
                         </li>
                     ))}
                 </ul>

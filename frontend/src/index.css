@@ -3050,6 +3050,17 @@ table tr:last-child td:last-child {
   min-width: 0;
 }
 
+.planning-kpi-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.planning-kpi-heading .planning-status-pill {
+  margin-top: 0;
+}
+
 .planning-kpi-label {
   font-size: 0.85rem;
   color: var(--text-secondary);

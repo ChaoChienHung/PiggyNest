@@ -157,6 +157,17 @@ export interface UnmappedCategorySpend {
     amount: number;
 }
 
+/** Expected income as a goal for one plan cycle. It never carries over and never changes a budget. */
+export interface IncomeGoalReport {
+    goal: number;
+    received: number;
+    /** Still to come; 0 once the goal is met. */
+    remaining: number;
+    above: number;
+    /** `short`: the cycle ended below its goal. */
+    status: 'met' | 'pending' | 'short';
+}
+
 export interface PlanReport {
     /** -1 when the selected date is before the plan's start date. */
     cycleIndex: number;
@@ -169,6 +180,8 @@ export interface PlanReport {
     cycleSpending: number;
     /** Income the selected plan cycle's budgets are based on (manual expected or actual cycle income). */
     incomeBase: number;
+    /** Null when the plan uses actual income or has not started. */
+    incomeGoal: IncomeGoalReport | null;
     plannedPct: number;
     unplannedPct: number;
     items: ItemReport[];
@@ -367,6 +380,23 @@ export const computePlanReport = (
     }
     unmappedCategories.sort((a, b) => b.amount - a.amount || a.category.localeCompare(b.category));
 
+    let incomeGoal: IncomeGoalReport | null = null;
+    if (current && plan.income_mode === 'manual' && plan.manual_income != null) {
+        const currentStart = cycleStart(start, period, cycleIndex);
+        const received = round2(counted.reduce((sum, entry) => (
+            isMoneyFlow(entry) && entry.amount > 0 && entry.day >= currentStart ? sum + entry.amount : sum
+        ), 0));
+        const goal = plan.manual_income;
+        const ended = today !== undefined && today >= planEnd;
+        incomeGoal = {
+            goal,
+            received,
+            remaining: round2(Math.max(0, goal - received)),
+            above: round2(Math.max(0, received - goal)),
+            status: received >= goal ? 'met' : ended ? 'short' : 'pending',
+        };
+    }
+
     const caps = items.filter(item => item.kind === 'cap');
     const targets = items.filter(item => item.kind === 'target');
     return {
@@ -378,6 +408,7 @@ export const computePlanReport = (
         cycleIncome: round2(current?.income ?? 0),
         cycleSpending: round2(current?.spending ?? 0),
         incomeBase: round2(current ? incomeBaseOf(current) : (plan.manual_income ?? 0)),
+        incomeGoal,
         plannedPct: round2(plannedPct),
         unplannedPct: round2(Math.max(0, 100 - plannedPct)),
         items,
