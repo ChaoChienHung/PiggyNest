@@ -38,6 +38,10 @@ Every cycle of a cap adds its budget and subtracts spending in its linked catego
 
 A target counts transfers (`type = transfer`) into its PiggyBanks from PiggyBanks outside the target as saved, and transfers out to them as withdrawn; transfers between its own PiggyBanks count for nothing. Income and expenses recorded directly on those PiggyBanks do not count. Each cycle requires its target plus any shortfall carried from earlier cycles; saving more than required does not lower later targets. Status: **Met** when this cycle's requirement is saved, **Behind** while a shortfall from earlier cycles remains, otherwise **In progress**.
 
+## Plan Report chart
+
+Caps and targets mean opposite things, so the chart never merges their names or colors: caps show **Cap** (gold) and **Spent** (pink), targets show **Target** (light blue) and **Saved** (blue), and the tooltip names only the hovered item's own kind. The legend lists only the kinds the plan uses. Colors are the `--plan-*` tokens in `frontend/src/index.css`; over, behind, and met states are shown by the text in the list below the chart, not by recoloring bars.
+
 ## Period conversion
 
 The pie chart shows **planned** shares only (actual spending charts live in Graph Analysis). Its dropdown converts every item's amount (per its own cycle) through their yearly total with 1 year = 12 months = 365 days and 1 week = 7 days (`PERIODS_PER_YEAR` in `frontend/src/utils/planningMath.ts`).

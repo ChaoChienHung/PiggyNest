@@ -29,6 +29,12 @@
   --chart-axis: #8c768f;
   --chart-area-fill: #ffe5ea;
 
+  /* Plan Report: caps (spend at most) are warm, targets (save at least) are blue */
+  --plan-cap: var(--coin-gold);
+  --plan-spent: var(--accent-primary);
+  --plan-target: #a9c6f5;
+  --plan-saved: #5585e0;
+
   --font-main: 'Outfit', 'Inter', system-ui, -apple-system, sans-serif;
 }
 
@@ -3505,7 +3511,6 @@ table tr:last-child td:last-child {
 
 .planning-report-plot {
   width: 100%;
-  margin-bottom: 1rem;
 }
 
 .planning-report-list li {
@@ -3516,6 +3521,36 @@ table tr:last-child td:last-child {
   padding: 0.4rem 0;
   border-bottom: 1px solid var(--glass-border);
   font-size: 0.92rem;
+}
+
+.planning-report-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem 1.1rem;
+  margin: 0.35rem 0 1rem;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.planning-report-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.planning-report-legend i {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 3px;
+}
+
+.planning-report-card .text-danger {
+  color: var(--danger);
+}
+
+.planning-report-card .text-success {
+  color: var(--success);
 }
 
 .planning-report-list li:last-child {

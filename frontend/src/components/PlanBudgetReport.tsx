@@ -1,4 +1,4 @@
-import { Bar, BarChart, CartesianGrid, Cell, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { formatMoney } from '../utils/money';
 import type { ItemReport, PlanReport } from '../utils/planningMath';
 
@@ -10,10 +10,22 @@ interface PlanBudgetReportProps {
     throughLabel: string;
 }
 
-const actualColor = (item: ItemReport) => {
-    if (item.kind === 'target') return item.status === 'met' ? 'var(--success)' : 'var(--accent-primary)';
-    return item.remaining < 0 ? 'var(--danger)' : 'var(--accent-primary)';
-};
+/** Caps and targets mean opposite things, so each kind has its own names and pair of colors. */
+const SERIES = {
+    cap: [
+        { stack: 'planned', key: 'cap', name: 'Cap', color: 'var(--plan-cap)' },
+        { stack: 'actual', key: 'spent', name: 'Spent', color: 'var(--plan-spent)' },
+    ],
+    target: [
+        { stack: 'planned', key: 'target', name: 'Target', color: 'var(--plan-target)' },
+        { stack: 'actual', key: 'saved', name: 'Saved', color: 'var(--plan-saved)' },
+    ],
+} as const;
+
+/** A row only holds the values of its own kind, so the tooltip never names the other one. */
+const toRow = (item: ItemReport) => (item.kind === 'target'
+    ? { name: item.name, target: item.available, saved: item.cycleActual }
+    : { name: item.name, cap: item.available, spent: item.cycleActual });
 
 /**
  * Each item's current cycle, with everything carried in since the plan's start date:
@@ -21,14 +33,10 @@ const actualColor = (item: ItemReport) => {
  */
 export const PlanBudgetReport = ({ report, currency, hidden, sinceLabel, throughLabel }: PlanBudgetReportProps) => {
     const money = (value: number) => (hidden ? '****' : formatMoney(value, currency));
-    const data = report.items.map(item => ({
-        name: item.name,
-        limit: item.available,
-        actual: item.cycleActual,
-        item,
-    }));
+    const data = report.items.map(toRow);
     const caps = report.items.filter(item => item.kind === 'cap');
     const targets = report.items.filter(item => item.kind === 'target');
+    const series = [...(caps.length > 0 ? SERIES.cap : []), ...(targets.length > 0 ? SERIES.target : [])];
     const capLeft = report.capRemaining;
 
     return (
@@ -61,7 +69,8 @@ export const PlanBudgetReport = ({ report, currency, hidden, sinceLabel, through
             ) : (
                 <>
                     {!hidden && (
-                        <div className="planning-report-plot" style={{ height: `${Math.max(160, data.length * 52 + 56)}px` }} aria-hidden="true">
+                        <>
+                        <div className="planning-report-plot" style={{ height: `${Math.max(160, data.length * 52 + 30)}px` }} aria-hidden="true">
                             <ResponsiveContainer width="100%" height="100%">
                                 <BarChart data={data} layout="vertical" margin={{ top: 4, right: 12, bottom: 4, left: 4 }} barGap={2}>
                                     <CartesianGrid strokeDasharray="4 4" stroke="var(--chart-grid)" horizontal={false} />
@@ -70,16 +79,22 @@ export const PlanBudgetReport = ({ report, currency, hidden, sinceLabel, through
                                     <Tooltip
                                         cursor={{ fill: 'var(--chart-grid)' }}
                                         contentStyle={{ backgroundColor: 'var(--chart-tooltip-bg)', border: '2px solid var(--glass-border)', borderRadius: '14px', color: 'var(--text-primary)' }}
+                                        itemSorter={entry => (entry.dataKey === 'cap' || entry.dataKey === 'target' ? 0 : 1)}
+                                        itemStyle={{ color: 'var(--text-primary)' }}
                                         formatter={value => formatMoney(Number(value), currency)}
                                     />
-                                    <Legend />
-                                    <Bar dataKey="limit" name="Cap / Target" fill="var(--coin-gold)" radius={[0, 6, 6, 0]} isAnimationActive={false} />
-                                    <Bar dataKey="actual" name="Spent / Saved" fill="var(--accent-primary)" radius={[0, 6, 6, 0]} isAnimationActive={false}>
-                                        {data.map(row => <Cell key={row.name} fill={actualColor(row.item)} />)}
-                                    </Bar>
+                                    {series.map(({ stack, key, name, color }) => (
+                                        <Bar key={key} dataKey={key} name={name} stackId={stack} fill={color} radius={[0, 6, 6, 0]} isAnimationActive={false} />
+                                    ))}
                                 </BarChart>
                             </ResponsiveContainer>
                         </div>
+                        <div className="planning-report-legend" aria-hidden="true">
+                            {series.map(({ key, name, color }) => (
+                                <span key={key}><i style={{ background: color }} />{name}</span>
+                            ))}
+                        </div>
+                        </>
                     )}
                     <ul className="planning-report-list">
                         {report.items.map(item => (
