@@ -317,7 +317,7 @@ export const Settings = () => {
             <div className="glass-panel p-8 mb-8">
                 <h2 className="text-xl font-semibold mb-2">Backup your Piggy Banks</h2>
                 <p className="text-text-secondary text-sm mb-6">
-                    Export all your piggy banks, transactions, categories, budget plans, and finance notes to one Excel file. Import adds the backup contents to this account (imported plans stay disabled if an active plan already exists). If a bank name already exists, the whole import is rejected; no existing data is replaced.
+                    Export all your piggy banks, transactions, categories, financial plans, and finance notes to one Excel file. Import adds the backup contents to this account (imported plans stay disabled if an active plan already exists). If a bank name already exists, the whole import is rejected; no existing data is replaced.
                 </p>
                 {backupMessage && <p className="mb-4 text-success" role="status">{backupMessage}</p>}
                 {backupError && <p className="mb-4 text-danger" role="alert">{backupError}</p>}

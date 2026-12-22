@@ -397,7 +397,7 @@ def test_migration_0004_planning_and_notes_schema(tmp_path):
 
     with engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0010_market_rates"
+    assert version == "0011_savings_pockets"
     engine.dispose()
 
 
@@ -461,6 +461,17 @@ def test_multiple_budget_plans_single_active_disable_and_isolation(client):
         ("Travel Mode", True),
     ]
     assert client.get("/api/v1/planning/plan", headers=headers_a).json()["id"] == plan_b["id"]
+
+    # Enabling with a start date moves cycle 0; without one the date stays
+    plan_b_active_url = f"/api/v1/planning/plans/{plan_b['id']}/active"
+    fresh = client.patch(
+        plan_b_active_url, headers=headers_a, json={"is_active": True, "start_date": "2027-04-01"}
+    )
+    assert fresh.status_code == 200
+    assert fresh.json()["start_date"] == "2027-04-01"
+    assert fresh.json()["allocations"] == plan_b["allocations"]
+    kept = client.patch(plan_b_active_url, headers=headers_a, json={"is_active": True})
+    assert kept.json()["start_date"] == "2027-04-01"
 
     # Disabling Plan B keeps both saved plans with none active
     disable_b = client.patch(

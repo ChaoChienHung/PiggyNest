@@ -19,7 +19,7 @@ from app.models.market_rate import MarketRate
 from app.models.pending_transaction import PendingTransaction
 from app.models.notification import Notification
 from app.models.recurring_rule import RecurringRule, RecurringExecution
-from app.models.planning import MonthlyPlan, PlanAllocation, FinanceNote
+from app.models.planning import MonthlyPlan, PlanAllocation, FinanceNote, SavingsPocket, PocketChange
 
 # Format database URL properly
 db_url = settings.DATABASE_URL

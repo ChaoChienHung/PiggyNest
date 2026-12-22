@@ -24,7 +24,7 @@ export const FinanceNotes = () => {
                         <Plus size={16} aria-hidden="true" /> New Note
                     </button>
                     <Link to="/planning" className="btn btn-secondary">
-                        <Target size={16} aria-hidden="true" /> Budget Planning
+                        <Target size={16} aria-hidden="true" /> Financial Planning
                     </Link>
                 </div>
             </header>

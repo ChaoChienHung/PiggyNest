@@ -2448,6 +2448,15 @@ table tr:last-child td:last-child {
   justify-content: center;
 }
 
+/* Three choices do not fit side by side; the main one goes on top. */
+.confirm-modal-actions.is-stacked {
+  flex-direction: column-reverse;
+}
+
+.confirm-modal-actions.is-stacked .confirm-modal-btn {
+  padding-inline: 0.75rem;
+}
+
 .confirm-modal-btn {
   font-family: var(--font-main);
   font-size: 1.05rem;
@@ -3397,6 +3406,108 @@ table tr:last-child td:last-child {
 
 .utility-modal.plan-editor-dialog {
   width: min(960px, 100%);
+}
+
+.utility-modal.plan-editor-dialog.is-compact {
+  width: min(560px, 100%);
+}
+
+.savings-pockets {
+  padding: 1.25rem;
+}
+
+.savings-pockets-header,
+.savings-pocket-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.savings-pockets-header {
+  flex-wrap: wrap;
+}
+
+.savings-pockets-header > div {
+  flex: 1 1 16rem;
+}
+
+.savings-pockets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 1rem 2rem;
+  margin-top: 1.25rem;
+}
+
+.savings-pocket-bank ul {
+  list-style: none;
+  margin: 0.6rem 0;
+}
+
+.savings-pocket-bank li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--glass-border);
+}
+
+.savings-pocket-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.savings-pocket-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  white-space: nowrap;
+}
+
+.savings-pocket-edit {
+  padding: 0.4rem;
+}
+
+.savings-pocket-rest {
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--glass-border);
+}
+
+.savings-pockets .text-danger {
+  color: var(--danger);
+}
+
+.savings-pocket-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 1rem;
+}
+
+.savings-pocket-form > p {
+  grid-column: 1 / -1;
+}
+
+.savings-pocket-form .text-danger {
+  color: var(--danger);
+}
+
+@media (max-width: 480px) {
+  .plan-editor-dialog.is-compact .plan-editor-footer .btn {
+    padding-inline: 0.9rem;
+  }
+
+  .plan-editor-dialog.is-compact .plan-editor-footer {
+    gap: 0.5rem;
+  }
+}
+
+.planning-pocket-label {
+  display: block;
+  margin: 0.9rem 0 0.5rem;
+}
+
+.savings-pocket-delete {
+  margin-right: auto;
 }
 
 .plan-editor-dialog .utility-modal-body {

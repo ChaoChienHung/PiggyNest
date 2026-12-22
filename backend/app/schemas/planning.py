@@ -50,8 +50,8 @@ def _trim_name(value: str, label: str) -> str:
 
 
 class PlanAllocationIn(BaseModel):
-    """A cap ("at most", measured by categories) or a target ("at least", measured by transfers
-    into PiggyBanks), sized as a percentage of income or a fixed amount per item period.
+    """A cap ("at most", measured by categories) or a target ("at least", measured by the
+    balance of PiggyBanks or of savings pockets), sized as a percentage of income or a fixed amount per item period.
 
     ``period`` defaults to the plan's period when omitted.
     """
@@ -63,6 +63,7 @@ class PlanAllocationIn(BaseModel):
     amount: Optional[Decimal] = None
     categories: list[str] = Field(default_factory=list)
     piggy_bank_ids: list[int] = Field(default_factory=list)
+    pocket_ids: list[int] = Field(default_factory=list)
 
     @field_validator("name")
     @classmethod
@@ -101,9 +102,9 @@ class PlanAllocationIn(BaseModel):
                 cleaned.append(trimmed)
         return cleaned
 
-    @field_validator("piggy_bank_ids")
+    @field_validator("piggy_bank_ids", "pocket_ids")
     @classmethod
-    def validate_piggy_bank_ids(cls, values: list[int]) -> list[int]:
+    def validate_linked_ids(cls, values: list[int]) -> list[int]:
         return list(dict.fromkeys(values))
 
     @model_validator(mode="after")
@@ -111,11 +112,11 @@ class PlanAllocationIn(BaseModel):
         if (self.percentage is None) == (self.amount is None):
             raise ValueError(f"Allocation '{self.name}' needs exactly one of percentage or amount")
         if self.kind == "target":
-            if not self.piggy_bank_ids:
-                raise ValueError(f"Target '{self.name}' needs at least one PiggyBank to save into")
+            if bool(self.piggy_bank_ids) == bool(self.pocket_ids):
+                raise ValueError(f"Target '{self.name}' needs either PiggyBanks or savings pockets to save into")
             if self.categories:
                 raise ValueError(f"Target '{self.name}' is measured by PiggyBanks, not categories")
-        elif self.piggy_bank_ids:
+        elif self.piggy_bank_ids or self.pocket_ids:
             raise ValueError(f"Cap '{self.name}' is measured by categories, not PiggyBanks")
         return self
 
@@ -129,6 +130,7 @@ class PlanAllocationResponse(BaseModel):
     amount: Optional[float]
     categories: list[str]
     piggy_bank_ids: list[int]
+    pocket_ids: list[int]
     sort_order: int
 
 
@@ -181,6 +183,7 @@ class MonthlyPlanUpdate(BaseModel):
         seen_names: set[str] = set()
         seen_categories: dict[str, str] = {}
         seen_banks: dict[int, str] = {}
+        seen_pockets: dict[int, str] = {}
         for item in self.allocations:
             name_key = item.name.casefold()
             if name_key in seen_names:
@@ -195,11 +198,15 @@ class MonthlyPlanUpdate(BaseModel):
                     )
                 seen_categories[cat_key] = item.name
 
-            # A transfer must count for one target only.
+            # The same money must count for one target only.
             for bank_id in item.piggy_bank_ids:
                 if bank_id in seen_banks:
                     raise ValueError(f"A PiggyBank is already linked to '{seen_banks[bank_id]}'")
                 seen_banks[bank_id] = item.name
+            for pocket_id in item.pocket_ids:
+                if pocket_id in seen_pockets:
+                    raise ValueError(f"A savings pocket is already linked to '{seen_pockets[pocket_id]}'")
+                seen_pockets[pocket_id] = item.name
 
         return self
 
@@ -210,6 +217,8 @@ class MonthlyPlanCreate(MonthlyPlanUpdate):
 
 class PlanActiveUpdate(BaseModel):
     is_active: bool
+    # Optional new cycle 0, so a re-enabled plan does not carry the cycles it was disabled for.
+    start_date: Optional[date] = None
 
 
 class MonthlyPlanResponse(BaseModel):

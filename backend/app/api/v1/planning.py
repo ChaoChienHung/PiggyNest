@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 import json
 from typing import Optional
@@ -9,7 +10,7 @@ from app.api.deps import get_current_user
 from app.core.money import from_minor_units, to_minor_units
 from app.db.session import get_db
 from app.models.piggy_bank import PiggyBank
-from app.models.planning import MonthlyPlan, PlanAllocation
+from app.models.planning import MonthlyPlan, PlanAllocation, SavingsPocket
 from app.models.user import User
 from app.schemas.planning import (
     MonthlyPlanCreate,
@@ -27,15 +28,50 @@ def _utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def _user_bank_ids(db: Session, user: User) -> set[int]:
-    return {bank_id for (bank_id,) in db.query(PiggyBank.id).filter(PiggyBank.user_id == user.id)}
+@dataclass(frozen=True)
+class SavingsPlaces:
+    """What the user's targets may link to."""
+
+    bank_ids: set[int]
+    # Pocket id → the PiggyBank it is part of.
+    pocket_banks: dict[int, int]
 
 
-def _validate_target_banks(payload: MonthlyPlanUpdate, bank_ids: set[int]) -> None:
+def _user_places(db: Session, user: User) -> SavingsPlaces:
+    return SavingsPlaces(
+        bank_ids={bank_id for (bank_id,) in db.query(PiggyBank.id).filter(PiggyBank.user_id == user.id)},
+        pocket_banks={
+            pocket_id: bank_id
+            for pocket_id, bank_id in db.query(SavingsPocket.id, SavingsPocket.piggy_bank_id).filter(
+                SavingsPocket.user_id == user.id
+            )
+        },
+    )
+
+
+def pocket_bank_overlap(items: list[tuple[str, list[int], list[int]]], pocket_banks: dict[int, int]) -> Optional[str]:
+    """Name the target whose pocket sits in a PiggyBank that another target counts as a whole."""
+    whole_banks = {bank_id for _, bank_ids, _ in items for bank_id in bank_ids}
+    for name, _, pocket_ids in items:
+        if any(pocket_banks[pocket_id] in whole_banks for pocket_id in pocket_ids):
+            return name
+    return None
+
+
+def _validate_target_places(payload: MonthlyPlanUpdate, places: SavingsPlaces) -> None:
     for item in payload.allocations:
-        unknown = [bank_id for bank_id in item.piggy_bank_ids if bank_id not in bank_ids]
-        if unknown:
+        if any(bank_id not in places.bank_ids for bank_id in item.piggy_bank_ids):
             raise HTTPException(status_code=422, detail=f"Unknown PiggyBank for '{item.name}'")
+        if any(pocket_id not in places.pocket_banks for pocket_id in item.pocket_ids):
+            raise HTTPException(status_code=422, detail=f"Unknown savings pocket for '{item.name}'")
+    overlap = pocket_bank_overlap(
+        [(item.name, item.piggy_bank_ids, item.pocket_ids) for item in payload.allocations], places.pocket_banks
+    )
+    if overlap:
+        raise HTTPException(
+            status_code=422,
+            detail=f"'{overlap}' uses a pocket inside a PiggyBank that another target already counts as a whole",
+        )
 
 
 def _deactivate_other_plans(db: Session, user_id: int, exclude_plan_id: Optional[int] = None) -> None:
@@ -66,6 +102,7 @@ def _replace_allocations(db: Session, plan: MonthlyPlan, payload: MonthlyPlanUpd
                 amount_minor=to_minor_units(item.amount) if item.amount is not None else None,
                 categories_json=json.dumps(item.categories),
                 piggy_bank_ids_json=json.dumps(item.piggy_bank_ids),
+                pocket_ids_json=json.dumps(item.pocket_ids),
                 sort_order=idx,
             )
         )
@@ -82,8 +119,8 @@ def _get_owned_plan(db: Session, user_id: int, plan_id: int) -> MonthlyPlan:
     return plan
 
 
-def _serialize_plan(plan: MonthlyPlan, bank_ids: set[int]) -> MonthlyPlanResponse:
-    # PiggyBanks deleted after the plan was saved simply drop out of a target's list.
+def _serialize_plan(plan: MonthlyPlan, places: SavingsPlaces) -> MonthlyPlanResponse:
+    # PiggyBanks and pockets deleted after the plan was saved simply drop out of a target's list.
     allocations = [
         PlanAllocationResponse(
             id=item.id,
@@ -94,7 +131,10 @@ def _serialize_plan(plan: MonthlyPlan, bank_ids: set[int]) -> MonthlyPlanRespons
             amount=from_minor_units(item.amount_minor) if item.amount_minor is not None else None,
             categories=json.loads(item.categories_json or "[]"),
             piggy_bank_ids=[
-                bank_id for bank_id in json.loads(item.piggy_bank_ids_json or "[]") if bank_id in bank_ids
+                bank_id for bank_id in json.loads(item.piggy_bank_ids_json or "[]") if bank_id in places.bank_ids
+            ],
+            pocket_ids=[
+                pocket_id for pocket_id in json.loads(item.pocket_ids_json or "[]") if pocket_id in places.pocket_banks
             ],
             sort_order=item.sort_order,
         )
@@ -154,7 +194,7 @@ def get_monthly_plan(
             allocations=[],
             updated_at=None,
         )
-    return _serialize_plan(plan, _user_bank_ids(db, current_user))
+    return _serialize_plan(plan, _user_places(db, current_user))
 
 
 @router.put("/plan", response_model=MonthlyPlanResponse)
@@ -164,8 +204,8 @@ def upsert_monthly_plan(
     current_user: User = Depends(get_current_user),
 ):
     """Create or replace the authenticated user's current plan."""
-    bank_ids = _user_bank_ids(db, current_user)
-    _validate_target_banks(payload, bank_ids)
+    places = _user_places(db, current_user)
+    _validate_target_places(payload, places)
 
     now = _utc_now_naive()
     manual_income_minor = (
@@ -207,7 +247,7 @@ def upsert_monthly_plan(
     _replace_allocations(db, plan, payload)
     db.commit()
     db.refresh(plan)
-    return _serialize_plan(plan, bank_ids)
+    return _serialize_plan(plan, places)
 
 
 @router.get("/plans", response_model=list[MonthlyPlanResponse])
@@ -215,15 +255,15 @@ def list_plans(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """List all saved budget plans owned by the authenticated user."""
-    bank_ids = _user_bank_ids(db, current_user)
+    """List all saved financial plans owned by the authenticated user."""
+    places = _user_places(db, current_user)
     plans = (
         db.query(MonthlyPlan)
         .filter(MonthlyPlan.user_id == current_user.id)
         .order_by(MonthlyPlan.id.asc())
         .all()
     )
-    return [_serialize_plan(plan, bank_ids) for plan in plans]
+    return [_serialize_plan(plan, places) for plan in plans]
 
 
 @router.post("/plans", response_model=MonthlyPlanResponse, status_code=status.HTTP_201_CREATED)
@@ -232,9 +272,9 @@ def create_plan(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Create a new saved budget plan, optionally activating it exclusively."""
-    bank_ids = _user_bank_ids(db, current_user)
-    _validate_target_banks(payload, bank_ids)
+    """Create a new saved financial plan, optionally activating it exclusively."""
+    places = _user_places(db, current_user)
+    _validate_target_places(payload, places)
 
     if payload.is_active:
         _deactivate_other_plans(db, current_user.id)
@@ -259,7 +299,7 @@ def create_plan(
     _replace_allocations(db, plan, payload)
     db.commit()
     db.refresh(plan)
-    return _serialize_plan(plan, bank_ids)
+    return _serialize_plan(plan, places)
 
 
 @router.put("/plans/{plan_id}", response_model=MonthlyPlanResponse)
@@ -269,10 +309,10 @@ def update_plan(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Update a specific saved budget plan owned by the authenticated user."""
+    """Update a specific saved financial plan owned by the authenticated user."""
     plan = _get_owned_plan(db, current_user.id, plan_id)
-    bank_ids = _user_bank_ids(db, current_user)
-    _validate_target_banks(payload, bank_ids)
+    places = _user_places(db, current_user)
+    _validate_target_places(payload, places)
 
     if payload.is_active is True:
         _deactivate_other_plans(db, current_user.id, exclude_plan_id=plan.id)
@@ -294,7 +334,7 @@ def update_plan(
     _replace_allocations(db, plan, payload)
     db.commit()
     db.refresh(plan)
-    return _serialize_plan(plan, bank_ids)
+    return _serialize_plan(plan, places)
 
 
 @router.patch("/plans/{plan_id}/active", response_model=MonthlyPlanResponse)
@@ -311,10 +351,12 @@ def set_plan_active(
         plan.is_active = True
     else:
         plan.is_active = False
+    if payload.start_date is not None:
+        plan.start_date = payload.start_date
     plan.updated_at = _utc_now_naive()
     db.commit()
     db.refresh(plan)
-    return _serialize_plan(plan, _user_bank_ids(db, current_user))
+    return _serialize_plan(plan, _user_places(db, current_user))
 
 
 @router.delete("/plans/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -323,7 +365,7 @@ def delete_plan(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Delete a saved budget plan and its allocations."""
+    """Delete a saved financial plan and its allocations."""
     plan = _get_owned_plan(db, current_user.id, plan_id)
     db.delete(plan)
     db.commit()

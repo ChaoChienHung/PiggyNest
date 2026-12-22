@@ -105,7 +105,7 @@ export const PlanBudgetReport = ({ report, currency, hidden, sinceLabel, through
                                 </span>
                                 {item.kind === 'target' ? (
                                     <strong className={item.remaining > 0 ? (item.status === 'behind' ? 'text-danger' : '') : 'text-success'}>
-                                        {item.remaining > 0 ? `${money(item.remaining)} to go` : 'Met'}
+                                        {item.remaining > 0 ? `${money(item.remaining)} to go` : item.ahead > 0 ? `${money(item.ahead)} ahead` : 'Met'}
                                     </strong>
                                 ) : (
                                     <strong className={item.remaining < 0 ? 'text-danger' : 'text-success'}>

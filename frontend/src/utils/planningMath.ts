@@ -1,3 +1,4 @@
+import type { PocketChangeEntry } from './pockets.ts';
 import type { AllocationKind, MonthlyPlan, PlanAllocation, PlanPeriod } from '../types';
 import { isMoneyFlow, type ConvertedEntry } from './ledgerAnalytics.ts';
 
@@ -126,6 +127,7 @@ export interface ItemReport {
     fixedAmount: number | null;
     categories: string[];
     piggyBankIds: number[];
+    pocketIds: number[];
     /** The item's own cycle that contains the report date. */
     itemCycleStart: string;
     itemCycleEndExclusive: string;
@@ -133,15 +135,17 @@ export interface ItemReport {
     cycleBudget: number;
     /**
      * Cap: unspent (positive) or overspent (negative) balance carried from earlier cycles.
-     * Target: shortfall (≥ 0) still owed from earlier cycles; surplus never carries.
+     * Target: shortfall (positive) or extra savings (negative) carried from earlier cycles.
      */
     carryIn: number;
-    /** Cap: what may be spent this cycle. Target: what must be saved this cycle. */
+    /** Cap: what may be spent this cycle. Target: what must be saved this cycle (≥ 0). */
     available: number;
-    /** Cap: spent in the linked categories. Target: net transfers into the linked PiggyBanks. */
+    /** Cap: spent in the linked categories. Target: how much the linked PiggyBanks' balance, or the linked pockets, changed. */
     cycleActual: number;
     /** Cap: available − spent (negative = over). Target: still to save this cycle (≥ 0). */
     remaining: number;
+    /** Target: saved beyond everything required so far, which lowers later cycles (≥ 0). Caps: 0. */
+    ahead: number;
     cumulativeBudget: number;
     cumulativeActual: number;
     utilizationPct: number | null;
@@ -198,8 +202,9 @@ const categoryKey = (category: string | undefined | null) => (category?.trim() |
  * Each item runs its own cycles (its period, counted from the same start date):
  * - cap: each cycle adds its budget, spending in the linked categories subtracts, and the
  *   balance (surplus or overspend) carries into the next cycle;
- * - target: each cycle adds its target, net transfers into the linked PiggyBanks from PiggyBanks
- *   outside the item count as saved, a shortfall carries forward and a surplus does not.
+ * - target: each cycle adds its target, the change in the linked PiggyBanks' total balance (everything
+ *   in minus everything out) counts as saved, or the pockets' adjustments when it follows savings
+ *   pockets instead, and a shortfall or surplus carries into the next cycle.
  * A percentage item's budget is its share of the income base of the plan cycle its own cycle starts in,
  * converted to the item's period.
  */
@@ -208,6 +213,7 @@ export const computePlanReport = (
     plan: MonthlyPlan,
     cycleIndex: number,
     today?: string,
+    pocketChanges: PocketChangeEntry[] = [],
 ): PlanReport => {
     const { start_date: start, period } = plan;
     const planEnd = cycleStart(start, period, Math.max(0, cycleIndex) + 1);
@@ -279,10 +285,18 @@ export const computePlanReport = (
                 actuals[cycleIndexFor(start, ownPeriod, entry.day)] += -entry.amount;
             }
         } else {
+            const pockets = new Set(item.pocket_ids ?? []);
+            for (const change of pocketChanges) {
+                if (!pockets.has(change.pocketId) || count <= 0 || change.day < start || change.day > asOf) continue;
+                actuals[cycleIndexFor(start, ownPeriod, change.day)] += change.amount;
+            }
             const banks = new Set(item.piggy_bank_ids ?? []);
             for (const entry of counted) {
-                if (entry.transaction.type !== 'transfer' || !banks.has(entry.transaction.piggy_bank_id)) continue;
-                const legs = transferBanks.get(entry.transaction.transaction_id) ?? [];
+                if (!banks.has(entry.transaction.piggy_bank_id)) continue;
+                // Moving money between the item's own PiggyBanks saves nothing, even across currencies.
+                const legs = entry.transaction.type === 'transfer'
+                    ? transferBanks.get(entry.transaction.transaction_id) ?? []
+                    : [];
                 const internal = legs.length > 1 && legs.every(bankId => banks.has(bankId));
                 if (internal) continue;
                 actuals[cycleIndexFor(start, ownPeriod, entry.day)] += entry.amount;
@@ -297,6 +311,7 @@ export const computePlanReport = (
         let carryIn: number;
         let available: number;
         let remaining: number;
+        let ahead = 0;
         let status: AllocationStatus;
         if (kind === 'cap') {
             carryIn = (cumulativeBudget - cycleBudget) - (cumulativeActual - cycleActual);
@@ -304,12 +319,13 @@ export const computePlanReport = (
             remaining = available - cycleActual;
             status = count > 0 ? capStatus(available, cycleActual) : 'ok';
         } else {
-            let owed = 0;
-            for (let k = 0; k < count - 1; k += 1) owed = Math.max(0, owed + budgets[k] - actuals[k]);
-            carryIn = owed;
-            available = owed + cycleBudget;
-            remaining = Math.max(0, available - cycleActual);
-            status = count <= 0 ? 'pending' : cycleActual >= available ? 'met' : owed > 0.005 ? 'behind' : 'pending';
+            carryIn = (cumulativeBudget - cycleBudget) - (cumulativeActual - cycleActual);
+            available = Math.max(0, carryIn + cycleBudget);
+            // Measured on the totals, so taking savings back out uses up the surplus first.
+            const balance = cumulativeBudget - cumulativeActual;
+            remaining = Math.max(0, balance);
+            ahead = Math.max(0, -balance);
+            status = count <= 0 ? 'pending' : balance <= 0.005 ? 'met' : carryIn > 0.005 ? 'behind' : 'pending';
         }
 
         const ownStart = cycleStart(start, ownPeriod, Math.max(0, currentIndex));
@@ -321,6 +337,7 @@ export const computePlanReport = (
             fixedAmount: item.amount,
             categories: item.categories,
             piggyBankIds: item.piggy_bank_ids ?? [],
+            pocketIds: item.pocket_ids ?? [],
             itemCycleStart: ownStart,
             itemCycleEndExclusive: cycleStart(start, ownPeriod, Math.max(0, currentIndex) + 1),
             cycleBudget: round2(cycleBudget),
@@ -328,6 +345,7 @@ export const computePlanReport = (
             available: round2(available),
             cycleActual: round2(cycleActual),
             remaining: round2(remaining),
+            ahead: round2(ahead),
             cumulativeBudget: round2(cumulativeBudget),
             cumulativeActual: round2(cumulativeActual),
             utilizationPct: available > 0 ? round2((cycleActual / available) * 100) : null,

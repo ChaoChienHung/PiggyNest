@@ -227,7 +227,7 @@ const targetEntries = [
     // Cycle 1 (target 15,000 + 3,000 owed): saves 20,000, withdraws 1,000
     ...transfer('t4', 1, 2, 20000, '2027-02-26T09:00:00'),
     ...transfer('t5', 3, 1, 1000, '2027-03-05T09:00:00'),
-    // Cycle 2: nothing yet; the 1,000 surplus from cycle 1 does not lower the target
+    // Cycle 2: nothing yet; the 1,000 surplus from cycle 1 lowers the target
 ];
 const t0 = computePlanReport(targetEntries, targetPlan, 0).items[0];
 assert.equal(t0.kind, 'target');
@@ -241,12 +241,47 @@ assert.equal(t1.cycleActual, 19000);
 assert.equal(t1.remaining, 0);
 assert.equal(t1.status, 'met');
 const t2 = computePlanReport(targetEntries, targetPlan, 2).items[0];
-assert.equal(t2.carryIn, 0);
-assert.equal(t2.available, 15000);
+assert.equal(t1.ahead, 1000);
+assert.equal(t2.carryIn, -1000);
+assert.equal(t2.available, 14000);
+assert.equal(t2.ahead, 0);
 assert.equal(t2.cumulativeActual, 31000);
 const t2Report = computePlanReport(targetEntries, targetPlan, 2);
-assert.equal(t2Report.targetToGo, 15000);
+assert.equal(t2Report.targetToGo, 14000);
 assert.equal(t2Report.cycleSpending, 0); // transfers are never spending
+// A surplus larger than the next target covers it whole and keeps carrying
+const lumpEntries = transfer('l1', 1, 2, 40000, '2027-01-26T09:00:00');
+const covered = computePlanReport(lumpEntries, targetPlan, 1).items[0];
+assert.equal(covered.carryIn, -25000);
+assert.equal(covered.available, 0);
+assert.equal(covered.remaining, 0);
+assert.equal(covered.ahead, 10000);
+assert.equal(covered.status, 'met');
+assert.equal(computePlanReport(lumpEntries, targetPlan, 2).items[0].available, 5000);
+// Taking savings back out uses up the surplus before anything is owed again
+const withdrawn = computePlanReport(
+    [...lumpEntries, ...transfer('l2', 2, 1, 12000, '2027-02-26T09:00:00')], targetPlan, 1,
+).items[0];
+assert.equal(withdrawn.remaining, 2000);
+assert.equal(withdrawn.status, 'pending');
+// Saved is the change in the linked balance: pay in, spending out, and money moved in or out
+const flow = (bankId, amount, type, date) => ({
+    bank: banks[bankId],
+    day: date.slice(0, 10),
+    amount,
+    transaction: { transaction_id: `entry:${nextId}`, id: nextId++, piggy_bank_id: bankId, amount, type, category: 'Any', date },
+});
+const balanceItem = computePlanReport([
+    flow(2, 30000, 'income', '2027-01-26T09:00:00'),
+    flow(2, -8000, 'expense', '2027-01-27T09:00:00'),
+    flow(3, 1000, 'transfer_in', '2027-01-28T09:00:00'),
+    flow(3, -500, 'transfer_out', '2027-01-28T09:00:00'),
+    flow(1, 9000, 'income', '2027-01-28T09:00:00'), // not linked
+    ...transfer('b1', 2, 3, 4000, '2027-01-29T09:00:00'), // between linked PiggyBanks
+    ...transfer('b2', 2, 1, 2500, '2027-01-30T09:00:00'),
+], targetPlan, 0).items[0];
+assert.equal(balanceItem.cycleActual, 20000);
+assert.equal(balanceItem.ahead, 5000);
 // Falling behind: a later cycle with a carried shortfall is "behind"
 const behind = computePlanReport(targetEntries.slice(0, 2), targetPlan, 1).items[0];
 assert.equal(behind.carryIn, 5000);

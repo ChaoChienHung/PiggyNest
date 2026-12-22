@@ -34,7 +34,7 @@ export const FloatingTools = ({ bankId }: FloatingToolsProps) => {
         onKeyDown={event => { if (event.key === 'Escape') { setOpen(false); triggerRef.current?.focus(); } }}>
         <div className="floating-tools-actions" id="floating-tools-actions">
             <Link to="/planning" state={{ from: backTarget }}
-                className="floating-tools-action" aria-label="Budget Planning" title="Budget Planning" onClick={() => setOpen(false)}>
+                className="floating-tools-action" aria-label="Financial Planning" title="Financial Planning" onClick={() => setOpen(false)}>
                 <Target size={23} aria-hidden="true" />
             </Link>
             {pathname !== '/notes' && (

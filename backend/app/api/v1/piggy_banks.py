@@ -10,6 +10,7 @@ from app.models.user import User
 from app.models.transaction import Transaction
 from app.models.piggy_bank import PiggyBank
 from app.models.pending_transaction import PendingTransaction
+from app.models.planning import SavingsPocket
 from app.models.recurring_rule import RecurringRule
 from app.domain.recurring import process_due_recurring_rules
 from app.domain.transfer_links import legacy_transfer_pairs
@@ -106,6 +107,8 @@ def delete_piggy_bank_api(
             if counterpart is not None:
                 db.delete(counterpart)
     db.query(PendingTransaction).filter(PendingTransaction.piggy_bank_id == pb_id).delete()
+    for pocket in db.query(SavingsPocket).filter(SavingsPocket.piggy_bank_id == pb_id).all():
+        db.delete(pocket)
     for rule in db.query(RecurringRule).filter(RecurringRule.piggy_bank_id == pb_id).all():
         db.query(Transaction).filter(Transaction.recurring_rule_id == rule.id).update(
             {Transaction.recurring_rule_id: None}

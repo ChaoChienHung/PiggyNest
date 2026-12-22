@@ -15,6 +15,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.api.v1.planning import pocket_bank_overlap
 from app.core.money import from_minor_units, to_minor_units
 from app.db.session import get_db
 from app.domain.category_names import canonical_category
@@ -22,7 +23,7 @@ from app.domain.piggy_banks import NAME_PATTERN
 from app.domain.transfer_links import legacy_transfer_pairs
 from app.models.category import Category
 from app.models.piggy_bank import PiggyBank
-from app.models.planning import FinanceNote, MonthlyPlan, PlanAllocation
+from app.models.planning import FinanceNote, MonthlyPlan, PlanAllocation, PocketChange, SavingsPocket
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.planning import HUNDRED, SHARE_TOLERANCE, convert_period_amount
@@ -48,7 +49,10 @@ PLAN_ITEM_HEADERS = (
     "amount",
     "categories_json",
     "piggy_bank_ids_json",
+    "pocket_ids_json",
 )
+POCKET_HEADERS = ("pocket_id", "bank_id", "name", "starting_amount", "goal")
+POCKET_CHANGE_HEADERS = ("pocket_id", "day", "amount")
 NOTE_HEADERS = ("note_id", "title", "content", "is_pinned")
 
 VALID_PERIODS = {"daily", "weekly", "monthly", "yearly"}
@@ -92,6 +96,10 @@ def export_account(
     categories = db.query(Category).filter(Category.user_id == current_user.id).order_by(Category.name).all()
     plans = db.query(MonthlyPlan).filter(MonthlyPlan.user_id == current_user.id).order_by(MonthlyPlan.id).all()
     notes = db.query(FinanceNote).filter(FinanceNote.user_id == current_user.id).order_by(FinanceNote.id).all()
+    pockets = (
+        db.query(SavingsPocket).filter(SavingsPocket.user_id == current_user.id).order_by(SavingsPocket.id).all()
+    )
+    pocket_id_set = {pocket.id for pocket in pockets}
     legacy_groups = _legacy_transfer_groups(transactions, banks)
 
     workbook = Workbook()
@@ -131,7 +139,27 @@ def export_account(
     for category in categories:
         _text_cell(category_sheet, category_sheet.max_row + 1, 1, category.name)
 
-    plan_sheet = workbook.create_sheet("Budget Plans")
+    pocket_sheet = workbook.create_sheet("Savings Pockets")
+    pocket_sheet.append(POCKET_HEADERS)
+    pocket_sheet.freeze_panes = "A2"
+    change_sheet = workbook.create_sheet("Pocket Changes")
+    change_sheet.append(POCKET_CHANGE_HEADERS)
+    change_sheet.freeze_panes = "A2"
+    for pocket in pockets:
+        row = pocket_sheet.max_row + 1
+        pocket_sheet.cell(row, 1, pocket.id)
+        pocket_sheet.cell(row, 2, pocket.piggy_bank_id)
+        _text_cell(pocket_sheet, row, 3, pocket.name)
+        pocket_sheet.cell(row, 4, from_minor_units(pocket.initial_minor))
+        if pocket.goal_minor is not None:
+            pocket_sheet.cell(row, 5, from_minor_units(pocket.goal_minor))
+        for change in pocket.changes:
+            row = change_sheet.max_row + 1
+            change_sheet.cell(row, 1, pocket.id)
+            _text_cell(change_sheet, row, 2, change.day.isoformat())
+            change_sheet.cell(row, 3, from_minor_units(change.amount_minor))
+
+    plan_sheet = workbook.create_sheet("Financial Plans")
     plan_sheet.append(PLAN_HEADERS)
     plan_sheet.freeze_panes = "A2"
     for plan in plans:
@@ -165,6 +193,10 @@ def export_account(
                 plan_item_sheet.cell(row, 7, from_minor_units(item.amount_minor))
             _text_cell(plan_item_sheet, row, 8, item.categories_json or "[]")
             _text_cell(plan_item_sheet, row, 9, json.dumps(piggy_bank_ids))
+            pocket_ids = [
+                pocket_id for pocket_id in json.loads(item.pocket_ids_json or "[]") if pocket_id in pocket_id_set
+            ]
+            _text_cell(plan_item_sheet, row, 10, json.dumps(pocket_ids))
 
     note_sheet = workbook.create_sheet("Finance Notes")
     note_sheet.append(NOTE_HEADERS)
@@ -277,49 +309,96 @@ def _rows(workbook, name, headers):
             yield cells[0].row, values
 
 
-def _parse_plans(workbook, banks):
-    if "Plan Items" in workbook and "Budget Plans" not in workbook:
-        _fail("Plan Items sheet requires Budget Plans sheet")
-    if "Budget Plans" not in workbook:
+def _amount_minor(value, label, *, minimum=None):
+    amount = _decimal_number(value, label)
+    if amount is None or (minimum is not None and amount < minimum):
+        _fail(f"{label} is invalid")
+    try:
+        return to_minor_units(amount)
+    except ValueError:
+        _fail(f"{label} must have at most two decimal places")
+
+
+def _parse_pockets(workbook, banks):
+    if "Savings Pockets" not in workbook:
+        if "Pocket Changes" in workbook:
+            _fail("Pocket Changes sheet requires Savings Pockets sheet")
+        return {}
+    pockets = {}
+    seen_names = set()
+    for row, values in _rows(workbook, "Savings Pockets", POCKET_HEADERS):
+        label = f"Savings Pockets row {row}"
+        pocket_id = _id(values[0], f"{label} pocket_id")
+        bank_id = _id(values[1], f"{label} bank_id")
+        name = _trimmed_name(values[2], f"{label} name", 100)
+        if pocket_id in pockets or bank_id not in banks or (bank_id, name.casefold()) in seen_names:
+            _fail(f"Duplicate pocket or unknown piggy bank in {label}")
+        seen_names.add((bank_id, name.casefold()))
+        goal_minor = None if values[4] is None else _amount_minor(values[4], f"{label} goal", minimum=Decimal("0.01"))
+        pockets[pocket_id] = {
+            "bank_id": bank_id,
+            "name": name,
+            "initial_minor": _amount_minor(values[3], f"{label} starting_amount", minimum=Decimal("0")),
+            "goal_minor": goal_minor,
+            "changes": {},
+        }
+    if "Pocket Changes" in workbook:
+        for row, values in _rows(workbook, "Pocket Changes", POCKET_CHANGE_HEADERS):
+            label = f"Pocket Changes row {row}"
+            pocket_id = _id(values[0], f"{label} pocket_id")
+            day = _parse_iso_date(values[1], f"{label} day")
+            if pocket_id not in pockets or day in pockets[pocket_id]["changes"]:
+                _fail(f"Duplicate day or unknown pocket in {label}")
+            pockets[pocket_id]["changes"][day] = _amount_minor(values[2], f"{label} amount")
+    for pocket in pockets.values():
+        if pocket["initial_minor"] + sum(pocket["changes"].values()) < 0:
+            _fail(f"Savings pocket '{pocket['name']}' cannot hold a negative amount")
+    return pockets
+
+
+def _parse_plans(workbook, banks, pockets):
+    if "Plan Items" in workbook and "Financial Plans" not in workbook:
+        _fail("Plan Items sheet requires Financial Plans sheet")
+    if "Financial Plans" not in workbook:
         return []
 
     plans = {}
     active_count = 0
-    for row, values in _rows(workbook, "Budget Plans", PLAN_HEADERS):
-        plan_id = _id(values[0], f"Budget Plans row {row} plan_id")
+    for row, values in _rows(workbook, "Financial Plans", PLAN_HEADERS):
+        plan_id = _id(values[0], f"Financial Plans row {row} plan_id")
         if plan_id in plans:
-            _fail(f"Duplicate plan_id in Budget Plans row {row}")
-        name = _trimmed_name(values[1], f"Budget Plans row {row} name", 100)
-        period = _string(values[2], f"Budget Plans row {row} period", 20, True)
+            _fail(f"Duplicate plan_id in Financial Plans row {row}")
+        name = _trimmed_name(values[1], f"Financial Plans row {row} name", 100)
+        period = _string(values[2], f"Financial Plans row {row} period", 20, True)
         if period not in VALID_PERIODS:
-            _fail(f"Invalid period in Budget Plans row {row}")
-        start_date = _parse_iso_date(values[3], f"Budget Plans row {row} start_date")
-        income_mode = _string(values[4], f"Budget Plans row {row} income_mode", 20, True)
+            _fail(f"Invalid period in Financial Plans row {row}")
+        start_date = _parse_iso_date(values[3], f"Financial Plans row {row} start_date")
+        income_mode = _string(values[4], f"Financial Plans row {row} income_mode", 20, True)
         if income_mode not in VALID_INCOME_MODES:
-            _fail(f"Invalid income_mode in Budget Plans row {row}")
+            _fail(f"Invalid income_mode in Financial Plans row {row}")
 
-        manual_income = _decimal_number(values[5], f"Budget Plans row {row} manual_income")
+        manual_income = _decimal_number(values[5], f"Financial Plans row {row} manual_income")
         manual_income_minor = None
         if income_mode == "manual":
             if manual_income is None or manual_income <= Decimal("0"):
-                _fail(f"Budget Plans row {row} manual_income must be positive when income_mode is manual")
+                _fail(f"Financial Plans row {row} manual_income must be positive when income_mode is manual")
             try:
                 manual_income_minor = to_minor_units(manual_income)
             except ValueError:
-                _fail(f"Budget Plans row {row} manual_income must have at most two decimal places")
+                _fail(f"Financial Plans row {row} manual_income must have at most two decimal places")
         elif manual_income is not None:
             if manual_income < Decimal("0"):
-                _fail(f"Budget Plans row {row} manual_income cannot be negative")
+                _fail(f"Financial Plans row {row} manual_income cannot be negative")
             try:
                 manual_income_minor = to_minor_units(manual_income)
             except ValueError:
-                _fail(f"Budget Plans row {row} manual_income must have at most two decimal places")
+                _fail(f"Financial Plans row {row} manual_income must have at most two decimal places")
 
-        is_active = _bool(values[6], f"Budget Plans row {row} is_active")
+        is_active = _bool(values[6], f"Financial Plans row {row} is_active")
         if is_active:
             active_count += 1
             if active_count > 1:
-                _fail("At most one budget plan can be active in a backup")
+                _fail("At most one financial plan can be active in a backup")
 
         plans[plan_id] = {
             "name": name,
@@ -386,13 +465,21 @@ def _parse_plans(workbook, banks):
                 if bid not in piggy_bank_ids:
                     piggy_bank_ids.append(bid)
 
+            pocket_ids = []
+            for raw_pid in _json_list(values[9], f"Plan Items row {row} pocket_ids_json"):
+                pid = _id(raw_pid, f"Plan Items row {row} pocket_id")
+                if pid not in pockets:
+                    _fail(f"Unknown savings pocket in Plan Items row {row}")
+                if pid not in pocket_ids:
+                    pocket_ids.append(pid)
+
             if kind == "target":
-                if not piggy_bank_ids:
-                    _fail(f"Target in Plan Items row {row} needs at least one PiggyBank")
+                if bool(piggy_bank_ids) == bool(pocket_ids):
+                    _fail(f"Target in Plan Items row {row} needs at least one PiggyBank or savings pocket, not both")
                 if categories:
                     _fail(f"Target in Plan Items row {row} cannot link categories")
-            elif piggy_bank_ids:
-                _fail(f"Cap in Plan Items row {row} cannot link PiggyBanks")
+            elif piggy_bank_ids or pocket_ids:
+                _fail(f"Cap in Plan Items row {row} cannot link PiggyBanks or savings pockets")
 
             plans[plan_id]["items"].append({
                 "sort_order": sort_order,
@@ -405,6 +492,7 @@ def _parse_plans(workbook, banks):
                 "amount_minor": amount_minor,
                 "categories": categories,
                 "piggy_bank_ids": piggy_bank_ids,
+                "pocket_ids": pocket_ids,
             })
 
     for plan in plans.values():
@@ -414,6 +502,7 @@ def _parse_plans(workbook, banks):
         seen_names = set()
         seen_categories = set()
         seen_banks = set()
+        seen_pockets = set()
         for item in items:
             name_key = item["name"].casefold()
             if name_key in seen_names:
@@ -431,6 +520,11 @@ def _parse_plans(workbook, banks):
                     _fail(f"PiggyBank {bid} is linked to multiple targets in plan '{plan['name']}'")
                 seen_banks.add(bid)
 
+            for pid in item["pocket_ids"]:
+                if pid in seen_pockets:
+                    _fail(f"Savings pocket {pid} is linked to multiple targets in plan '{plan['name']}'")
+                seen_pockets.add(pid)
+
             if item["percentage"] is not None:
                 total_pct += item["percentage"]
             elif item["amount"] is not None:
@@ -438,6 +532,13 @@ def _parse_plans(workbook, banks):
                     _fail(f"Fixed-amount item '{item['name']}' in plan '{plan['name']}' requires manual income")
                 per_plan_period = convert_period_amount(item["amount"], item["period"], plan["period"])
                 total_pct += per_plan_period * HUNDRED / plan["manual_income"]
+
+        overlap = pocket_bank_overlap(
+            [(item["name"], item["piggy_bank_ids"], item["pocket_ids"]) for item in items],
+            {pid: pocket["bank_id"] for pid, pocket in pockets.items()},
+        )
+        if overlap:
+            _fail(f"Item '{overlap}' in plan '{plan['name']}' counts money another target already counts")
 
         if total_pct > HUNDRED + SHARE_TOLERANCE:
             _fail(f"Allocations in plan '{plan['name']}' exceed 100% of income")
@@ -560,9 +661,10 @@ def _parse(workbook):
             # Old spellings such as Other/Others collapse into one category.
             categories.add(canonical_category(name))
 
-    plans = _parse_plans(workbook, banks)
+    pockets = _parse_pockets(workbook, banks)
+    plans = _parse_plans(workbook, banks, pockets)
     notes = _parse_notes(workbook)
-    return banks, transactions, categories, plans, notes
+    return banks, transactions, categories, pockets, plans, notes
 
 
 @router.post("/import")
@@ -578,7 +680,7 @@ async def import_account(
         _fail("File exceeds 10 MB limit")
     try:
         workbook = load_workbook(BytesIO(data), read_only=True, data_only=False)
-        banks, transactions, categories, plans, notes = _parse(workbook)
+        banks, transactions, categories, pockets, plans, notes = _parse(workbook)
         workbook.close()
     except (InvalidFileException, BadZipFile, OSError, ValueError, KeyError, IndexError) as exc:
         _fail(f"Invalid Excel file: {exc}")
@@ -612,6 +714,20 @@ async def import_account(
         for name in new_categories:
             db.add(Category(user_id=current_user.id, name=name))
 
+        pocket_ids = {}
+        for old_id, data in pockets.items():
+            pocket = SavingsPocket(
+                user_id=current_user.id,
+                piggy_bank_id=bank_ids[data["bank_id"]],
+                name=data["name"],
+                initial_minor=data["initial_minor"],
+                goal_minor=data["goal_minor"],
+                changes=[PocketChange(day=day, amount_minor=amount) for day, amount in data["changes"].items()],
+            )
+            db.add(pocket)
+            db.flush()
+            pocket_ids[old_id] = pocket.id
+
         has_active_plan = (
             db.query(MonthlyPlan.id)
             .filter(MonthlyPlan.user_id == current_user.id, MonthlyPlan.is_active.is_(True))
@@ -643,6 +759,7 @@ async def import_account(
                     amount_minor=item["amount_minor"],
                     categories_json=json.dumps(item["categories"]),
                     piggy_bank_ids_json=json.dumps([bank_ids[bid] for bid in item["piggy_bank_ids"]]),
+                    pocket_ids_json=json.dumps([pocket_ids[pid] for pid in item["pocket_ids"]]),
                     sort_order=idx,
                 ))
 
@@ -662,6 +779,7 @@ async def import_account(
         "piggy_banks_imported": len(banks),
         "transactions_imported": len(transactions),
         "categories_imported": len(new_categories),
+        "pockets_imported": len(pockets),
         "plans_imported": len(plans),
         "notes_imported": len(notes),
     }

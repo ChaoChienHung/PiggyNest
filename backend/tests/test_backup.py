@@ -42,7 +42,9 @@ def test_export_import_round_trip_and_transfer_pair(client):
         "Piggy Banks",
         "Transactions",
         "Categories",
-        "Budget Plans",
+        "Savings Pockets",
+        "Pocket Changes",
+        "Financial Plans",
         "Plan Items",
         "Finance Notes",
     ]
@@ -59,6 +61,7 @@ def test_export_import_round_trip_and_transfer_pair(client):
         "piggy_banks_imported": 2,
         "transactions_imported": 3,
         "categories_imported": 1,
+        "pockets_imported": 0,
         "plans_imported": 0,
         "notes_imported": 0,
     }
@@ -262,6 +265,7 @@ def test_full_backup_round_trip_with_plans_notes_and_active_preservation(client)
         "piggy_banks_imported": 2,
         "transactions_imported": 3,
         "categories_imported": 0,
+        "pockets_imported": 0,
         "plans_imported": 2,
         "notes_imported": 2,
     }
@@ -296,7 +300,7 @@ def test_legacy_three_sheet_backup_still_imports(client):
         "type": "income", "amount": 50, "category": "Salary",
     })
     wb = load_workbook(BytesIO(client.get("/api/v1/backup/export", headers=source).content))
-    for sheet_name in ("Budget Plans", "Plan Items", "Finance Notes"):
+    for sheet_name in ("Savings Pockets", "Pocket Changes", "Financial Plans", "Plan Items", "Finance Notes"):
         del wb[sheet_name]
     out = BytesIO()
     wb.save(out)
@@ -352,7 +356,7 @@ def test_import_rejects_invalid_plan_atomically(client):
 
     # Case 2: two active plans inside one workbook
     wb2 = load_workbook(BytesIO(raw))
-    wb2["Budget Plans"]["G3"] = True
+    wb2["Financial Plans"]["G3"] = True
     out2 = BytesIO()
     wb2.save(out2)
     assert upload(client, target, out2.getvalue()).status_code == 400
@@ -483,6 +487,7 @@ def test_export_import_double_round_trip_preserves_all_data_and_balances(client)
         "piggy_banks_imported": 3,
         "transactions_imported": 9,
         "categories_imported": 3,
+        "pockets_imported": 0,
         "plans_imported": 2,
         "notes_imported": 2,
     }
@@ -496,6 +501,7 @@ def test_export_import_double_round_trip_preserves_all_data_and_balances(client)
         "piggy_banks_imported": 4,
         "transactions_imported": 9,
         "categories_imported": 3,
+        "pockets_imported": 0,
         "plans_imported": 2,
         "notes_imported": 2,
     }

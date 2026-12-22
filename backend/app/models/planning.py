@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, text
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -10,7 +10,7 @@ from app.db.base import Base
 
 
 class MonthlyPlan(Base):
-    """Per-user budget plan with a cadence (daily/weekly/monthly/yearly) counted from ``start_date``.
+    """Per-user financial plan with a cadence (daily/weekly/monthly/yearly) counted from ``start_date``.
 
     The table keeps its historical ``monthly_plans`` name. ``user_id`` is not unique so a user
     may store multiple saved plans, while ``uq_monthly_plans_one_active_per_user`` enforces at
@@ -53,7 +53,8 @@ class PlanAllocation(Base):
     """One plan item with its own cycle (``period``), counted from the plan's start date.
 
     ``kind`` is ``cap`` (spend at most the budget in the mapped ``categories``) or ``target``
-    (move at least the budget into the PiggyBanks in ``piggy_bank_ids`` by transfer).
+    (grow the balance of the PiggyBanks in ``piggy_bank_ids`` by at least the budget, or of the
+    savings pockets in ``pocket_ids`` instead).
     Exactly one of ``percentage`` (share of income converted to the item's period) or
     ``amount_minor`` (fixed amount per item period; requires a manual expected income) is set.
     """
@@ -71,9 +72,52 @@ class PlanAllocation(Base):
     period: Mapped[str] = mapped_column(String(20), nullable=False, default="monthly", server_default="monthly")
     categories_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     piggy_bank_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
+    pocket_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     plan = relationship("MonthlyPlan", back_populates="allocations")
+
+
+class SavingsPocket(Base):
+    """A named share of one PiggyBank's balance, such as an emergency fund.
+
+    PiggyBanks record where money really is; pockets only say what part of it is for, so they
+    never touch transactions. The pocket holds ``initial_minor`` plus its changes, in the
+    PiggyBank's currency.
+    """
+
+    __tablename__ = "savings_pockets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    piggy_bank_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("piggy_banks.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    initial_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    goal_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+
+    changes = relationship("PocketChange", cascade="all, delete-orphan", order_by="PocketChange.day")
+
+    @property
+    def amount_minor(self) -> int:
+        return self.initial_minor + sum(change.amount_minor for change in self.changes)
+
+
+class PocketChange(Base):
+    """The net amount moved into (or out of) a pocket on one day."""
+
+    __tablename__ = "pocket_changes"
+    __table_args__ = (UniqueConstraint("pocket_id", "day", name="uq_pocket_changes_pocket_day"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    pocket_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("savings_pockets.id", ondelete="CASCADE"), nullable=False
+    )
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
 class FinanceNote(Base):

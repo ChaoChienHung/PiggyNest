@@ -15,13 +15,15 @@ interface PlanEditorDialogProps {
     submitDisabled: boolean;
     /** Stays visible above the footer buttons while the form scrolls. */
     summary: ReactNode;
+    /** Narrow panel for short forms. */
+    compact?: boolean;
     onClose: () => void;
     children: ReactNode;
 }
 
-/** Modal frame for the plan editor. Closing with unsaved changes asks first. */
+/** Modal frame for the plan and savings pocket editors. Closing with unsaved changes asks first. */
 export const PlanEditorDialog = ({
-    title, snapshot, busy, error, formId, submitLabel, submitDisabled, summary, onClose, children,
+    title, snapshot, busy, error, formId, submitLabel, submitDisabled, summary, compact = false, onClose, children,
 }: PlanEditorDialogProps) => {
     const panelRef = useRef<HTMLDivElement>(null);
     const [initialSnapshot] = useState(snapshot);
@@ -55,7 +57,7 @@ export const PlanEditorDialog = ({
             >
                 <div
                     ref={panelRef}
-                    className="glass-panel utility-modal plan-editor-dialog animate-fade-in"
+                    className={`glass-panel utility-modal plan-editor-dialog${compact ? ' is-compact' : ''} animate-fade-in`}
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby="plan-editor-title"
@@ -66,7 +68,7 @@ export const PlanEditorDialog = ({
                         <button
                             type="button"
                             className="btn btn-secondary utility-icon-close"
-                            aria-label="Close plan editor"
+                            aria-label="Close editor"
                             disabled={busy}
                             onClick={requestClose}
                         >
@@ -89,7 +91,7 @@ export const PlanEditorDialog = ({
             <ConfirmModal
                 isOpen={confirming}
                 title="Discard Changes"
-                message="Your changes to this plan have not been saved."
+                message="Your changes have not been saved."
                 variant="warning"
                 confirmText="Discard"
                 cancelText="Keep Editing"

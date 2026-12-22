@@ -11,6 +11,9 @@ interface ConfirmModalProps {
     cancelText?: string;
     onConfirm: () => void;
     onCancel: () => void;
+    /** A second way to go ahead, shown between Cancel and Confirm. */
+    alternateText?: string;
+    onAlternate?: () => void;
     /** If true, only show an "OK" button (used for alert-style modals) */
     alertOnly?: boolean;
 }
@@ -35,6 +38,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
     cancelText = 'Cancel',
     onConfirm,
     onCancel,
+    alternateText,
+    onAlternate,
     alertOnly = false,
 }) => {
     const panelRef = useRef<HTMLDivElement>(null);
@@ -78,13 +83,18 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
                 <h3 id="confirm-modal-title" className="confirm-modal-title">{title}</h3>
                 <p className="confirm-modal-message">{message}</p>
 
-                <div className="confirm-modal-actions">
+                <div className={`confirm-modal-actions${onAlternate ? ' is-stacked' : ''}`}>
                     {!alertOnly && (
                         <button
                             className="confirm-modal-btn confirm-modal-btn-cancel"
                             onClick={onCancel}
                         >
                             {cancelText}
+                        </button>
+                    )}
+                    {onAlternate && (
+                        <button className="confirm-modal-btn confirm-modal-btn-cancel" onClick={onAlternate}>
+                            {alternateText}
                         </button>
                     )}
                     <button

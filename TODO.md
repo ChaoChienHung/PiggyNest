@@ -23,10 +23,10 @@
   - **Scope:** Registration flow, recovery endpoints, and deployment gateway configuration.
   - **Acceptance:** A newly registered email must be verified before it is treated as an established contact channel, and a multi-worker deployment applies one shared IP-based rate limit to recovery requests.
 
-- [ ] Add Budget Planning and Finance Notes menus to `cli.py`.
+- [ ] Add Financial Planning and Finance Notes menus to `cli.py`.
   - **Context:** `cli.py` tracks browser feature parity over the shared FastAPI routes, but currently stops at Pending Cart, Recurring Schedules, Settings & Backup, and DB inspection.
-  - **Scope:** Add CLI flows for Budget Planning (`/api/v1/planning/plans`: list, view items, create/edit/delete, enable/disable) and Finance Notes (`/api/v1/notes`: list/search, view, create/edit multiline Markdown, pin/unpin, delete), plus tests in `backend/tests/test_cli.py` and a short update in `README.md`.
-  - **Acceptance:** Users can manage multiple budget plans (including toggling active/disabled) and finance notes end to end from `cli.py`, covered by in-process `pytest` tests in `backend/tests/test_cli.py`.
+  - **Scope:** Add CLI flows for Financial Planning (`/api/v1/planning/plans`: list, view items, create/edit/delete, enable/disable) and Finance Notes (`/api/v1/notes`: list/search, view, create/edit multiline Markdown, pin/unpin, delete), plus tests in `backend/tests/test_cli.py` and a short update in `README.md`.
+  - **Acceptance:** Users can manage multiple financial plans (including toggling active/disabled) and finance notes end to end from `cli.py`, covered by in-process `pytest` tests in `backend/tests/test_cli.py`.
 
 ## Author-driven
 
@@ -50,11 +50,11 @@
   - **Decision needed:** Finalize the exact planning UX, essential-spending vs discretionary rules, configurable alert threshold structure, and notification cadence/limits.
   - **Acceptance:** Users can configure a monthly savings & spending plan, view live progress bars for remaining spend and overspending, and receive stateful email/app notifications according to their configured thresholds without duplicate sends across restarts.
 
-- [ ] Scale Budget Planning to support multiple simultaneously active plans with conflict detection.
-  - **Context:** Budget Planning currently stores multiple saved plans per user, enforced by `uq_monthly_plans_one_active_per_user` so at most one plan can be active (`is_active = true`) at a time (see [planning spec](docs/specs/planning-spec.md)).
+- [ ] Scale Financial Planning to support multiple simultaneously active plans with conflict detection.
+  - **Context:** Financial Planning currently stores multiple saved plans per user, enforced by `uq_monthly_plans_one_active_per_user` so at most one plan can be active (`is_active = true`) at a time (see [planning spec](docs/specs/planning-spec.md)).
   - **Scope:** Relax the single-active-plan constraint in the schema/API/UI and add cross-plan conflict validation whenever a user enables or edits an active plan (e.g., overlapping linked spending categories across caps, overlapping target PiggyBanks, combined planned share exceeding 100% of income, or incompatible income-base/cycle assumptions).
   - **Decision needed:** Confirm the exact set of conflict rules across plans (including how differing cycles or `actual` vs `manual` income modes interact) and the conflict-resolution UX.
-  - **Acceptance:** Users can enable multiple non-conflicting budget plans at the same time; attempting to enable a plan that conflicts with any currently active plan is blocked until resolved, and the UI surfaces a clear notification showing **all** detected conflicts at once with exact locations (which plans, items, categories, PiggyBanks, or share totals conflict).
+  - **Acceptance:** Users can enable multiple non-conflicting financial plans at the same time; attempting to enable a plan that conflicts with any currently active plan is blocked until resolved, and the UI surfaces a clear notification showing **all** detected conflicts at once with exact locations (which plans, items, categories, PiggyBanks, or share totals conflict).
 
 - [ ] Add savings rate & month-over-month (MoM) analytics comparison.
   - **Priority:** Owner-led alongside monthly budget & finance planning features.

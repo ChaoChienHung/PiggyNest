@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.migrations import _build_alembic_config, run_migrations
 
-HEAD_REVISION = "0010_market_rates"
+HEAD_REVISION = "0011_savings_pockets"
 
 
 EXPECTED_TABLES = {
@@ -25,6 +25,8 @@ EXPECTED_TABLES = {
     "monthly_plans",
     "plan_allocations",
     "finance_notes",
+    "savings_pockets",
+    "pocket_changes",
     "alembic_version",
 }
 

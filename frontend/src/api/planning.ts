@@ -22,8 +22,11 @@ export const planningApi = {
         const { data } = await apiClient.put(`/planning/plans/${planId}`, payload);
         return data;
     },
-    setPlanActive: async (planId: number, isActive: boolean): Promise<MonthlyPlan> => {
-        const { data } = await apiClient.patch(`/planning/plans/${planId}/active`, { is_active: isActive });
+    setPlanActive: async (planId: number, isActive: boolean, startDate?: string): Promise<MonthlyPlan> => {
+        const { data } = await apiClient.patch(`/planning/plans/${planId}/active`, {
+            is_active: isActive,
+            ...(startDate ? { start_date: startDate } : {}),
+        });
         return data;
     },
     deletePlan: async (planId: number): Promise<void> => {
