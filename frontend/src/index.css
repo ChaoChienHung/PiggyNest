@@ -3243,7 +3243,7 @@ table tr:last-child td:last-child {
   display: flex;
   flex-wrap: wrap;
   gap: 1.25rem;
-  align-items: flex-end;
+  align-items: flex-start;
 }
 
 .planning-field {

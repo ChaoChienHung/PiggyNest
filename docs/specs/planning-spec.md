@@ -12,7 +12,7 @@ Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revisio
 | | `name` | Plan name (default `My Plan`). |
 | | `period` | The plan cycle: `daily`, `weekly`, `monthly`, or `yearly`. It sets the income period and the report's cycle navigator; new items start with it. |
 | | `start_date` | First day of cycle 0, for the plan and every item. |
-| | `income_mode`, `manual_income_minor` | `actual`: all income recorded in each plan cycle; `manual`: a fixed expected income per plan cycle, shown as the Income Goal. |
+| | `income_mode`, `manual_income_minor` | `actual`: all income recorded in each plan cycle; `manual`: a fixed expected income per plan cycle. |
 | | `income_categories_json` | Categories that count as the plan's income, ignoring case; empty counts all income. |
 | | `is_active` | Whether this plan is currently enabled (`0` or `1`). Partial unique index `uq_monthly_plans_one_active_per_user` enforces at most one active plan per user while allowing all plans to be disabled without deletion. |
 | `plan_allocations` | `name`, `sort_order` | One item. |
@@ -38,15 +38,15 @@ A fixed amount requires `income_mode = manual`; its share is the amount converte
 
 ## Income
 
-A plan can choose which categories count as its income (for example only Salary). This applies to actual income, which sizes percentage items, and to what is received against an Income Goal. Other income is left out of both and shown as left out. With no category chosen, all income counts.
+A plan can choose which categories count as its income (for example only Salary). This applies to actual income, which sizes percentage items, and to what is received against an expected income. Other income is left out of both and shown as left out. With no category chosen, all income counts. The editor shows at once how much the choice counts over the last day, week, month, or year (the plan's cycle length).
 
 ## Plan contents and report
 
 The page always shows a plan's **contents**: income, planned and unplanned share, the allocation pie, and each item's size and links. The **report** (cycle navigator, Plan Report chart, spending, income received, and each item's Spent / Saved) appears only while the plan is enabled and has started. Disabling a plan hides its report but deletes nothing.
 
-## Income goal
+## Expected income
 
-With `income_mode = manual`, the expected income is shown as an **Income Goal**: the income received in the selected plan cycle against that amount (**Met**, **In progress**, or **Short** once the cycle has ended below it). It is not a target: it takes no share of the 100%, never carries into the next cycle, and never changes a budget, which always uses the goal amount. Plans on actual income have no goal; while they have no report, the pie shows shares without amounts.
+With `income_mode = manual`, the report shows the income received in the selected plan cycle against the **Expected Income** (**Met**, **In progress**, or **Short** once the cycle has ended below it). It is not a target: it takes no share of the 100%, never carries into the next cycle, and never changes a budget, which always uses the expected amount. Plans on actual income have none; while they have no report, the pie shows shares without amounts.
 
 ## Caps: rollover
 

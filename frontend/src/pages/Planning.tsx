@@ -11,7 +11,7 @@ import { getApiError } from '../api/client';
 import { planningApi } from '../api/planning';
 import { goalsApi } from '../api/goals';
 import type { AllocationKind, IncomeMode, MonthlyPlan, MonthlyPlanPayload, PlanPeriod, SavingsGoal } from '../types';
-import { convertLedger } from '../utils/ledgerAnalytics';
+import { convertLedger, isMoneyFlow } from '../utils/ledgerAnalytics';
 import {
     PERIOD_LABELS,
     PERIOD_UNITS,
@@ -288,6 +288,21 @@ export const Planning = () => {
         return [...availableCategories.filter(isUsed), ...availableCategories.filter(name => !isUsed(name))];
     }, [availableCategories, entries]);
 
+    /** What the chosen categories received over the last plan cycle's length, so a choice shows its effect at once. */
+    const recentIncome = useMemo(() => {
+        const from = cycleStart(today, periodInput, -1);
+        const chosen = new Set(incomeCategories.map(name => name.toLowerCase()));
+        let counted = 0;
+        let leftOut = 0;
+        for (const entry of converted) {
+            if (!isMoneyFlow(entry) || entry.amount <= 0 || entry.day <= from || entry.day > today) continue;
+            const name = (entry.transaction.category?.trim() || 'Uncategorized').toLowerCase();
+            if (chosen.size === 0 || chosen.has(name)) counted += entry.amount;
+            else leftOut += entry.amount;
+        }
+        return { counted, leftOut };
+    }, [converted, incomeCategories, periodInput, today]);
+
     const toggleIncomeCategory = (name: string) => setIncomeCategories(current => (
         current.some(item => item.toLowerCase() === name.toLowerCase())
             ? current.filter(item => item.toLowerCase() !== name.toLowerCase())
@@ -549,13 +564,13 @@ export const Planning = () => {
         if (incomeMode === 'manual') {
             if (!draftManualValid) {
                 setSettingsOpen(true);
-                setSaveError(`Enter a positive income goal per ${PERIOD_UNITS[periodInput]}.`);
+                setSaveError(`Enter a positive expected income per ${PERIOD_UNITS[periodInput]}.`);
                 return;
             }
             manualIncome = draftManualIncome;
         } else if (hasFixedAmounts) {
             setSettingsOpen(true);
-            setSaveError('Fixed amounts need an income goal. Switch Income to Income Goal or use percentages.');
+            setSaveError('Fixed amounts need an expected income. Switch Income to Expected Income or use percentages.');
             return;
         }
 
@@ -901,7 +916,7 @@ export const Planning = () => {
                             {report.incomeGoal ? (
                                 <article className="glass-panel planning-kpi-card">
                                     <div className="planning-kpi-heading">
-                                        <span className="planning-kpi-label">Income Goal</span>
+                                        <span className="planning-kpi-label">Income Received</span>
                                         <span className={`planning-status-pill is-${report.incomeGoal.status === 'short' ? 'behind' : report.incomeGoal.status}`}>
                                             {INCOME_GOAL_LABELS[report.incomeGoal.status]}
                                         </span>
@@ -914,7 +929,7 @@ export const Planning = () => {
                                         />
                                     </div>
                                     <span className="text-sm text-muted">
-                                        of {money(report.incomeGoal.goal)}
+                                        of {money(report.incomeGoal.goal)} expected
                                         {report.incomeGoal.remaining > 0
                                             ? ` · ${money(report.incomeGoal.remaining)} ${report.incomeGoal.status === 'short' ? 'short' : 'to go'}`
                                             : report.incomeGoal.above > 0 ? ` · ${money(report.incomeGoal.above)} above` : ''}
@@ -927,7 +942,7 @@ export const Planning = () => {
                                 </article>
                             ) : (
                                 <article className="glass-panel planning-kpi-card">
-                                    <span className="planning-kpi-label">{plan.income_mode === 'manual' ? 'Income Goal' : 'Income'}</span>
+                                    <span className="planning-kpi-label">{plan.income_mode === 'manual' ? 'Expected Income' : 'Income'}</span>
                                     <strong className="planning-kpi-value">
                                         {plan.income_mode === 'manual' || tracking ? money(report.incomeBase) : 'Actual'}
                                     </strong>
@@ -1138,7 +1153,7 @@ export const Planning = () => {
                                     )}
                                     {hasFixedAmounts && incomeMode !== 'manual' && (
                                         <p className="text-xs text-danger mt-2" role="alert">
-                                            Fixed amounts need an income goal.
+                                            Fixed amounts need an expected income.
                                         </p>
                                     )}
                                 </div>
@@ -1159,7 +1174,7 @@ export const Planning = () => {
                                                 nameInput.trim() || 'Unnamed plan',
                                                 PERIOD_LABELS[periodInput],
                                                 `Starts ${startDateText || '—'}`,
-                                                incomeMode === 'actual' ? 'Actual income' : `Income goal ${draftManualValid ? money(draftManualIncome) : '—'}`,
+                                                incomeMode === 'actual' ? 'Actual income' : `Expected income ${draftManualValid ? money(draftManualIncome) : '—'}`,
                                             ].join(' · ')}
                                         </span>
                                     </button>
@@ -1240,7 +1255,7 @@ export const Planning = () => {
                                                     className={`btn ${incomeMode === 'manual' ? 'btn-primary' : 'btn-secondary'}`}
                                                     onClick={() => setIncomeMode('manual')}
                                                 >
-                                                    Income Goal
+                                                    Expected Income
                                                 </button>
                                             </div>
                                             <span className="text-xs text-muted">
@@ -1253,7 +1268,7 @@ export const Planning = () => {
                                         {incomeMode === 'manual' && (
                                             <div className="planning-field">
                                                 <label htmlFor="manual-income-input" className="text-sm font-medium text-text-secondary">
-                                                    Income Goal per {PERIOD_UNITS[periodInput]} ({displayCurrency})
+                                                    Expected Income per {PERIOD_UNITS[periodInput]} ({displayCurrency})
                                                 </label>
                                                 <input
                                                     id="manual-income-input"
@@ -1290,6 +1305,15 @@ export const Planning = () => {
                                                 );
                                             })}
                                         </div>
+                                        <p className="text-sm text-text-secondary mt-2" role="status">
+                                            Last {PERIOD_UNITS[periodInput]}: <strong>{money(recentIncome.counted)}</strong> counted
+                                            {recentIncome.leftOut > 0 && ` · ${money(recentIncome.leftOut)} left out`}
+                                        </p>
+                                        {incomeMode === 'manual' && (
+                                            <p className="text-xs text-muted">
+                                                Only changes Income Received in the report; budgets keep using the expected income.
+                                            </p>
+                                        )}
                                     </div>
                                     </div>}
                                 </section>
@@ -1492,6 +1516,9 @@ export const Planning = () => {
                                                                     })}
                                                                 </div>
                                                             )}
+                                                            <p className="text-xs text-muted mt-2">
+                                                                Saving for a purpose? Change Type to Goal.
+                                                            </p>
                                                         </div>
                                                     ) : (
                                                         <div className="mt-3">
