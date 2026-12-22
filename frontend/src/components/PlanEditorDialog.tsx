@@ -13,13 +13,15 @@ interface PlanEditorDialogProps {
     formId: string;
     submitLabel: string;
     submitDisabled: boolean;
+    /** Stays visible above the footer buttons while the form scrolls. */
+    summary: ReactNode;
     onClose: () => void;
     children: ReactNode;
 }
 
 /** Modal frame for the plan editor. Closing with unsaved changes asks first. */
 export const PlanEditorDialog = ({
-    title, snapshot, busy, error, formId, submitLabel, submitDisabled, onClose, children,
+    title, snapshot, busy, error, formId, submitLabel, submitDisabled, summary, onClose, children,
 }: PlanEditorDialogProps) => {
     const panelRef = useRef<HTMLDivElement>(null);
     const [initialSnapshot] = useState(snapshot);
@@ -73,6 +75,7 @@ export const PlanEditorDialog = ({
                     </div>
                     <div className="utility-modal-body">{children}</div>
                     <div className="plan-editor-footer">
+                        {summary}
                         {error && <p className="text-danger" role="alert">{error}</p>}
                         <button type="button" className="btn btn-secondary" disabled={busy} onClick={requestClose}>
                             Cancel

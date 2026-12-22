@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, NotebookPen, Pencil, Plus, Power, Sparkles, Target, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, NotebookPen, Pencil, Plus, Power, Sparkles, Target, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
 import { useNotes } from '../context/notes-context';
 import { useRates } from '../context/useRates';
@@ -116,6 +116,10 @@ export const Planning = () => {
     const [manualIncomeInput, setManualIncomeInput] = useState('');
     const [draftActivateOnCreate, setDraftActivateOnCreate] = useState(true);
     const [draftAllocations, setDraftAllocations] = useState<DraftAllocation[]>([]);
+    // The editor keeps one plan item open at a time; the rest show as one-line summaries.
+    const [openItemKey, setOpenItemKey] = useState<string | null>(null);
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [helpOpen, setHelpOpen] = useState(false);
     const [saving, setSaving] = useState(false);
     const [togglingActive, setTogglingActive] = useState(false);
     const [saveMessage, setSaveMessage] = useState('');
@@ -165,6 +169,8 @@ export const Planning = () => {
         setSelectedCycle(null);
         syncDraftFromPlan(blank);
         setDraftActivateOnCreate(activateByDefault);
+        setOpenItemKey(null);
+        setSettingsOpen(true);
         setEditing(openEditor);
         setSaveError('');
         setSaveMessage('');
@@ -314,11 +320,45 @@ export const Planning = () => {
     }, 0) * 100) / 100;
     const hasFixedAmounts = draftAllocations.some(item => item.sizeType === 'amount');
 
+    /** What still keeps an item from being saved, or null when it is complete. */
+    const itemProblem = (item: DraftAllocation): string | null => {
+        const value = Number(item.value);
+        if (!item.name.trim()) return 'needs a name';
+        if (item.sizeType === 'percentage' && (!Number.isFinite(value) || value <= 0 || value > 100)) {
+            return 'needs a percentage greater than 0 and up to 100';
+        }
+        if (item.sizeType === 'amount' && (!Number.isFinite(value) || value <= 0)) return 'needs an amount greater than 0';
+        if (item.kind !== 'target') return null;
+        if (item.piggyBankIds.length === 0) return 'needs a PiggyBank to save into';
+        const sharedBank = draftAllocations.some(other =>
+            other.key !== item.key && other.kind === 'target' && other.piggyBankIds.some(id => item.piggyBankIds.includes(id)));
+        return sharedBank ? 'shares a PiggyBank with another target' : null;
+    };
+
+    const itemDetails = (item: DraftAllocation) => {
+        const links = item.kind === 'target'
+            ? item.piggyBankIds.map(id => bankNames.get(id) ?? `PiggyBank ${id}`)
+            : item.categories;
+        return [
+            KIND_LABELS[item.kind],
+            PERIOD_LABELS[item.period],
+            links.join(', ') || (item.kind === 'cap' ? 'No linked categories' : ''),
+        ].filter(Boolean).join(' · ');
+    };
+
+    const itemSize = (item: DraftAllocation) => {
+        const value = Number(item.value);
+        if (!item.value || !Number.isFinite(value)) return '—';
+        return item.sizeType === 'amount' ? money(value) : `${value}%`;
+    };
+
     const addBucket = () => {
+        const key = makeDraftKey();
+        setOpenItemKey(key);
         setDraftAllocations(current => [
             ...current,
             {
-                key: makeDraftKey(), name: '', kind: 'cap', period: periodInput, piggyBankIds: [],
+                key, name: '', kind: 'cap', period: periodInput, piggyBankIds: [],
                 sizeType: 'percentage', value: '', categories: [], customCategory: '',
             },
         ]);
@@ -394,6 +434,7 @@ export const Planning = () => {
             item('Lifestyle', 'cap', '30', lifestyleCats),
             item('Savings', 'target', '20', []),
         ]);
+        setOpenItemKey(null);
         setSaveError('');
         setSaveMessage('');
     };
@@ -405,12 +446,14 @@ export const Planning = () => {
 
         const trimmedPlanName = nameInput.trim();
         if (!trimmedPlanName) {
+            setSettingsOpen(true);
             setSaveError('Enter a plan name.');
             return;
         }
 
         const startDate = parseDate(startDateText, dateFormat);
         if (!startDate) {
+            setSettingsOpen(true);
             setSaveError(`Enter a valid start date (${dateFormat}).`);
             return;
         }
@@ -418,39 +461,25 @@ export const Planning = () => {
         let manualIncome: number | null = null;
         if (incomeMode === 'manual') {
             if (!draftManualValid) {
+                setSettingsOpen(true);
                 setSaveError(`Enter a positive expected income per ${PERIOD_UNITS[periodInput]}.`);
                 return;
             }
             manualIncome = draftManualIncome;
         } else if (hasFixedAmounts) {
+            setSettingsOpen(true);
             setSaveError('Fixed amounts need an expected income. Switch the income base to Expected Income or use percentages.');
             return;
         }
 
         const parsedAllocations: MonthlyPlanPayload['allocations'] = [];
-        for (const item of draftAllocations) {
+        for (const [index, item] of draftAllocations.entries()) {
             const trimmedName = item.name.trim();
             const value = Number(item.value);
-            if (!trimmedName) {
-                setSaveError('Every plan item needs a name.');
-                return;
-            }
-            if (item.sizeType === 'percentage' && (!Number.isFinite(value) || value <= 0 || value > 100)) {
-                setSaveError(`"${trimmedName}" needs a percentage greater than 0 and up to 100.`);
-                return;
-            }
-            if (item.sizeType === 'amount' && (!Number.isFinite(value) || value <= 0)) {
-                setSaveError(`"${trimmedName}" needs an amount greater than 0.`);
-                return;
-            }
-            const sharedBank = item.kind === 'target' && draftAllocations.some(other =>
-                other.key !== item.key && other.kind === 'target' && other.piggyBankIds.some(id => item.piggyBankIds.includes(id)));
-            if (sharedBank) {
-                setSaveError(`"${trimmedName}" shares a PiggyBank with another target; each PiggyBank can feed one target.`);
-                return;
-            }
-            if (item.kind === 'target' && item.piggyBankIds.length === 0) {
-                setSaveError(`"${trimmedName}" is a target: choose at least one PiggyBank it saves into.`);
+            const problem = itemProblem(item);
+            if (problem) {
+                setOpenItemKey(item.key);
+                setSaveError(`${trimmedName ? `"${trimmedName}"` : `Item ${index + 1}`} ${problem}.`);
                 return;
             }
             parsedAllocations.push({
@@ -515,6 +544,10 @@ export const Planning = () => {
             setSaving(false);
         }
     };
+
+    useEffect(() => {
+        if (openItemKey) document.getElementById(`plan-item-${openItemKey}`)?.scrollIntoView({ block: 'nearest' });
+    }, [openItemKey]);
 
     const closeEditor = () => {
         setSaveError('');
@@ -682,6 +715,8 @@ export const Planning = () => {
                                         syncDraftFromPlan(selectedPlan);
                                         setSaveError('');
                                         setSaveMessage('');
+                                        setOpenItemKey(null);
+                                        setSettingsOpen(false);
                                         setEditing(true);
                                     }}
                                 >
@@ -795,68 +830,67 @@ export const Planning = () => {
                                     {report.items.map(item => {
                                         const isTarget = item.kind === 'target';
                                         const fillPct = item.available > 0
-                                            ? Math.min(100, (item.cycleActual / item.available) * 100)
+                                            ? Math.min(100, Math.max(0, (item.cycleActual / item.available) * 100))
                                             : item.cycleActual > 0 ? 100 : 0;
                                         const ownCycle = rangeLabel(item.itemCycleStart, item.itemCycleEndExclusive);
                                         return (
                                             <article key={item.name} className="glass-panel planning-bucket-card">
                                                 <div className="planning-bucket-header">
-                                                    <div>
-                                                        <h3 className="font-semibold text-lg">{item.name}</h3>
-                                                        <span className="text-xs text-muted">{sizeLabel(item)}</span>
-                                                    </div>
+                                                    <h3 className="font-semibold text-lg">{item.name}</h3>
                                                     <span className={`planning-status-pill is-${item.status}`}>
                                                         {STATUS_LABELS[item.status]}
                                                     </span>
-                                                </div>
-
-                                                {item.period !== plan.period && (
-                                                    <span className="text-xs text-muted">{PERIOD_LABELS[item.period]} cycle: {ownCycle}</span>
-                                                )}
-
-                                                <div className="planning-bucket-amounts">
-                                                    <span>{isTarget ? 'Saved' : 'Spent'}: <strong>{money(item.cycleActual)}</strong></span>
-                                                    <span>{isTarget ? 'Need' : 'Available'}: <strong>{money(item.available)}</strong></span>
-                                                </div>
-
-                                                <div className="planning-progress-track" aria-hidden="true">
-                                                    <div className={`planning-progress-fill is-${item.status}`} style={{ width: `${fillPct}%` }} />
-                                                </div>
-
-                                                <div className="planning-bucket-footer">
-                                                    {isTarget ? (
-                                                        <span className={item.status === 'behind' ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
-                                                            {item.remaining > 0 ? `${money(item.remaining)} to go` : 'Target reached'}
-                                                        </span>
-                                                    ) : (
-                                                        <span className={item.remaining < 0 ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
-                                                            {item.remaining >= 0 ? `${money(item.remaining)} left` : `${money(-item.remaining)} over`}
-                                                        </span>
+                                                    <span className="planning-bucket-note text-xs text-muted">{sizeLabel(item)}</span>
+                                                    {item.period !== plan.period && (
+                                                        <span className="planning-bucket-note text-xs text-muted">{PERIOD_LABELS[item.period]} cycle: {ownCycle}</span>
                                                     )}
-                                                    <span className="text-xs text-muted">
-                                                        {item.carryIn === 0
-                                                            ? `${isTarget ? 'Target' : 'Budget'} ${money(item.cycleBudget)}`
-                                                            : isTarget
-                                                                ? `${money(item.cycleBudget)} + ${money(item.carryIn)} owed`
-                                                                : `${money(item.cycleBudget)} ${item.carryIn > 0 ? '+' : '−'} ${money(Math.abs(item.carryIn))} carried`}
-                                                    </span>
                                                 </div>
 
-                                                {isTarget ? (
-                                                    <div className="planning-category-tags">
-                                                        {item.piggyBankIds.map(id => (
-                                                            <span key={id} className="planning-category-tag">{bankNames.get(id) ?? `PiggyBank ${id}`}</span>
-                                                        ))}
+                                                <div className="planning-bucket-body">
+                                                    <div className="planning-bucket-amounts">
+                                                        <span>{isTarget ? 'Saved' : 'Spent'}: <strong>{money(item.cycleActual)}</strong></span>
+                                                        <span>{isTarget ? 'Need' : 'Available'}: <strong>{money(item.available)}</strong></span>
                                                     </div>
-                                                ) : item.categories.length > 0 ? (
-                                                    <div className="planning-category-tags">
-                                                        {item.categories.map(cat => (
-                                                            <span key={cat} className="planning-category-tag">{cat}</span>
-                                                        ))}
+
+                                                    <div className="planning-progress-track" aria-hidden="true">
+                                                        <div className={`planning-progress-fill is-${item.status}`} style={{ width: `${fillPct}%` }} />
                                                     </div>
-                                                ) : (
-                                                    <p className="text-xs text-muted mt-2">No categories linked; the whole budget is set aside.</p>
-                                                )}
+
+                                                    <div className="planning-bucket-footer">
+                                                        {isTarget ? (
+                                                            <span className={item.status === 'behind' ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
+                                                                {item.remaining > 0 ? `${money(item.remaining)} to go` : 'Target reached'}
+                                                            </span>
+                                                        ) : (
+                                                            <span className={item.remaining < 0 ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
+                                                                {item.remaining >= 0 ? `${money(item.remaining)} left` : `${money(-item.remaining)} over`}
+                                                            </span>
+                                                        )}
+                                                        <span className="text-xs text-muted">
+                                                            {item.carryIn === 0
+                                                                ? `${isTarget ? 'Target' : 'Budget'} ${money(item.cycleBudget)}`
+                                                                : isTarget
+                                                                    ? `${money(item.cycleBudget)} + ${money(item.carryIn)} owed`
+                                                                    : `${money(item.cycleBudget)} ${item.carryIn > 0 ? '+' : '−'} ${money(Math.abs(item.carryIn))} carried`}
+                                                        </span>
+                                                    </div>
+
+                                                    {isTarget ? (
+                                                        <div className="planning-category-tags">
+                                                            {item.piggyBankIds.map(id => (
+                                                                <span key={id} className="planning-category-tag">{bankNames.get(id) ?? `PiggyBank ${id}`}</span>
+                                                            ))}
+                                                        </div>
+                                                    ) : item.categories.length > 0 ? (
+                                                        <div className="planning-category-tags">
+                                                            {item.categories.map(cat => (
+                                                                <span key={cat} className="planning-category-tag">{cat}</span>
+                                                            ))}
+                                                        </div>
+                                                    ) : (
+                                                        <p className="text-xs text-muted mt-2">No categories linked; the whole budget is set aside.</p>
+                                                    )}
+                                                </div>
                                             </article>
                                         );
                                     })}
@@ -864,11 +898,9 @@ export const Planning = () => {
                                     {report.unmappedSpending > 0 && (
                                         <article className="glass-panel planning-bucket-card planning-unmapped-card">
                                             <div className="planning-bucket-header">
-                                                <div>
-                                                    <h3 className="font-semibold text-lg">Unlinked Spending</h3>
-                                                    <span className="text-xs text-muted">Categories not linked to any item</span>
-                                                </div>
+                                                <h3 className="font-semibold text-lg">Unlinked Spending</h3>
                                                 <strong className="text-danger">{money(report.unmappedSpending)}</strong>
+                                                <span className="planning-bucket-note text-xs text-muted">Categories not linked to any item</span>
                                             </div>
                                             <ul className="planning-unmapped-list">
                                                 {report.unmappedCategories.map(item => (
@@ -898,125 +930,7 @@ export const Planning = () => {
                             submitLabel={saving ? 'Saving...' : selectedPlanId === 'new' ? 'Create Plan' : 'Save Plan'}
                             submitDisabled={saving || draftTotalPct > 100}
                             onClose={closeEditor}
-                        >
-                            <div className="planning-editor-header mb-6">
-                                <p className="planning-editor-heading text-sm text-text-secondary">
-                                    A cap limits spending in its categories: unspent budget rolls over, overspending is deducted from the next cycle.
-                                    A target counts transfers into its PiggyBanks: a shortfall carries forward, extra savings do not lower the next target.
-                                    Each item can run on its own cycle, counted from the start date.
-                                </p>
-                                <button type="button" className="btn btn-secondary planning-starter-btn" onClick={applyStarter503020}>
-                                    <Sparkles size={16} aria-hidden="true" /> Apply 50 / 30 / 20 Starter
-                                </button>
-                            </div>
-
-                            <form id="plan-editor-form" onSubmit={handleSavePlan} className="planning-editor-form">
-                                <div>
-                                    <div className="planning-editor-top">
-                                        <div className="planning-field">
-                                            <label htmlFor="plan-name-input" className="text-sm font-medium text-text-secondary">
-                                                Plan Name
-                                            </label>
-                                            <input
-                                                id="plan-name-input"
-                                                type="text"
-                                                maxLength={100}
-                                                className="input-field"
-                                                value={nameInput}
-                                                onChange={(e) => setNameInput(e.target.value)}
-                                                placeholder="e.g. Monthly Baseline"
-                                                required
-                                            />
-                                        </div>
-                                        <div className="planning-field">
-                                            <span className="text-sm font-medium text-text-secondary">Plan Cycle</span>
-                                            <ThemedSelect
-                                                ariaLabel="Plan cycle"
-                                                value={periodInput}
-                                                onChange={value => setPeriodInput(value as PlanPeriod)}
-                                                options={PLAN_PERIODS.map(period => ({ value: period, label: PERIOD_LABELS[period] }))}
-                                            />
-                                        </div>
-                                        <div className="planning-field">
-                                            <DateTextField
-                                                id="plan-start-date"
-                                                label="Start Date"
-                                                value={startDateText}
-                                                onChange={setStartDateText}
-                                                dateFormat={dateFormat}
-                                                required
-                                            />
-                                        </div>
-                                    </div>
-                                    <p className="text-xs text-muted mt-2">
-                                        Cycles are counted from the start date, e.g. a monthly plan starting on the 25th runs from the 25th to the 24th.
-                                        The plan cycle sets the income period and the report; new items start with it.
-                                    </p>
-                                    {selectedPlanId === 'new' && (
-                                        <label className="planning-activate-checkbox mt-3">
-                                            <input
-                                                type="checkbox"
-                                                checked={draftActivateOnCreate}
-                                                onChange={(e) => setDraftActivateOnCreate(e.target.checked)}
-                                            />
-                                            <span>
-                                                Enable this plan on save
-                                                {activePlan && draftActivateOnCreate
-                                                    ? ` (will disable "${activePlan.name}")`
-                                                    : ''}
-                                            </span>
-                                        </label>
-                                    )}
-                                </div>
-
-                                <div className="planning-editor-top">
-                                    <div className="planning-field">
-                                        <span className="text-sm font-medium text-text-secondary">Income Base</span>
-                                        <div className="planning-mode-toggle" role="group" aria-label="Income mode">
-                                            <button
-                                                type="button"
-                                                aria-pressed={incomeMode === 'actual'}
-                                                className={`btn ${incomeMode === 'actual' ? 'btn-primary' : 'btn-secondary'}`}
-                                                onClick={() => setIncomeMode('actual')}
-                                            >
-                                                Actual Income
-                                            </button>
-                                            <button
-                                                type="button"
-                                                aria-pressed={incomeMode === 'manual'}
-                                                className={`btn ${incomeMode === 'manual' ? 'btn-primary' : 'btn-secondary'}`}
-                                                onClick={() => setIncomeMode('manual')}
-                                            >
-                                                Expected Income
-                                            </button>
-                                        </div>
-                                        <span className="text-xs text-muted">
-                                            {incomeMode === 'actual'
-                                                ? 'All income recorded within each cycle.'
-                                                : 'A fixed expected income for every cycle; needed for fixed amounts.'}
-                                        </span>
-                                    </div>
-
-                                    {incomeMode === 'manual' && (
-                                        <div className="planning-field">
-                                            <label htmlFor="manual-income-input" className="text-sm font-medium text-text-secondary">
-                                                Expected Income per {PERIOD_UNITS[periodInput]} ({displayCurrency})
-                                            </label>
-                                            <input
-                                                id="manual-income-input"
-                                                type="number"
-                                                step="0.01"
-                                                min="0.01"
-                                                className="input-field"
-                                                value={manualIncomeInput}
-                                                onChange={(e) => setManualIncomeInput(e.target.value)}
-                                                placeholder="60000"
-                                                required
-                                            />
-                                        </div>
-                                    )}
-                                </div>
-
+                            summary={(
                                 <div className="planning-total-bar">
                                     <div className="flex justify-between items-center text-sm mb-2 gap-2 flex-wrap">
                                         <span>Total Planned</span>
@@ -1036,6 +950,135 @@ export const Planning = () => {
                                         </p>
                                     )}
                                 </div>
+                            )}
+                        >
+                            <form id="plan-editor-form" onSubmit={handleSavePlan} className="planning-editor-form">
+                                <section className="planning-bucket-editor-card">
+                                    <button
+                                        type="button"
+                                        className="planning-item-toggle"
+                                        aria-expanded={settingsOpen}
+                                        onClick={() => setSettingsOpen(open => !open)}
+                                    >
+                                        <ChevronDown size={18} aria-hidden="true" />
+                                        <span className="planning-item-name">Plan Settings</span>
+                                        <span className="planning-item-details">
+                                            {!settingsOpen && [
+                                                nameInput.trim() || 'Unnamed plan',
+                                                PERIOD_LABELS[periodInput],
+                                                `Starts ${startDateText || '—'}`,
+                                                incomeMode === 'actual' ? 'Actual income' : `Expected income ${draftManualValid ? money(draftManualIncome) : '—'}`,
+                                            ].join(' · ')}
+                                        </span>
+                                    </button>
+                                    {settingsOpen && <div className="planning-item-body">
+                                    <div>
+                                        <div className="planning-editor-top">
+                                            <div className="planning-field">
+                                                <label htmlFor="plan-name-input" className="text-sm font-medium text-text-secondary">
+                                                    Plan Name
+                                                </label>
+                                                <input
+                                                    id="plan-name-input"
+                                                    type="text"
+                                                    maxLength={100}
+                                                    className="input-field"
+                                                    value={nameInput}
+                                                    onChange={(e) => setNameInput(e.target.value)}
+                                                    placeholder="e.g. Monthly Baseline"
+                                                    required
+                                                />
+                                            </div>
+                                            <div className="planning-field">
+                                                <span className="text-sm font-medium text-text-secondary">Plan Cycle</span>
+                                                <ThemedSelect
+                                                    ariaLabel="Plan cycle"
+                                                    value={periodInput}
+                                                    onChange={value => setPeriodInput(value as PlanPeriod)}
+                                                    options={PLAN_PERIODS.map(period => ({ value: period, label: PERIOD_LABELS[period] }))}
+                                                />
+                                            </div>
+                                            <div className="planning-field">
+                                                <DateTextField
+                                                    id="plan-start-date"
+                                                    label="Start Date"
+                                                    value={startDateText}
+                                                    onChange={setStartDateText}
+                                                    dateFormat={dateFormat}
+                                                    required
+                                                />
+                                            </div>
+                                        </div>
+                                        <p className="text-xs text-muted mt-2">
+                                            Cycles are counted from the start date, e.g. a monthly plan starting on the 25th runs from the 25th to the 24th.
+                                            The plan cycle sets the income period and the report; new items start with it.
+                                        </p>
+                                        {selectedPlanId === 'new' && (
+                                            <label className="planning-activate-checkbox mt-3">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={draftActivateOnCreate}
+                                                    onChange={(e) => setDraftActivateOnCreate(e.target.checked)}
+                                                />
+                                                <span>
+                                                    Enable this plan on save
+                                                    {activePlan && draftActivateOnCreate
+                                                        ? ` (will disable "${activePlan.name}")`
+                                                        : ''}
+                                                </span>
+                                            </label>
+                                        )}
+                                    </div>
+
+                                    <div className="planning-editor-top">
+                                        <div className="planning-field">
+                                            <span className="text-sm font-medium text-text-secondary">Income Base</span>
+                                            <div className="planning-mode-toggle" role="group" aria-label="Income mode">
+                                                <button
+                                                    type="button"
+                                                    aria-pressed={incomeMode === 'actual'}
+                                                    className={`btn ${incomeMode === 'actual' ? 'btn-primary' : 'btn-secondary'}`}
+                                                    onClick={() => setIncomeMode('actual')}
+                                                >
+                                                    Actual Income
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    aria-pressed={incomeMode === 'manual'}
+                                                    className={`btn ${incomeMode === 'manual' ? 'btn-primary' : 'btn-secondary'}`}
+                                                    onClick={() => setIncomeMode('manual')}
+                                                >
+                                                    Expected Income
+                                                </button>
+                                            </div>
+                                            <span className="text-xs text-muted">
+                                                {incomeMode === 'actual'
+                                                    ? 'All income recorded within each cycle.'
+                                                    : 'A fixed expected income for every cycle; needed for fixed amounts.'}
+                                            </span>
+                                        </div>
+
+                                        {incomeMode === 'manual' && (
+                                            <div className="planning-field">
+                                                <label htmlFor="manual-income-input" className="text-sm font-medium text-text-secondary">
+                                                    Expected Income per {PERIOD_UNITS[periodInput]} ({displayCurrency})
+                                                </label>
+                                                <input
+                                                    id="manual-income-input"
+                                                    type="number"
+                                                    step="0.01"
+                                                    min="0.01"
+                                                    className="input-field"
+                                                    value={manualIncomeInput}
+                                                    onChange={(e) => setManualIncomeInput(e.target.value)}
+                                                    placeholder="60000"
+                                                    required
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+                                    </div>}
+                                </section>
 
                                 <div className="planning-buckets-editor">
                                     <div className="flex justify-between items-center">
@@ -1044,11 +1087,29 @@ export const Planning = () => {
                                             <Plus size={16} aria-hidden="true" /> Add Item
                                         </button>
                                     </div>
+                                    <button
+                                        type="button"
+                                        className="planning-help-toggle"
+                                        aria-expanded={helpOpen}
+                                        onClick={() => setHelpOpen(open => !open)}
+                                    >
+                                        How caps and targets work
+                                    </button>
+                                    {helpOpen && (
+                                        <p className="text-sm text-text-secondary">
+                                            A cap limits spending in its categories: unspent budget rolls over, overspending is deducted from the next cycle.
+                                            A target counts transfers into its PiggyBanks: a shortfall carries forward, extra savings do not lower the next target.
+                                            Each item can run on its own cycle, counted from the start date.
+                                        </p>
+                                    )}
 
                                     {draftAllocations.length === 0 && (
-                                        <p className="text-sm text-muted">
-                                            No items yet. Add one or apply the 50 / 30 / 20 starter.
-                                        </p>
+                                        <div className="planning-editor-header">
+                                            <p className="text-sm text-muted">No items yet. Add one, or start from a common split.</p>
+                                            <button type="button" className="btn btn-secondary planning-starter-btn" onClick={applyStarter503020}>
+                                                <Sparkles size={16} aria-hidden="true" /> Apply 50 / 30 / 20 Starter
+                                            </button>
+                                        </div>
                                     )}
 
                                     {draftAllocations.map((bucket, index) => {
@@ -1063,162 +1124,180 @@ export const Planning = () => {
                                         const isTarget = bucket.kind === 'target';
                                         const bound = isTarget ? 'At least' : 'At most';
                                         const label = bucket.name || `item ${index + 1}`;
+                                        const isOpen = openItemKey === bucket.key;
+                                        const problem = itemProblem(bucket);
 
                                         return (
-                                            <div key={bucket.key} className="planning-bucket-editor-card">
-                                                <div className="planning-bucket-editor-row">
-                                                    <div className="planning-field">
-                                                        <label htmlFor={`bucket-name-${bucket.key}`} className="text-xs text-muted">
-                                                            Item #{index + 1} Name
-                                                        </label>
-                                                        <input
-                                                            id={`bucket-name-${bucket.key}`}
-                                                            type="text"
-                                                            maxLength={100}
-                                                            className="input-field"
-                                                            value={bucket.name}
-                                                            onChange={(e) => updateBucket(bucket.key, { name: e.target.value })}
-                                                            placeholder="e.g. Rental"
-                                                            required
-                                                        />
+                                            <div key={bucket.key} id={`plan-item-${bucket.key}`} className="planning-bucket-editor-card">
+                                                <button
+                                                    type="button"
+                                                    className="planning-item-toggle"
+                                                    aria-expanded={isOpen}
+                                                    onClick={() => setOpenItemKey(isOpen ? null : bucket.key)}
+                                                >
+                                                    <ChevronDown size={18} aria-hidden="true" />
+                                                    <span className="planning-item-name">{bucket.name.trim() || `Item ${index + 1}`}</span>
+                                                    <span className={`planning-item-details${problem && !isOpen ? ' text-danger' : ''}`}>
+                                                        {isOpen ? '' : problem ? `This item ${problem}` : itemDetails(bucket)}
+                                                    </span>
+                                                    <strong className="planning-item-size">{itemSize(bucket)}</strong>
+                                                </button>
+                                                {isOpen && <div className="planning-item-body">
+                                                    <div className="planning-bucket-editor-row">
+                                                        <div className="planning-field">
+                                                            <label htmlFor={`bucket-name-${bucket.key}`} className="text-xs text-muted">
+                                                                Name
+                                                            </label>
+                                                            <input
+                                                                id={`bucket-name-${bucket.key}`}
+                                                                type="text"
+                                                                maxLength={100}
+                                                                className="input-field"
+                                                                value={bucket.name}
+                                                                onChange={(e) => updateBucket(bucket.key, { name: e.target.value })}
+                                                                placeholder="e.g. Rental"
+                                                                autoFocus={!bucket.name && !bucket.value}
+                                                                required
+                                                            />
+                                                        </div>
+                                                        <div className="planning-field planning-size-field">
+                                                            <span className="text-xs text-muted">Type</span>
+                                                            <ThemedSelect
+                                                                ariaLabel={`Type for ${label}`}
+                                                                value={bucket.kind}
+                                                                onChange={value => updateBucket(bucket.key, { kind: value as AllocationKind })}
+                                                                options={(['cap', 'target'] as AllocationKind[]).map(kind => ({ value: kind, label: KIND_LABELS[kind] }))}
+                                                            />
+                                                        </div>
+                                                        <div className="planning-field planning-size-field">
+                                                            <span className="text-xs text-muted">Cycle</span>
+                                                            <ThemedSelect
+                                                                ariaLabel={`Cycle for ${label}`}
+                                                                value={bucket.period}
+                                                                onChange={value => updateBucket(bucket.key, { period: value as PlanPeriod })}
+                                                                options={PLAN_PERIODS.map(period => ({ value: period, label: PERIOD_LABELS[period] }))}
+                                                            />
+                                                        </div>
+                                                        <div className="planning-field planning-size-field">
+                                                            <span className="text-xs text-muted">Size</span>
+                                                            <ThemedSelect
+                                                                ariaLabel={`Size for ${label}`}
+                                                                value={bucket.sizeType}
+                                                                onChange={value => updateBucket(bucket.key, { sizeType: value as SizeType })}
+                                                                options={[
+                                                                    { value: 'percentage', label: '% of income' },
+                                                                    { value: 'amount', label: 'Fixed amount' },
+                                                                ]}
+                                                            />
+                                                        </div>
+                                                        <div className="planning-field planning-pct-field">
+                                                            <label htmlFor={`bucket-value-${bucket.key}`} className="text-xs text-muted">
+                                                                {isAmount ? `${bound} (${displayCurrency})` : `${bound} (%)`}
+                                                            </label>
+                                                            <input
+                                                                id={`bucket-value-${bucket.key}`}
+                                                                type="number"
+                                                                step="0.01"
+                                                                min="0.01"
+                                                                max={isAmount ? undefined : 100}
+                                                                className="input-field"
+                                                                value={bucket.value}
+                                                                onChange={(e) => updateBucket(bucket.key, { value: e.target.value })}
+                                                                placeholder={isAmount ? '5000' : '10'}
+                                                                required
+                                                            />
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-secondary planning-remove-btn"
+                                                            aria-label={`Remove ${label}`}
+                                                            onClick={() => removeBucket(bucket.key)}
+                                                        >
+                                                            <Trash2 size={16} aria-hidden="true" />
+                                                        </button>
                                                     </div>
-                                                    <div className="planning-field planning-size-field">
-                                                        <span className="text-xs text-muted">Type</span>
-                                                        <ThemedSelect
-                                                            ariaLabel={`Type for ${label}`}
-                                                            value={bucket.kind}
-                                                            onChange={value => updateBucket(bucket.key, { kind: value as AllocationKind })}
-                                                            options={(['cap', 'target'] as AllocationKind[]).map(kind => ({ value: kind, label: KIND_LABELS[kind] }))}
-                                                        />
-                                                    </div>
-                                                    <div className="planning-field planning-size-field">
-                                                        <span className="text-xs text-muted">Cycle</span>
-                                                        <ThemedSelect
-                                                            ariaLabel={`Cycle for ${label}`}
-                                                            value={bucket.period}
-                                                            onChange={value => updateBucket(bucket.key, { period: value as PlanPeriod })}
-                                                            options={PLAN_PERIODS.map(period => ({ value: period, label: PERIOD_LABELS[period] }))}
-                                                        />
-                                                    </div>
-                                                    <div className="planning-field planning-size-field">
-                                                        <span className="text-xs text-muted">Size</span>
-                                                        <ThemedSelect
-                                                            ariaLabel={`Size for ${label}`}
-                                                            value={bucket.sizeType}
-                                                            onChange={value => updateBucket(bucket.key, { sizeType: value as SizeType })}
-                                                            options={[
-                                                                { value: 'percentage', label: '% of income' },
-                                                                { value: 'amount', label: 'Fixed amount' },
-                                                            ]}
-                                                        />
-                                                    </div>
-                                                    <div className="planning-field planning-pct-field">
-                                                        <label htmlFor={`bucket-value-${bucket.key}`} className="text-xs text-muted">
-                                                            {isAmount ? `${bound} (${displayCurrency})` : `${bound} (%)`}
-                                                        </label>
-                                                        <input
-                                                            id={`bucket-value-${bucket.key}`}
-                                                            type="number"
-                                                            step="0.01"
-                                                            min="0.01"
-                                                            max={isAmount ? undefined : 100}
-                                                            className="input-field"
-                                                            value={bucket.value}
-                                                            onChange={(e) => updateBucket(bucket.key, { value: e.target.value })}
-                                                            placeholder={isAmount ? '5000' : '10'}
-                                                            required
-                                                        />
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        className="btn btn-secondary planning-remove-btn"
-                                                        aria-label={`Remove ${label}`}
-                                                        onClick={() => removeBucket(bucket.key)}
-                                                    >
-                                                        <Trash2 size={16} aria-hidden="true" />
-                                                    </button>
-                                                </div>
 
-                                                {isTarget ? (
-                                                    <div className="mt-3">
-                                                        <span className="text-xs text-muted block mb-2">
-                                                            PiggyBanks this target saves into (transfers in count as saved, transfers out are subtracted)
-                                                        </span>
-                                                        {banks.length === 0 ? (
-                                                            <p className="text-xs text-muted">No PiggyBanks yet.</p>
-                                                        ) : (
+                                                    {isTarget ? (
+                                                        <div className="mt-3">
+                                                            <span className="text-xs text-muted block mb-2">
+                                                                PiggyBanks this target saves into (transfers in count as saved, transfers out are subtracted)
+                                                            </span>
+                                                            {banks.length === 0 ? (
+                                                                <p className="text-xs text-muted">No PiggyBanks yet.</p>
+                                                            ) : (
+                                                                <div className="planning-category-chips">
+                                                                    {banks.map(piggy => {
+                                                                        const active = bucket.piggyBankIds.includes(piggy.id);
+                                                                        const takenBy = draftAllocations.find(other =>
+                                                                            other.key !== bucket.key && other.kind === 'target' && other.piggyBankIds.includes(piggy.id));
+                                                                        return (
+                                                                            <button
+                                                                                key={piggy.id}
+                                                                                type="button"
+                                                                                disabled={!active && Boolean(takenBy)}
+                                                                                title={!active && takenBy ? `Already linked to ${takenBy.name || 'another target'}` : undefined}
+                                                                                aria-pressed={active}
+                                                                                className={`planning-chip${active ? ' is-selected' : ''}`}
+                                                                                onClick={() => toggleBankForBucket(bucket.key, piggy.id)}
+                                                                            >
+                                                                                {piggy.name}
+                                                                            </button>
+                                                                        );
+                                                                    })}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    ) : (
+                                                        <div className="mt-3">
+                                                            <span className="text-xs text-muted block mb-2">
+                                                                Linked spending categories (leave empty to set the whole budget aside)
+                                                            </span>
                                                             <div className="planning-category-chips">
-                                                                {banks.map(piggy => {
-                                                                    const active = bucket.piggyBankIds.includes(piggy.id);
-                                                                    const takenBy = draftAllocations.find(other =>
-                                                                        other.key !== bucket.key && other.kind === 'target' && other.piggyBankIds.includes(piggy.id));
+                                                                {availableCategories.map(cat => {
+                                                                    const lower = cat.toLowerCase();
+                                                                    const active = selectedHere.has(lower);
+                                                                    const disabled = !active && selectedElsewhere.has(lower);
                                                                     return (
                                                                         <button
-                                                                            key={piggy.id}
+                                                                            key={cat}
                                                                             type="button"
-                                                                            disabled={!active && Boolean(takenBy)}
-                                                                            title={!active && takenBy ? `Already linked to ${takenBy.name || 'another target'}` : undefined}
+                                                                            disabled={disabled}
                                                                             aria-pressed={active}
                                                                             className={`planning-chip${active ? ' is-selected' : ''}`}
-                                                                            onClick={() => toggleBankForBucket(bucket.key, piggy.id)}
+                                                                            onClick={() => toggleCategoryForBucket(bucket.key, cat)}
+                                                                            title={disabled ? 'Already linked to another item' : undefined}
                                                                         >
-                                                                            {piggy.name}
+                                                                            {cat}
                                                                         </button>
                                                                     );
                                                                 })}
                                                             </div>
-                                                        )}
-                                                    </div>
-                                                ) : (
-                                                    <div className="mt-3">
-                                                        <span className="text-xs text-muted block mb-2">
-                                                            Linked spending categories (leave empty to set the whole budget aside)
-                                                        </span>
-                                                        <div className="planning-category-chips">
-                                                            {availableCategories.map(cat => {
-                                                                const lower = cat.toLowerCase();
-                                                                const active = selectedHere.has(lower);
-                                                                const disabled = !active && selectedElsewhere.has(lower);
-                                                                return (
-                                                                    <button
-                                                                        key={cat}
-                                                                        type="button"
-                                                                        disabled={disabled}
-                                                                        aria-pressed={active}
-                                                                        className={`planning-chip${active ? ' is-selected' : ''}`}
-                                                                        onClick={() => toggleCategoryForBucket(bucket.key, cat)}
-                                                                        title={disabled ? 'Already linked to another item' : undefined}
-                                                                    >
-                                                                        {cat}
-                                                                    </button>
-                                                                );
-                                                            })}
+                                                            <div className="planning-custom-cat-row">
+                                                                <input
+                                                                    type="text"
+                                                                    className="input-field"
+                                                                    value={bucket.customCategory}
+                                                                    onChange={(e) => updateBucket(bucket.key, { customCategory: e.target.value })}
+                                                                    onKeyDown={(e) => {
+                                                                        if (e.key === 'Enter') {
+                                                                            e.preventDefault();
+                                                                            addCustomCategoryToBucket(bucket.key);
+                                                                        }
+                                                                    }}
+                                                                    placeholder="Add another category name..."
+                                                                    aria-label={`Add category to ${label}`}
+                                                                />
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-secondary"
+                                                                    onClick={() => addCustomCategoryToBucket(bucket.key)}
+                                                                >
+                                                                    Add
+                                                                </button>
+                                                            </div>
                                                         </div>
-                                                        <div className="planning-custom-cat-row">
-                                                            <input
-                                                                type="text"
-                                                                className="input-field"
-                                                                value={bucket.customCategory}
-                                                                onChange={(e) => updateBucket(bucket.key, { customCategory: e.target.value })}
-                                                                onKeyDown={(e) => {
-                                                                    if (e.key === 'Enter') {
-                                                                        e.preventDefault();
-                                                                        addCustomCategoryToBucket(bucket.key);
-                                                                    }
-                                                                }}
-                                                                placeholder="Add another category name..."
-                                                                aria-label={`Add category to ${label}`}
-                                                            />
-                                                            <button
-                                                                type="button"
-                                                                className="btn btn-secondary"
-                                                                onClick={() => addCustomCategoryToBucket(bucket.key)}
-                                                            >
-                                                                Add
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                )}
+                                                    )}
+                                                </div>}
                                             </div>
                                         );
                                     })}
