@@ -34,6 +34,8 @@
   --plan-spent: var(--accent-primary);
   --plan-target: #a9c6f5;
   --plan-saved: #5585e0;
+  --plan-goal: #a8dcc0;
+  --plan-added: #3f9d6d;
 
   --font-main: 'Outfit', 'Inter', system-ui, -apple-system, sans-serif;
 }
@@ -1719,14 +1721,6 @@ table tr:last-child td:last-child {
   margin-left: auto;
 }
 
-.piggybank-section-alert {
-  margin-bottom: 1.5rem;
-}
-
-.savings-pockets-empty {
-  margin-top: 1rem;
-}
-
 /* Balance Card Styles in PiggyBankView */
 .balance-card {
   display: flex;
@@ -2578,7 +2572,12 @@ table tr:last-child td:last-child {
 }
 
 .utility-icon-close {
-  padding: 0.45rem;
+  flex: 0 0 auto;
+  width: 2.5rem;
+  height: 2.5rem;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
 }
 
 .utility-modal-body {
@@ -3440,106 +3439,146 @@ table tr:last-child td:last-child {
   width: min(560px, 100%);
 }
 
-.savings-pockets {
+.goals-panel {
   padding: 1.25rem;
 }
 
-.savings-pockets-header,
-.savings-pocket-row {
+.goals-header,
+.goal-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 0.75rem;
 }
 
-.savings-pockets-header {
+.goals-header {
   flex-wrap: wrap;
 }
 
-.savings-pockets-header > div {
+.goals-header > div {
   flex: 1 1 16rem;
 }
 
-.savings-pockets-grid {
+.goals-summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: 1rem 2rem;
-  margin-top: 1.25rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.25rem 0;
+  padding: 1rem 0;
+  border-block: 1px solid var(--glass-border);
 }
 
-.savings-pocket-bank ul {
-  list-style: none;
-  margin: 0.6rem 0;
+.goals-summary dt {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
 }
 
-.savings-pocket-bank li {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.6rem 0;
-  border-top: 1px solid var(--glass-border);
-}
-
-.savings-pocket-name {
-  min-width: 0;
+.goals-summary dd {
+  margin: 0.25rem 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
-.savings-pocket-amount {
+@media (max-width: 640px) {
+  .goals-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
+  }
+
+  .goals-summary > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+  }
+
+  .goals-summary dd {
+    margin: 0;
+    font-size: 1rem;
+    text-align: right;
+  }
+}
+
+.goals-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1.25rem 2rem;
+  list-style: none;
+}
+
+.goals-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.goal-name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.goal-amount {
   display: inline-flex;
   align-items: center;
   gap: 0.6rem;
   white-space: nowrap;
 }
 
-.savings-pocket-edit {
+.goal-edit {
   padding: 0.4rem;
 }
 
-.savings-pocket-rest {
-  padding-top: 0.6rem;
-  margin-top: 0.6rem;
-  border-top: 1px solid var(--glass-border);
-}
-
-.savings-pockets .text-danger,
-.piggybank-section-alert {
+.goals-panel .text-danger {
   color: var(--danger);
 }
 
-.target-progress {
+.goal-progress {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+}
+
+.planning-section-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.25rem;
+  margin-bottom: 1.5rem;
+}
+
+.planning-section-bar .utility-tab {
+  padding: 0.6rem 1.1rem;
+  font-size: 1rem;
+}
+
+.networth-goals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1.25rem;
+  margin-top: 0.5rem;
+  font-size: 0.95rem;
+  color: var(--text-secondary);
 }
 
 .planning-status-banner.is-alert {
   border-color: var(--danger);
 }
 
-.planning-kept-card {
-  border-style: dashed;
-}
-
-.planning-item-target {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--glass-border);
-}
-
-.savings-pocket-form {
+.goal-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
   gap: 1rem;
 }
 
-.savings-pocket-form > p {
+.goal-form > p {
   grid-column: 1 / -1;
 }
 
-.savings-pocket-form .text-danger {
+.goal-form .text-danger {
   color: var(--danger);
 }
 
@@ -3553,12 +3592,7 @@ table tr:last-child td:last-child {
   }
 }
 
-.planning-pocket-label {
-  display: block;
-  margin: 0.9rem 0 0.5rem;
-}
-
-.savings-pocket-delete {
+.goal-delete {
   margin-right: auto;
 }
 

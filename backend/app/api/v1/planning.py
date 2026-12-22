@@ -10,7 +10,7 @@ from app.api.deps import get_current_user
 from app.core.money import from_minor_units, to_minor_units
 from app.db.session import get_db
 from app.models.piggy_bank import PiggyBank
-from app.models.planning import MonthlyPlan, PlanAllocation, SavingsPocket
+from app.models.planning import MonthlyPlan, PlanAllocation, SavingsGoal
 from app.models.user import User
 from app.schemas.planning import (
     MonthlyPlanCreate,
@@ -33,45 +33,22 @@ class SavingsPlaces:
     """What the user's targets may link to."""
 
     bank_ids: set[int]
-    # Pocket id → the PiggyBank it is part of.
-    pocket_banks: dict[int, int]
+    goal_ids: set[int]
 
 
 def _user_places(db: Session, user: User) -> SavingsPlaces:
     return SavingsPlaces(
         bank_ids={bank_id for (bank_id,) in db.query(PiggyBank.id).filter(PiggyBank.user_id == user.id)},
-        pocket_banks={
-            pocket_id: bank_id
-            for pocket_id, bank_id in db.query(SavingsPocket.id, SavingsPocket.piggy_bank_id).filter(
-                SavingsPocket.user_id == user.id
-            )
-        },
+        goal_ids={goal_id for (goal_id,) in db.query(SavingsGoal.id).filter(SavingsGoal.user_id == user.id)},
     )
-
-
-def pocket_bank_overlap(items: list[tuple[str, list[int], list[int]]], pocket_banks: dict[int, int]) -> Optional[str]:
-    """Name the target whose pocket sits in a PiggyBank that another target counts as a whole."""
-    whole_banks = {bank_id for _, bank_ids, _ in items for bank_id in bank_ids}
-    for name, _, pocket_ids in items:
-        if any(pocket_banks[pocket_id] in whole_banks for pocket_id in pocket_ids):
-            return name
-    return None
 
 
 def _validate_target_places(payload: MonthlyPlanUpdate, places: SavingsPlaces) -> None:
     for item in payload.allocations:
         if any(bank_id not in places.bank_ids for bank_id in item.piggy_bank_ids):
             raise HTTPException(status_code=422, detail=f"Unknown PiggyBank for '{item.name}'")
-        if any(pocket_id not in places.pocket_banks for pocket_id in item.pocket_ids):
-            raise HTTPException(status_code=422, detail=f"Unknown savings pocket for '{item.name}'")
-    overlap = pocket_bank_overlap(
-        [(item.name, item.piggy_bank_ids, item.pocket_ids) for item in payload.allocations], places.pocket_banks
-    )
-    if overlap:
-        raise HTTPException(
-            status_code=422,
-            detail=f"'{overlap}' uses a pocket inside a PiggyBank that another target already counts as a whole",
-        )
+        if any(goal_id not in places.goal_ids for goal_id in item.goal_ids):
+            raise HTTPException(status_code=422, detail=f"Unknown goal for '{item.name}'")
 
 
 def _deactivate_other_plans(db: Session, user_id: int, exclude_plan_id: Optional[int] = None) -> None:
@@ -102,7 +79,7 @@ def _replace_allocations(db: Session, plan: MonthlyPlan, payload: MonthlyPlanUpd
                 amount_minor=to_minor_units(item.amount) if item.amount is not None else None,
                 categories_json=json.dumps(item.categories),
                 piggy_bank_ids_json=json.dumps(item.piggy_bank_ids),
-                pocket_ids_json=json.dumps(item.pocket_ids),
+                goal_ids_json=json.dumps(item.goal_ids),
                 sort_order=idx,
             )
         )
@@ -120,7 +97,7 @@ def _get_owned_plan(db: Session, user_id: int, plan_id: int) -> MonthlyPlan:
 
 
 def _serialize_plan(plan: MonthlyPlan, places: SavingsPlaces) -> MonthlyPlanResponse:
-    # PiggyBanks and pockets deleted after the plan was saved simply drop out of a target's list.
+    # PiggyBanks and goals deleted after the plan was saved simply drop out of a target's list.
     allocations = [
         PlanAllocationResponse(
             id=item.id,
@@ -133,8 +110,8 @@ def _serialize_plan(plan: MonthlyPlan, places: SavingsPlaces) -> MonthlyPlanResp
             piggy_bank_ids=[
                 bank_id for bank_id in json.loads(item.piggy_bank_ids_json or "[]") if bank_id in places.bank_ids
             ],
-            pocket_ids=[
-                pocket_id for pocket_id in json.loads(item.pocket_ids_json or "[]") if pocket_id in places.pocket_banks
+            goal_ids=[
+                goal_id for goal_id in json.loads(item.goal_ids_json or "[]") if goal_id in places.goal_ids
             ],
             sort_order=item.sort_order,
         )
@@ -152,6 +129,7 @@ def _serialize_plan(plan: MonthlyPlan, places: SavingsPlaces) -> MonthlyPlanResp
             if plan.manual_income_minor is not None
             else None
         ),
+        income_categories=json.loads(plan.income_categories_json or "[]"),
         is_active=bool(plan.is_active),
         allocations=allocations,
         updated_at=plan.updated_at,
@@ -226,6 +204,7 @@ def upsert_monthly_plan(
             start_date=payload.start_date,
             income_mode=payload.income_mode,
             manual_income_minor=manual_income_minor,
+            income_categories_json=json.dumps(payload.income_categories),
             is_active=make_active,
             updated_at=now,
         )
@@ -242,6 +221,7 @@ def upsert_monthly_plan(
         plan.start_date = payload.start_date
         plan.income_mode = payload.income_mode
         plan.manual_income_minor = manual_income_minor
+        plan.income_categories_json = json.dumps(payload.income_categories)
         plan.updated_at = now
 
     _replace_allocations(db, plan, payload)
@@ -291,6 +271,7 @@ def create_plan(
             if payload.manual_income is not None
             else None
         ),
+        income_categories_json=json.dumps(payload.income_categories),
         is_active=payload.is_active,
         updated_at=now,
     )
@@ -329,6 +310,7 @@ def update_plan(
         if payload.manual_income is not None
         else None
     )
+    plan.income_categories_json = json.dumps(payload.income_categories)
     plan.updated_at = _utc_now_naive()
 
     _replace_allocations(db, plan, payload)

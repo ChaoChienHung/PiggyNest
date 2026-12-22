@@ -37,6 +37,8 @@ class MonthlyPlan(Base):
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     income_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="actual", server_default="actual")
     manual_income_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    # Categories that count as income in either mode; empty counts all income.
+    income_categories_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0", index=True)
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -52,9 +54,10 @@ class MonthlyPlan(Base):
 class PlanAllocation(Base):
     """One plan item with its own cycle (``period``), counted from the plan's start date.
 
-    ``kind`` is ``cap`` (spend at most the budget in the mapped ``categories``) or ``target``
-    (grow the balance of the PiggyBanks in ``piggy_bank_ids`` by at least the budget, or of the
-    savings pockets in ``pocket_ids`` instead).
+    ``kind`` is ``cap`` (spend at most the budget in the mapped ``categories``), ``target``
+    (grow the balance of the PiggyBanks in ``piggy_bank_ids`` by at least the budget), or ``goal``
+    (add at least the budget to the goals in ``goal_ids``). Goal shares are totalled separately,
+    because that money already sits in some PiggyBank.
     Exactly one of ``percentage`` (share of income converted to the item's period) or
     ``amount_minor`` (fixed amount per item period; requires a manual expected income) is set.
     """
@@ -72,49 +75,47 @@ class PlanAllocation(Base):
     period: Mapped[str] = mapped_column(String(20), nullable=False, default="monthly", server_default="monthly")
     categories_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     piggy_bank_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
-    pocket_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
+    goal_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     plan = relationship("MonthlyPlan", back_populates="allocations")
 
 
-class SavingsPocket(Base):
-    """A named share of one PiggyBank's balance, such as an emergency fund.
+class SavingsGoal(Base):
+    """Money kept for one purpose, such as an emergency fund.
 
-    PiggyBanks record where money really is; pockets only say what part of it is for, so they
-    never touch transactions. The pocket holds ``initial_minor`` plus its changes, in the
-    PiggyBank's currency.
+    PiggyBanks record where money really is and goals what it is for, so a goal belongs to no
+    PiggyBank and never touches transactions. It holds ``initial_minor`` plus its changes, in its
+    own currency.
     """
 
-    __tablename__ = "savings_pockets"
+    __tablename__ = "savings_goals"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
-    piggy_bank_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("piggy_banks.id", ondelete="CASCADE"), index=True, nullable=False
-    )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
     initial_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
-    goal_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    target_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
 
-    changes = relationship("PocketChange", cascade="all, delete-orphan", order_by="PocketChange.day")
+    changes = relationship("GoalChange", cascade="all, delete-orphan", order_by="GoalChange.day")
 
     @property
     def amount_minor(self) -> int:
         return self.initial_minor + sum(change.amount_minor for change in self.changes)
 
 
-class PocketChange(Base):
-    """The net amount moved into (or out of) a pocket on one day."""
+class GoalChange(Base):
+    """The net amount moved into (or out of) a goal on one day."""
 
-    __tablename__ = "pocket_changes"
-    __table_args__ = (UniqueConstraint("pocket_id", "day", name="uq_pocket_changes_pocket_day"),)
+    __tablename__ = "goal_changes"
+    __table_args__ = (UniqueConstraint("goal_id", "day", name="uq_goal_changes_goal_day"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    pocket_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("savings_pockets.id", ondelete="CASCADE"), nullable=False
+    goal_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("savings_goals.id", ondelete="CASCADE"), nullable=False
     )
     day: Mapped[date] = mapped_column(Date, nullable=False)
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)

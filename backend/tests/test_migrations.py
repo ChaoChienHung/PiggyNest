@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.migrations import _build_alembic_config, run_migrations
 
-HEAD_REVISION = "0012_piggy_bank_target"
+HEAD_REVISION = "0014_plan_income_categories"
 
 
 EXPECTED_TABLES = {
@@ -25,8 +25,8 @@ EXPECTED_TABLES = {
     "monthly_plans",
     "plan_allocations",
     "finance_notes",
-    "savings_pockets",
-    "pocket_changes",
+    "savings_goals",
+    "goal_changes",
     "alembic_version",
 }
 
@@ -374,4 +374,52 @@ def test_migration_0010_marks_only_the_seeded_sgd_rate_as_default(tmp_path):
     assert "market_rates" not in inspect(engine).get_table_names()
     with engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM currency_rates")).scalar_one() == 3
+    engine.dispose()
+
+
+def test_migration_0013_turns_pockets_into_goals_and_round_trips(tmp_path):
+    db_path = tmp_path / "goals.db"
+    engine = create_engine(f"sqlite:///{db_path}")
+    config = _build_alembic_config(engine)
+    command.upgrade(config, "0012_piggy_bank_target")
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO users (id, username, email, hashed_password) VALUES (1, 'g', 'g@example.com', 'x')"))
+        conn.execute(text(
+            "INSERT INTO piggy_banks (id, user_id, name, currency) VALUES (3, 1, 'Main', 'SGD'), (4, 1, 'Euro', 'EUR')"
+        ))
+        conn.execute(text(
+            "INSERT INTO savings_pockets (id, user_id, piggy_bank_id, name, initial_minor, goal_minor) "
+            "VALUES (5, 1, 3, 'Fund', 100, 2000000), (6, 1, 4, 'fund', 700, NULL)"
+        ))
+        conn.execute(text("INSERT INTO pocket_changes VALUES (9, 5, '2026-12-23', 500000)"))
+        conn.execute(text(
+            "INSERT INTO monthly_plans (id, user_id, start_date) VALUES (1, 1, '2027-03-01')"
+        ))
+        conn.execute(text(
+            "INSERT INTO plan_allocations (id, plan_id, name, percentage, kind, pocket_ids_json) "
+            "VALUES (1, 1, 'Save', 45, 'target', '[5]')"
+        ))
+        conn.execute(text(
+            "INSERT INTO plan_allocations (id, plan_id, name, percentage, kind, piggy_bank_ids_json) "
+            "VALUES (2, 1, 'Whole', 5, 'target', '[4]')"
+        ))
+
+    command.upgrade(config, "0013_goals")
+    with engine.connect() as conn:
+        assert conn.execute(text(
+            "SELECT id, name, currency, initial_minor, target_minor FROM savings_goals ORDER BY id"
+        )).all() == [(5, "Fund", "SGD", 100, 2000000), (6, "fund (Euro)", "EUR", 700, None)]
+        assert conn.execute(text("SELECT * FROM goal_changes")).all() == [(9, 5, "2026-12-23", 500000)]
+        assert conn.execute(text("SELECT kind, goal_ids_json, piggy_bank_ids_json FROM plan_allocations ORDER BY id")).all() == [
+            ("goal", "[5]", "[]"), ("target", "[]", "[4]"),
+        ]
+    assert "savings_pockets" not in inspect(engine).get_table_names()
+
+    command.downgrade(config, "0012_piggy_bank_target")
+    with engine.connect() as conn:
+        assert conn.execute(text(
+            "SELECT id, piggy_bank_id, goal_minor FROM savings_pockets ORDER BY id"
+        )).all() == [(5, 3, 2000000), (6, 4, None)]
+        assert conn.execute(text("SELECT kind, pocket_ids_json FROM plan_allocations WHERE id = 1")).one() == ("target", "[5]")
+        assert conn.execute(text("SELECT pocket_id, amount_minor FROM pocket_changes")).all() == [(5, 500000)]
     engine.dispose()

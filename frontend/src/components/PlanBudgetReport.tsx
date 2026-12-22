@@ -10,7 +10,7 @@ interface PlanBudgetReportProps {
     throughLabel: string;
 }
 
-/** Caps and targets mean opposite things, so each kind has its own names and pair of colors. */
+/** Each kind has its own names and pair of colors. */
 const SERIES = {
     cap: [
         { stack: 'planned', key: 'cap', name: 'Cap', color: 'var(--plan-cap)' },
@@ -20,23 +20,29 @@ const SERIES = {
         { stack: 'planned', key: 'target', name: 'Target', color: 'var(--plan-target)' },
         { stack: 'actual', key: 'saved', name: 'Saved', color: 'var(--plan-saved)' },
     ],
+    goal: [
+        { stack: 'planned', key: 'goal', name: 'Goal', color: 'var(--plan-goal)' },
+        { stack: 'actual', key: 'added', name: 'Set aside', color: 'var(--plan-added)' },
+    ],
 } as const;
 
 /** A row only holds the values of its own kind, so the tooltip never names the other one. */
-const toRow = (item: ItemReport) => (item.kind === 'target'
-    ? { name: item.name, target: item.available, saved: item.cycleActual }
-    : { name: item.name, cap: item.available, spent: item.cycleActual });
+const toRow = (item: ItemReport) => {
+    const [planned, actual] = SERIES[item.kind];
+    return { name: item.name, [planned.key]: item.available, [actual.key]: item.cycleActual };
+};
 
 /**
  * Each item's current cycle, with everything carried in since the plan's start date:
- * caps compare spending with what may be spent, targets compare savings with what must be saved.
+ * caps compare spending with what may be spent, targets compare savings with what must be saved, goals what was set aside with what they need.
  */
 export const PlanBudgetReport = ({ report, currency, hidden, sinceLabel, throughLabel }: PlanBudgetReportProps) => {
     const money = (value: number) => (hidden ? '****' : formatMoney(value, currency));
     const data = report.items.map(toRow);
     const caps = report.items.filter(item => item.kind === 'cap');
     const targets = report.items.filter(item => item.kind === 'target');
-    const series = [...(caps.length > 0 ? SERIES.cap : []), ...(targets.length > 0 ? SERIES.target : [])];
+    const goals = report.items.filter(item => item.kind === 'goal');
+    const series = [...(caps.length > 0 ? SERIES.cap : []), ...(targets.length > 0 ? SERIES.target : []), ...(goals.length > 0 ? SERIES.goal : [])];
     const capLeft = report.capRemaining;
 
     return (
@@ -61,6 +67,12 @@ export const PlanBudgetReport = ({ report, currency, hidden, sinceLabel, through
                             <strong className="planning-kpi-value">{money(report.targetToGo)}</strong>
                         </div>
                     )}
+                    {goals.length > 0 && (
+                        <div className="planning-report-total">
+                            <span className="planning-kpi-label">Goals: to set aside</span>
+                            <strong className="planning-kpi-value">{money(report.goalToGo)}</strong>
+                        </div>
+                    )}
                 </div>
             </div>
 
@@ -79,7 +91,7 @@ export const PlanBudgetReport = ({ report, currency, hidden, sinceLabel, through
                                     <Tooltip
                                         cursor={{ fill: 'var(--chart-grid)' }}
                                         contentStyle={{ backgroundColor: 'var(--chart-tooltip-bg)', border: '2px solid var(--glass-border)', borderRadius: '14px', color: 'var(--text-primary)' }}
-                                        itemSorter={entry => (entry.dataKey === 'cap' || entry.dataKey === 'target' ? 0 : 1)}
+                                        itemSorter={entry => (entry.dataKey === 'cap' || entry.dataKey === 'target' || entry.dataKey === 'goal' ? 0 : 1)}
                                         itemStyle={{ color: 'var(--text-primary)' }}
                                         formatter={value => formatMoney(Number(value), currency)}
                                     />
@@ -101,9 +113,9 @@ export const PlanBudgetReport = ({ report, currency, hidden, sinceLabel, through
                             <li key={item.name}>
                                 <span className="planning-report-name">{item.name}</span>
                                 <span className="text-xs text-muted">
-                                    {item.kind === 'target' ? 'Saved' : 'Spent'} {money(item.cycleActual)} / {money(item.available)}
+                                    {SERIES[item.kind][1].name} {money(item.cycleActual)} / {money(item.available)}
                                 </span>
-                                {item.kind === 'target' ? (
+                                {item.kind !== 'cap' ? (
                                     <strong className={item.remaining > 0 ? (item.status === 'behind' ? 'text-danger' : '') : 'text-success'}>
                                         {item.remaining > 0 ? `${money(item.remaining)} to go` : item.ahead > 0 ? `${money(item.ahead)} ahead` : item.status === 'full' ? 'Full' : 'Met'}
                                     </strong>

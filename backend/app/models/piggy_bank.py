@@ -16,7 +16,7 @@ class PiggyBank(Base):
         name (str): The display name of the PiggyBank.
         currency (str): The currency identifier (default 'USD').
         is_pinned (bool): Whether this PiggyBank is pinned to the front of lists.
-        target_minor (int | None): Unused. Targets are savings pockets; kept because it may hold entered values.
+        target_minor (int | None): Unused; what money is for belongs to savings goals.
     """
     __tablename__ = "piggy_banks"
 

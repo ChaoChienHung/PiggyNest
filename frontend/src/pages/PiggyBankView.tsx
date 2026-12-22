@@ -2,12 +2,10 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { piggybanksApi } from '../api/piggybanks';
 import { transactionsApi } from '../api/transactions';
-import { pocketsApi } from '../api/pockets';
-import { SavingsTargets } from '../components/SavingsTargets';
 import { categoriesApi } from '../api/categories';
 import { pendingApi } from '../api/pending';
 import { recurringApi } from '../api/recurring';
-import type { Transaction, PiggyBank, Balance, Category, RecurrenceFrequency, SavingsPocket } from '../types';
+import type { Transaction, PiggyBank, Balance, Category, RecurrenceFrequency } from '../types';
 import { ArrowLeft, ArrowUpRight, ArrowDownRight, ArrowRight, Plus, Pencil, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
 import { ConfirmModal, type ModalVariant } from '../components/ConfirmModal';
 import { FloatingTools } from '../components/FloatingTools';
@@ -51,9 +49,6 @@ export const PiggyBankView = () => {
     const { id } = useParams<{ id: string }>();
     const [bank, setBank] = useState<PiggyBank | null>(null);
     const [balance, setBalance] = useState<Balance | null>(null);
-    const [pockets, setPockets] = useState<SavingsPocket[]>([]);
-    const [section, setSection] = useState<'transactions' | 'targets'>('transactions');
-    const [sectionActions, setSectionActions] = useState<HTMLElement | null>(null);
     const [transactions, setTransactions] = useState<Transaction[]>([]);
 
     // For transfer form
@@ -166,8 +161,6 @@ export const PiggyBankView = () => {
 
             const cats = await categoriesApi.list();
             setCategories(cats);
-
-            setPockets(await pocketsApi.list());
         } catch (err) {
             console.error("Failed to load info", err);
         } finally {
@@ -519,9 +512,7 @@ export const PiggyBankView = () => {
     const displayCurrency = user?.display_currency ?? 'NTD';
     const availableBalance = balance?.available_balance ?? balance?.balance ?? 0;
     const pendingAmount = balance?.pending_amount ?? 0;
-    const ownTargets = pockets.filter(pocket => pocket.piggy_bank_id === bank.id);
-    const targetsOver = ownTargets.length === 0 ? 0
-        : Math.round((ownTargets.reduce((sum, pocket) => sum + pocket.amount, 0) - (balance?.balance ?? 0)) * 100) / 100;
+
     const pendingCount = balance?.pending_count ?? 0;
     const convertedBalance = convertAmount(balance?.balance ?? 0, bank.currency, displayCurrency, rates);
     const convertedAvailableBalance = convertAmount(availableBalance, bank.currency, displayCurrency, rates);
@@ -1050,498 +1041,455 @@ export const PiggyBankView = () => {
 
             <div className="piggybank-section-bar">
                 <div className="utility-tabs" role="tablist" aria-label="PiggyBank sections">
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={section === 'transactions'}
-                        className={`utility-tab${section === 'transactions' ? ' is-active' : ''}`}
-                        onClick={() => setSection('transactions')}
-                    >
+                    <button type="button" role="tab" aria-selected className="utility-tab is-active">
                         Transactions
                         <span className="utility-tab-count">{transactions.length}</span>
                     </button>
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={section === 'targets'}
-                        className={`utility-tab${section === 'targets' ? ' is-active' : ''}`}
-                        onClick={() => setSection('targets')}
-                    >
-                        Targets
-                        <span className="utility-tab-count">{ownTargets.length}</span>
-                    </button>
                 </div>
-                {/* The open section's own buttons; Targets places its button here itself. */}
-                <div className="piggybank-section-actions" ref={setSectionActions}>
-                    {section === 'transactions' && (
-                        <>
-                            {transactions.length > 0 && (
-                                <button
-                                    type="button"
-                                    className="btn btn-secondary"
-                                    aria-pressed={selectionMode}
-                                    onClick={() => {
-                                        setSelectionMode(prev => {
-                                            if (prev) {
-                                                setSelectedTxIds([]);
-                                                setBulkCategory('');
-                                            }
-                                            return !prev;
-                                        });
-                                    }}
-                                >
-                                    {selectionMode ? 'Done' : 'Select'}
-                                </button>
-                            )}
-                            <button
-                                onClick={() => {
-                                    if (showAdd && editingTxId !== null) {
-                                        setAmount('');
-                                        setDesc('');
-                                        setSelectedCatId('');
-                                        setNewCatName('');
-                                        setIsCreatingCat(false);
-                                        setType('expense');
-                                        setTxDate(formatDate(todayIsoDate(), dateFormat));
-                                        setAddMode('one-time');
-                                        setRecFrequency('monthly');
-                                        setRecInterval('1');
-                                        setRecEndDate('');
-                                        setRuleActionMsg('');
-                                        setEditingTxId(null);
-                                    } else {
-                                        setShowAdd(!showAdd);
+                <div className="piggybank-section-actions">
+                    {transactions.length > 0 && (
+                        <button
+                            type="button"
+                            className="btn btn-secondary"
+                            aria-pressed={selectionMode}
+                            onClick={() => {
+                                setSelectionMode(prev => {
+                                    if (prev) {
+                                        setSelectedTxIds([]);
+                                        setBulkCategory('');
                                     }
-                                }}
-                                className="btn btn-primary"
-                            >
-                                <Plus size={16} /> Add Transaction
-                            </button>
-                        </>
+                                    return !prev;
+                                });
+                            }}
+                        >
+                            {selectionMode ? 'Done' : 'Select'}
+                        </button>
                     )}
+                    <button
+                        onClick={() => {
+                            if (showAdd && editingTxId !== null) {
+                                setAmount('');
+                                setDesc('');
+                                setSelectedCatId('');
+                                setNewCatName('');
+                                setIsCreatingCat(false);
+                                setType('expense');
+                                setTxDate(formatDate(todayIsoDate(), dateFormat));
+                                setAddMode('one-time');
+                                setRecFrequency('monthly');
+                                setRecInterval('1');
+                                setRecEndDate('');
+                                setRuleActionMsg('');
+                                setEditingTxId(null);
+                            } else {
+                                setShowAdd(!showAdd);
+                            }
+                        }}
+                        className="btn btn-primary"
+                    >
+                        <Plus size={16} /> Add Transaction
+                    </button>
                 </div>
             </div>
 
-            {targetsOver > 0 && section !== 'targets' && (
-                <p className="text-sm piggybank-section-alert" role="alert">
-                    Your targets hold {formatMoney(targetsOver, bank.currency)} more than this PiggyBank has. Open Targets to fix it.
-                </p>
-            )}
+            <div role="tabpanel" aria-label="Transactions">
+                {showAdd && editingTxId === null && transactionForm}
 
-            {section === 'targets' && (
-                <div role="tabpanel" aria-label="Targets">
-                    <SavingsTargets
-                        pockets={pockets}
-                        banks={[bank]}
-                        entries={transactions.map(transaction => ({ bank, transaction }))}
-                        hidden={false}
-                        onChange={setPockets}
-                        single
-                        actionSlot={sectionActions}
-                    />
-                </div>
-            )}
-
-            {section === 'transactions' && (
-                <div role="tabpanel" aria-label="Transactions">
-                    {showAdd && editingTxId === null && transactionForm}
-
-                    <div className="glass-panel transaction-filter-panel mb-8">
-                        <div className="transaction-filter-grid">
-                            <div>
-                                <label htmlFor="transaction-sort" className="text-sm font-medium text-text-secondary">Sort by</label>
-                                <ThemedSelect
-                                    id="transaction-sort"
-                                    value={sortField}
-                                    onChange={(value) => { setSortField(value as 'date' | 'amount'); setPage(1); }}
-                                    options={[{ value: 'date', label: 'Date' }, { value: 'amount', label: 'Amount' }]}
-                                />
-                            </div>
-                            <div>
-                                <label htmlFor="transaction-direction" className="text-sm font-medium text-text-secondary">Order</label>
-                                <ThemedSelect
-                                    id="transaction-direction"
-                                    value={sortDirection}
-                                    onChange={(value) => { setSortDirection(value as 'asc' | 'desc'); setPage(1); }}
-                                    options={[{ value: 'desc', label: 'Descending' }, { value: 'asc', label: 'Ascending' }]}
-                                />
-                            </div>
-                            <FilterPicker label="Types" options={filterTypes.map(txType => ({ value: txType, label: transactionTypeLabel(txType) }))}
-                                selected={selectedFilterTypes} onChange={values => { setTypeFilters(values); setPage(1); }}
-                                emptyLabel="None" allLabel="Select all" clearLabel="Clear" />
-                            <FilterPicker label="Categories" options={filterCategories.map(category => ({ value: category, label: category || 'Uncategorized' }))}
-                                selected={selectedFilterCategories} onChange={values => { setCategoryFilters(values); setPage(1); }}
-                                emptyLabel="None" allLabel="Select all" clearLabel="Clear" />
-                            <div>
-                                <label htmlFor="filter-search" className="text-sm font-medium text-text-secondary">Search</label>
-                                <input
-                                    id="filter-search"
-                                    type="search"
-                                    className="input-field"
-                                    placeholder="Description, #ID, amount..."
-                                    value={searchQuery}
-                                    onChange={event => { setSearchQuery(event.target.value); setPage(1); }}
-                                />
-                            </div>
-                            <DateTextField id="filter-date-from" label={`From (${dateFormat})`} value={dateFromText}
-                                onChange={value => changeDateRange(value, dateToText)} dateFormat={dateFormat} invalid={!!dateRangeError} />
-                            <DateTextField id="filter-date-to" label={`To (${dateFormat})`} value={dateToText}
-                                onChange={value => changeDateRange(dateFromText, value)} dateFormat={dateFormat} invalid={!!dateRangeError} />
+                <div className="glass-panel transaction-filter-panel mb-8">
+                    <div className="transaction-filter-grid">
+                        <div>
+                            <label htmlFor="transaction-sort" className="text-sm font-medium text-text-secondary">Sort by</label>
+                            <ThemedSelect
+                                id="transaction-sort"
+                                value={sortField}
+                                onChange={(value) => { setSortField(value as 'date' | 'amount'); setPage(1); }}
+                                options={[{ value: 'date', label: 'Date' }, { value: 'amount', label: 'Amount' }]}
+                            />
                         </div>
-                        {dateRangeError && <p className="text-sm text-danger" role="alert">{dateRangeError} The previous valid range remains applied.</p>}
-                        <div className="transaction-filter-footer">
-                            <p className="text-sm text-muted">{matchingTransactions.length} matching transactions.</p>
-                            <button type="button" className="btn btn-secondary text-sm" onClick={() => {
-                                setSortField('date');
-                                setSortDirection('desc');
-                                setCategoryFilters(null);
-                                setTypeFilters(null);
-                                setSearchQuery('');
-                                setSelectedTxIds([]);
-                                setDateFromText('');
-                                setDateToText('');
-                                setAppliedFrom(null);
-                                setAppliedTo(null);
-                                setPage(1);
-                            }}>Clear filters</button>
+                        <div>
+                            <label htmlFor="transaction-direction" className="text-sm font-medium text-text-secondary">Order</label>
+                            <ThemedSelect
+                                id="transaction-direction"
+                                value={sortDirection}
+                                onChange={(value) => { setSortDirection(value as 'asc' | 'desc'); setPage(1); }}
+                                options={[{ value: 'desc', label: 'Descending' }, { value: 'asc', label: 'Ascending' }]}
+                            />
                         </div>
+                        <FilterPicker label="Types" options={filterTypes.map(txType => ({ value: txType, label: transactionTypeLabel(txType) }))}
+                            selected={selectedFilterTypes} onChange={values => { setTypeFilters(values); setPage(1); }}
+                            emptyLabel="None" allLabel="Select all" clearLabel="Clear" />
+                        <FilterPicker label="Categories" options={filterCategories.map(category => ({ value: category, label: category || 'Uncategorized' }))}
+                            selected={selectedFilterCategories} onChange={values => { setCategoryFilters(values); setPage(1); }}
+                            emptyLabel="None" allLabel="Select all" clearLabel="Clear" />
+                        <div>
+                            <label htmlFor="filter-search" className="text-sm font-medium text-text-secondary">Search</label>
+                            <input
+                                id="filter-search"
+                                type="search"
+                                className="input-field"
+                                placeholder="Description, #ID, amount..."
+                                value={searchQuery}
+                                onChange={event => { setSearchQuery(event.target.value); setPage(1); }}
+                            />
+                        </div>
+                        <DateTextField id="filter-date-from" label={`From (${dateFormat})`} value={dateFromText}
+                            onChange={value => changeDateRange(value, dateToText)} dateFormat={dateFormat} invalid={!!dateRangeError} />
+                        <DateTextField id="filter-date-to" label={`To (${dateFormat})`} value={dateToText}
+                            onChange={value => changeDateRange(dateFromText, value)} dateFormat={dateFormat} invalid={!!dateRangeError} />
                     </div>
+                    {dateRangeError && <p className="text-sm text-danger" role="alert">{dateRangeError} The previous valid range remains applied.</p>}
+                    <div className="transaction-filter-footer">
+                        <p className="text-sm text-muted">{matchingTransactions.length} matching transactions.</p>
+                        <button type="button" className="btn btn-secondary text-sm" onClick={() => {
+                            setSortField('date');
+                            setSortDirection('desc');
+                            setCategoryFilters(null);
+                            setTypeFilters(null);
+                            setSearchQuery('');
+                            setSelectedTxIds([]);
+                            setDateFromText('');
+                            setDateToText('');
+                            setAppliedFrom(null);
+                            setAppliedTo(null);
+                            setPage(1);
+                        }}>Clear filters</button>
+                    </div>
+                </div>
 
-                    <div className="glass-panel transaction-table-panel">
-                        {selectionMode && activeSelectedIds.length > 0 && (
-                            <div className="bulk-action-bar" role="region" aria-label="Bulk transaction actions">
-                                <div className="bulk-action-summary">
-                                    <span className="text-sm font-semibold">{activeSelectedIds.length} selected</span>
-                                    {activeSelectedIds.length < matchingTransactions.length && (
-                                        <button
-                                            type="button"
-                                            className="btn btn-secondary text-xs"
-                                            onClick={() => setSelectedTxIds(matchingTransactions.map(tx => tx.id))}
-                                        >
-                                            Select all {matchingTransactions.length} matching
-                                        </button>
-                                    )}
+                <div className="glass-panel transaction-table-panel">
+                    {selectionMode && activeSelectedIds.length > 0 && (
+                        <div className="bulk-action-bar" role="region" aria-label="Bulk transaction actions">
+                            <div className="bulk-action-summary">
+                                <span className="text-sm font-semibold">{activeSelectedIds.length} selected</span>
+                                {activeSelectedIds.length < matchingTransactions.length && (
                                     <button
                                         type="button"
                                         className="btn btn-secondary text-xs"
-                                        onClick={() => setSelectedTxIds([])}
+                                        onClick={() => setSelectedTxIds(matchingTransactions.map(tx => tx.id))}
                                     >
-                                        Clear selection
+                                        Select all {matchingTransactions.length} matching
                                     </button>
-                                </div>
-                                <div className="bulk-action-controls">
-                                    {selectedTransferCount > 0 ? (
-                                        <span className="text-xs text-muted">PiggyBank transfer categories cannot be changed.</span>
-                                    ) : (
-                                        <>
-                                            <div className="bulk-category-select">
-                                                <ThemedSelect
-                                                    id="bulk-category-select"
-                                                    value={bulkCategory}
-                                                    onChange={setBulkCategory}
-                                                    options={[
-                                                        { value: '', label: 'Set category...' },
-                                                        ...categories.map(cat => ({ value: cat.name, label: cat.name })),
-                                                        { value: '__CLEAR__', label: 'Uncategorized' },
-                                                    ]}
-                                                />
-                                            </div>
-                                            <button
-                                                type="button"
-                                                className="btn btn-primary text-sm"
-                                                disabled={!bulkCategory || bulkBusy}
-                                                onClick={handleBulkApplyCategory}
-                                            >
-                                                Apply
-                                            </button>
-                                        </>
-                                    )}
-                                    <button
-                                        type="button"
-                                        className="btn btn-danger text-sm"
-                                        disabled={bulkBusy}
-                                        onClick={handleBulkDelete}
-                                    >
-                                        Delete Selected
-                                    </button>
-                                </div>
+                                )}
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary text-xs"
+                                    onClick={() => setSelectedTxIds([])}
+                                >
+                                    Clear selection
+                                </button>
                             </div>
-                        )}
-                        {matchingTransactions.length === 0 ? (
-                            <div className="p-8 text-center text-muted">{transactions.length ? 'No transactions match these filters.' : 'No transactions found.'}</div>
-                        ) : (
-                            <table className={`w-full text-left border-collapse transaction-table${selectionMode ? ' is-selecting' : ''}`}>
-                                <thead>
-                                    <tr className="border-b border-glass-border">
-                                        {selectionMode && (
-                                            <th className="p-4 text-center" style={{ width: '44px' }}>
-                                                <input
-                                                    type="checkbox"
-                                                    className="tx-select-checkbox"
-                                                    checked={allVisibleSelected}
-                                                    onChange={toggleVisibleSelection}
-                                                    aria-label="Select all transactions on this page"
-                                                />
-                                            </th>
-                                        )}
-                                        <th className="p-4 text-text-secondary font-medium">Date</th>
-                                        <th className="p-4 text-text-secondary font-medium">Type</th>
-                                        <th className="p-4 text-text-secondary font-medium">Category</th>
-                                        <th className="p-4 text-text-secondary font-medium">Description</th>
-                                        <th className="p-4 text-text-secondary font-medium text-right">Amount</th>
-                                        <th className="p-4 text-text-secondary font-medium text-center">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {visibleTransactions.map((tx) => {
-                                        const isIncome = tx.amount > 0 && !['transfer', 'transfer_in', 'transfer_out'].includes(tx.type);
-                                        const isTransfer = ['transfer', 'transfer_in', 'transfer_out'].includes(tx.type);
+                            <div className="bulk-action-controls">
+                                {selectedTransferCount > 0 ? (
+                                    <span className="text-xs text-muted">PiggyBank transfer categories cannot be changed.</span>
+                                ) : (
+                                    <>
+                                        <div className="bulk-category-select">
+                                            <ThemedSelect
+                                                id="bulk-category-select"
+                                                value={bulkCategory}
+                                                onChange={setBulkCategory}
+                                                options={[
+                                                    { value: '', label: 'Set category...' },
+                                                    ...categories.map(cat => ({ value: cat.name, label: cat.name })),
+                                                    { value: '__CLEAR__', label: 'Uncategorized' },
+                                                ]}
+                                            />
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="btn btn-primary text-sm"
+                                            disabled={!bulkCategory || bulkBusy}
+                                            onClick={handleBulkApplyCategory}
+                                        >
+                                            Apply
+                                        </button>
+                                    </>
+                                )}
+                                <button
+                                    type="button"
+                                    className="btn btn-danger text-sm"
+                                    disabled={bulkBusy}
+                                    onClick={handleBulkDelete}
+                                >
+                                    Delete Selected
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                    {matchingTransactions.length === 0 ? (
+                        <div className="p-8 text-center text-muted">{transactions.length ? 'No transactions match these filters.' : 'No transactions found.'}</div>
+                    ) : (
+                        <table className={`w-full text-left border-collapse transaction-table${selectionMode ? ' is-selecting' : ''}`}>
+                            <thead>
+                                <tr className="border-b border-glass-border">
+                                    {selectionMode && (
+                                        <th className="p-4 text-center" style={{ width: '44px' }}>
+                                            <input
+                                                type="checkbox"
+                                                className="tx-select-checkbox"
+                                                checked={allVisibleSelected}
+                                                onChange={toggleVisibleSelection}
+                                                aria-label="Select all transactions on this page"
+                                            />
+                                        </th>
+                                    )}
+                                    <th className="p-4 text-text-secondary font-medium">Date</th>
+                                    <th className="p-4 text-text-secondary font-medium">Type</th>
+                                    <th className="p-4 text-text-secondary font-medium">Category</th>
+                                    <th className="p-4 text-text-secondary font-medium">Description</th>
+                                    <th className="p-4 text-text-secondary font-medium text-right">Amount</th>
+                                    <th className="p-4 text-text-secondary font-medium text-center">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {visibleTransactions.map((tx) => {
+                                    const isIncome = tx.amount > 0 && !['transfer', 'transfer_in', 'transfer_out'].includes(tx.type);
+                                    const isTransfer = ['transfer', 'transfer_in', 'transfer_out'].includes(tx.type);
 
-                                        let icon = <ArrowDownRight size={14} className="mr-1" />;
-                                        let typeLabel = 'Expense';
-                                        let badgeClass = 'bg-danger bg-opacity-10 text-danger';
-                                        let textClass = 'text-danger';
+                                    let icon = <ArrowDownRight size={14} className="mr-1" />;
+                                    let typeLabel = 'Expense';
+                                    let badgeClass = 'bg-danger bg-opacity-10 text-danger';
+                                    let textClass = 'text-danger';
 
-                                        if (isIncome) {
-                                            icon = <ArrowUpRight size={14} className="mr-1" />;
-                                            typeLabel = 'Income';
-                                            badgeClass = 'bg-success bg-opacity-10 text-success';
+                                    if (isIncome) {
+                                        icon = <ArrowUpRight size={14} className="mr-1" />;
+                                        typeLabel = 'Income';
+                                        badgeClass = 'bg-success bg-opacity-10 text-success';
+                                        textClass = 'text-success';
+                                    } else if (isTransfer) {
+                                        icon = <ArrowRight size={14} className="mr-1" />;
+                                        typeLabel = tx.type === 'transfer_out' ? 'Bank Transfer Out' : tx.type === 'transfer_in' ? 'Bank Transfer In' : 'PiggyBank Transfer';
+                                        badgeClass = 'bg-accent-light text-accent-primary';
+                                        if (tx.amount > 0) {
                                             textClass = 'text-success';
-                                        } else if (isTransfer) {
-                                            icon = <ArrowRight size={14} className="mr-1" />;
-                                            typeLabel = tx.type === 'transfer_out' ? 'Bank Transfer Out' : tx.type === 'transfer_in' ? 'Bank Transfer In' : 'PiggyBank Transfer';
-                                            badgeClass = 'bg-accent-light text-accent-primary';
-                                            if (tx.amount > 0) {
-                                                textClass = 'text-success';
-                                            } else {
-                                                textClass = 'text-danger';
-                                            }
+                                        } else {
+                                            textClass = 'text-danger';
                                         }
+                                    }
 
-                                        return (
-                                            <React.Fragment key={tx.id}>
-                                                <tr className={`transaction-entry-row border-b border-glass-border hover:bg-white hover:bg-opacity-5 transition-colors${showAdd && editingTxId === tx.id ? ' transaction-entry-row-active' : ''}${selectionMode && activeSelectedSet.has(tx.id) ? ' transaction-entry-row-selected' : ''}`}>
-                                                    {selectionMode && (
-                                                        <td className="p-4 text-center">
-                                                            <input
-                                                                type="checkbox"
-                                                                className="tx-select-checkbox"
-                                                                checked={activeSelectedSet.has(tx.id)}
-                                                                onChange={() => toggleRowSelection(tx.id)}
-                                                                aria-label={`Select transaction #${tx.id}`}
-                                                            />
-                                                        </td>
+                                    return (
+                                        <React.Fragment key={tx.id}>
+                                            <tr className={`transaction-entry-row border-b border-glass-border hover:bg-white hover:bg-opacity-5 transition-colors${showAdd && editingTxId === tx.id ? ' transaction-entry-row-active' : ''}${selectionMode && activeSelectedSet.has(tx.id) ? ' transaction-entry-row-selected' : ''}`}>
+                                                {selectionMode && (
+                                                    <td className="p-4 text-center">
+                                                        <input
+                                                            type="checkbox"
+                                                            className="tx-select-checkbox"
+                                                            checked={activeSelectedSet.has(tx.id)}
+                                                            onChange={() => toggleRowSelection(tx.id)}
+                                                            aria-label={`Select transaction #${tx.id}`}
+                                                        />
+                                                    </td>
+                                                )}
+                                                <td className="p-4 whitespace-nowrap">
+                                                    {formatDate(tx.date, dateFormat)}
+                                                    <div className="text-xs text-muted">ID #{tx.id}</div>
+                                                </td>
+                                                <td className="p-4">
+                                                    <div className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${badgeClass}`}>
+                                                        {icon}
+                                                        {typeLabel}
+                                                    </div>
+                                                </td>
+                                                <td className="p-4">
+                                                    {tx.category ? (
+                                                        <span className="inline-block px-2 py-1 bg-white bg-opacity-5 border border-glass-border rounded text-xs">
+                                                            {tx.category}
+                                                        </span>
+                                                    ) : '-'}
+                                                </td>
+                                                <td className="p-4 text-text-secondary">{tx.description || '-'}</td>
+                                                <td className={`p-4 text-right font-medium ${textClass}`}>
+                                                    {formatMoney(tx.amount, bank.currency, true)}
+                                                    {tx.original_amount != null && tx.original_currency && (
+                                                        <span
+                                                            className="tx-original-amount"
+                                                            title={`Charged ${formatMoney(tx.original_amount, tx.original_currency)}; fixed at the confirmed ${bank.currency} amount`}
+                                                        >
+                                                            {formatMoney(tx.original_amount, tx.original_currency)}
+                                                            {' @ '}{impliedRateLabel(tx.amount, tx.original_amount, bank.currency, tx.original_currency)}
+                                                        </span>
                                                     )}
-                                                    <td className="p-4 whitespace-nowrap">
-                                                        {formatDate(tx.date, dateFormat)}
-                                                        <div className="text-xs text-muted">ID #{tx.id}</div>
-                                                    </td>
-                                                    <td className="p-4">
-                                                        <div className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${badgeClass}`}>
-                                                            {icon}
-                                                            {typeLabel}
-                                                        </div>
-                                                    </td>
-                                                    <td className="p-4">
-                                                        {tx.category ? (
-                                                            <span className="inline-block px-2 py-1 bg-white bg-opacity-5 border border-glass-border rounded text-xs">
-                                                                {tx.category}
-                                                            </span>
-                                                        ) : '-'}
-                                                    </td>
-                                                    <td className="p-4 text-text-secondary">{tx.description || '-'}</td>
-                                                    <td className={`p-4 text-right font-medium ${textClass}`}>
-                                                        {formatMoney(tx.amount, bank.currency, true)}
-                                                        {tx.original_amount != null && tx.original_currency && (
-                                                            <span
-                                                                className="tx-original-amount"
-                                                                title={`Charged ${formatMoney(tx.original_amount, tx.original_currency)}; fixed at the confirmed ${bank.currency} amount`}
-                                                            >
-                                                                {formatMoney(tx.original_amount, tx.original_currency)}
-                                                                {' @ '}{impliedRateLabel(tx.amount, tx.original_amount, bank.currency, tx.original_currency)}
-                                                            </span>
-                                                        )}
-                                                    </td>
-                                                    <td className="p-4 text-center transaction-actions-cell">
-                                                        <div className="transaction-actions">
-                                                        {(tx.type !== 'transfer' || tx.transaction_id !== `entry:${tx.id}`) && <button
-                                                            onClick={async () => {
-                                                                if (showAdd && editingTxId === tx.id) {
-                                                                    setShowAdd(false);
-                                                                    setEditingTxId(null);
-                                                                    setTransferPair(null);
+                                                </td>
+                                                <td className="p-4 text-center transaction-actions-cell">
+                                                    <div className="transaction-actions">
+                                                    {(tx.type !== 'transfer' || tx.transaction_id !== `entry:${tx.id}`) && <button
+                                                        onClick={async () => {
+                                                            if (showAdd && editingTxId === tx.id) {
+                                                                setShowAdd(false);
+                                                                setEditingTxId(null);
+                                                                setTransferPair(null);
+                                                                return;
+                                                            }
+                                                            if (tx.type === 'transfer') {
+                                                                try {
+                                                                    const pair = await transactionsApi.getTransfer(tx.transaction_id);
+                                                                    const other = pair.debit.id === tx.id ? pair.credit : pair.debit;
+                                                                    setTransferPair(pair);
+                                                                    setOtherAmount(Math.abs(other.amount).toString());
+                                                                } catch (err) {
+                                                                    console.error('Failed to load transfer pair', err);
+                                                                    showModal({ title: 'Oops!', message: 'Failed to load both sides of this transfer.', variant: 'danger', alertOnly: true, onConfirm: closeModal });
                                                                     return;
                                                                 }
-                                                                if (tx.type === 'transfer') {
-                                                                    try {
-                                                                        const pair = await transactionsApi.getTransfer(tx.transaction_id);
-                                                                        const other = pair.debit.id === tx.id ? pair.credit : pair.debit;
-                                                                        setTransferPair(pair);
-                                                                        setOtherAmount(Math.abs(other.amount).toString());
-                                                                    } catch (err) {
-                                                                        console.error('Failed to load transfer pair', err);
-                                                                        showModal({ title: 'Oops!', message: 'Failed to load both sides of this transfer.', variant: 'danger', alertOnly: true, onConfirm: closeModal });
-                                                                        return;
-                                                                    }
-                                                                } else {
-                                                                    setTransferPair(null);
-                                                                    setOtherAmount('');
-                                                                }
-                                                                setEditingTxId(tx.id);
-                                                                setAmount(Math.abs(tx.amount).toString());
-                                                                setType(tx.type);
-                                                                setDesc(tx.type === 'transfer' ? transferNote(tx.description) : tx.description || '');
-                                                                setTxDate(formatDate(tx.date, dateFormat));
-                                                                setAddMode('one-time');
-                                                                setRecFrequency('monthly');
-                                                                setRecInterval('1');
-                                                                setRecEndDate('');
-                                                                setRuleActionMsg('');
-                                                                setIsCreatingCat(false);
-                                                                setNewCatName('');
-                                                    
-                                                                // Resolve category selection
-                                                                if (tx.category) {
-                                                                    const cat = categories.find(c => c.name === tx.category);
-                                                                    if (cat) {
-                                                                        setSelectedCatId(cat.id.toString());
-                                                                    } else {
-                                                                        setSelectedCatId('CURRENT');
-                                                                    }
-                                                                } else {
-                                                                    setSelectedCatId('');
-                                                                }
+                                                            } else {
+                                                                setTransferPair(null);
+                                                                setOtherAmount('');
+                                                            }
+                                                            setEditingTxId(tx.id);
+                                                            setAmount(Math.abs(tx.amount).toString());
+                                                            setType(tx.type);
+                                                            setDesc(tx.type === 'transfer' ? transferNote(tx.description) : tx.description || '');
+                                                            setTxDate(formatDate(tx.date, dateFormat));
+                                                            setAddMode('one-time');
+                                                            setRecFrequency('monthly');
+                                                            setRecInterval('1');
+                                                            setRecEndDate('');
+                                                            setRuleActionMsg('');
+                                                            setIsCreatingCat(false);
+                                                            setNewCatName('');
 
-                                                                setShowAdd(true);
-                                                            }}
-                                                            className="text-text-secondary hover:text-accent-primary p-1 transition-colors animate-fade-in"
-                                                            title="Edit Transaction"
-                                                            aria-expanded={showAdd && editingTxId === tx.id}
-                                                            aria-controls={`transaction-editor-${tx.id}`}
-                                                            style={{ border: 'none', background: 'transparent', cursor: 'pointer', outline: 'none', padding: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                                        >
-                                                            <Pencil size={14} />
-                                                        </button>}
-                                                        <button
-                                                            onClick={() => {
-                                                                showModal({
-                                                                    title: 'Delete Transaction',
-                                                                    message: tx.type === 'transfer' ? 'Delete both sides of this PiggyBank transfer? This action cannot be undone.' : 'Are you sure you want to delete this transaction? This action cannot be undone.',
-                                                                    variant: 'danger',
-                                                                    confirmText: 'Delete',
-                                                                    onConfirm: async () => {
-                                                                        closeModal();
-                                                                        try {
-                                                                            await transactionsApi.delete(tx.id);
-                                                                            if (editingTxId === tx.id) {
-                                                                                setShowAdd(false);
-                                                                                setEditingTxId(null);
-                                                                            }
-                                                                            await loadData({ silent: true });
-                                                                        } catch (err) {
-                                                                            console.error(err);
-                                                                            showModal({ title: 'Error', message: 'Failed to delete transaction.', variant: 'danger', alertOnly: true, onConfirm: closeModal });
+                                                            // Resolve category selection
+                                                            if (tx.category) {
+                                                                const cat = categories.find(c => c.name === tx.category);
+                                                                if (cat) {
+                                                                    setSelectedCatId(cat.id.toString());
+                                                                } else {
+                                                                    setSelectedCatId('CURRENT');
+                                                                }
+                                                            } else {
+                                                                setSelectedCatId('');
+                                                            }
+
+                                                            setShowAdd(true);
+                                                        }}
+                                                        className="text-text-secondary hover:text-accent-primary p-1 transition-colors animate-fade-in"
+                                                        title="Edit Transaction"
+                                                        aria-expanded={showAdd && editingTxId === tx.id}
+                                                        aria-controls={`transaction-editor-${tx.id}`}
+                                                        style={{ border: 'none', background: 'transparent', cursor: 'pointer', outline: 'none', padding: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                                    >
+                                                        <Pencil size={14} />
+                                                    </button>}
+                                                    <button
+                                                        onClick={() => {
+                                                            showModal({
+                                                                title: 'Delete Transaction',
+                                                                message: tx.type === 'transfer' ? 'Delete both sides of this PiggyBank transfer? This action cannot be undone.' : 'Are you sure you want to delete this transaction? This action cannot be undone.',
+                                                                variant: 'danger',
+                                                                confirmText: 'Delete',
+                                                                onConfirm: async () => {
+                                                                    closeModal();
+                                                                    try {
+                                                                        await transactionsApi.delete(tx.id);
+                                                                        if (editingTxId === tx.id) {
+                                                                            setShowAdd(false);
+                                                                            setEditingTxId(null);
                                                                         }
-                                                                    },
-                                                                });
-                                                            }}
-                                                            className="text-text-secondary hover:text-danger p-1 transition-colors"
-                                                            title="Delete Transaction"
-                                                            style={{ border: 'none', background: 'transparent', cursor: 'pointer', outline: 'none', padding: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                                        >
-                                                            ✕
-                                                        </button>
-                                                        </div>
+                                                                        await loadData({ silent: true });
+                                                                    } catch (err) {
+                                                                        console.error(err);
+                                                                        showModal({ title: 'Error', message: 'Failed to delete transaction.', variant: 'danger', alertOnly: true, onConfirm: closeModal });
+                                                                    }
+                                                                },
+                                                            });
+                                                        }}
+                                                        className="text-text-secondary hover:text-danger p-1 transition-colors"
+                                                        title="Delete Transaction"
+                                                        style={{ border: 'none', background: 'transparent', cursor: 'pointer', outline: 'none', padding: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                                    >
+                                                        ✕
+                                                    </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            {showAdd && editingTxId === tx.id && (
+                                                <tr className="transaction-edit-row">
+                                                    <td colSpan={selectionMode ? 7 : 6} className="transaction-edit-cell">
+                                                        {transactionForm}
                                                     </td>
                                                 </tr>
-                                                {showAdd && editingTxId === tx.id && (
-                                                    <tr className="transaction-edit-row">
-                                                        <td colSpan={selectionMode ? 7 : 6} className="transaction-edit-cell">
-                                                            {transactionForm}
-                                                        </td>
-                                                    </tr>
-                                                )}
-                                            </React.Fragment>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        )}
-                        {totalPages > 1 && (
-                            <nav className="transaction-pagination" aria-label="Transaction pages">
-                                <span className="text-sm text-muted">
-                                    {firstShown}–{lastShown} of {matchingTransactions.length}
-                                </span>
-                                <div className="transaction-pagination-controls">
+                                            )}
+                                        </React.Fragment>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    )}
+                    {totalPages > 1 && (
+                        <nav className="transaction-pagination" aria-label="Transaction pages">
+                            <span className="text-sm text-muted">
+                                {firstShown}–{lastShown} of {matchingTransactions.length}
+                            </span>
+                            <div className="transaction-pagination-controls">
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary transaction-page-button"
+                                    onClick={() => goToPage(currentPage - 1)}
+                                    disabled={currentPage === 1}
+                                    aria-label="Previous page"
+                                >
+                                    <ChevronLeft size={16} />
+                                </button>
+                                {nearbyPages.map(number => (
                                     <button
+                                        key={number}
                                         type="button"
-                                        className="btn btn-secondary transaction-page-button"
-                                        onClick={() => goToPage(currentPage - 1)}
-                                        disabled={currentPage === 1}
-                                        aria-label="Previous page"
+                                        className={`btn btn-secondary transaction-page-button${number === currentPage ? ' is-current' : ''}`}
+                                        onClick={() => goToPage(number)}
+                                        aria-current={number === currentPage ? 'page' : undefined}
+                                        aria-label={`Page ${number}`}
                                     >
-                                        <ChevronLeft size={16} />
+                                        {number}
                                     </button>
-                                    {nearbyPages.map(number => (
-                                        <button
-                                            key={number}
-                                            type="button"
-                                            className={`btn btn-secondary transaction-page-button${number === currentPage ? ' is-current' : ''}`}
-                                            onClick={() => goToPage(number)}
-                                            aria-current={number === currentPage ? 'page' : undefined}
-                                            aria-label={`Page ${number}`}
-                                        >
-                                            {number}
+                                ))}
+                                {pageWindowEnd < totalPages && (
+                                    <>
+                                        {pageWindowEnd < totalPages - 1 && <span className="transaction-page-ellipsis" aria-hidden="true">…</span>}
+                                        <button type="button" className="btn btn-secondary transaction-page-button" onClick={() => goToPage(totalPages)} aria-label={`Page ${totalPages}`}>
+                                            {totalPages}
                                         </button>
-                                    ))}
-                                    {pageWindowEnd < totalPages && (
-                                        <>
-                                            {pageWindowEnd < totalPages - 1 && <span className="transaction-page-ellipsis" aria-hidden="true">…</span>}
-                                            <button type="button" className="btn btn-secondary transaction-page-button" onClick={() => goToPage(totalPages)} aria-label={`Page ${totalPages}`}>
-                                                {totalPages}
-                                            </button>
-                                        </>
-                                    )}
-                                    <button
-                                        type="button"
-                                        className="btn btn-secondary transaction-page-button"
-                                        onClick={() => goToPage(currentPage + 1)}
-                                        disabled={currentPage === totalPages}
-                                        aria-label="Next page"
-                                    >
-                                        <ChevronRight size={16} />
-                                    </button>
-                                </div>
-                                <form className="transaction-page-jump" onSubmit={event => {
-                                    event.preventDefault();
-                                    const text = pageInput.trim();
-                                    const target = Number(text);
-                                    if (!/^\d+$/.test(text) || !Number.isSafeInteger(target) || target < 1 || target > totalPages) {
-                                        setPageError(`Enter a whole page number from 1 to ${totalPages}.`);
-                                        return;
-                                    }
-                                    goToPage(target);
-                                }}>
-                                    <label htmlFor="transaction-page-input">Go to page</label>
-                                    <input
-                                        id="transaction-page-input"
-                                        type="text"
-                                        inputMode="numeric"
-                                        className="input-field"
-                                        placeholder={`1–${totalPages}`}
-                                        value={pageInput}
-                                        onChange={event => { setPageInput(event.target.value); setPageError(''); }}
-                                        aria-invalid={!!pageError}
-                                        aria-describedby={pageError ? 'transaction-page-error' : undefined}
-                                    />
-                                    <button type="submit" className="btn btn-secondary">Go</button>
-                                    {pageError && <span id="transaction-page-error" className="text-sm text-danger" role="alert">{pageError}</span>}
-                                </form>
-                            </nav>
-                        )}
-                    </div>
+                                    </>
+                                )}
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary transaction-page-button"
+                                    onClick={() => goToPage(currentPage + 1)}
+                                    disabled={currentPage === totalPages}
+                                    aria-label="Next page"
+                                >
+                                    <ChevronRight size={16} />
+                                </button>
+                            </div>
+                            <form className="transaction-page-jump" onSubmit={event => {
+                                event.preventDefault();
+                                const text = pageInput.trim();
+                                const target = Number(text);
+                                if (!/^\d+$/.test(text) || !Number.isSafeInteger(target) || target < 1 || target > totalPages) {
+                                    setPageError(`Enter a whole page number from 1 to ${totalPages}.`);
+                                    return;
+                                }
+                                goToPage(target);
+                            }}>
+                                <label htmlFor="transaction-page-input">Go to page</label>
+                                <input
+                                    id="transaction-page-input"
+                                    type="text"
+                                    inputMode="numeric"
+                                    className="input-field"
+                                    placeholder={`1–${totalPages}`}
+                                    value={pageInput}
+                                    onChange={event => { setPageInput(event.target.value); setPageError(''); }}
+                                    aria-invalid={!!pageError}
+                                    aria-describedby={pageError ? 'transaction-page-error' : undefined}
+                                />
+                                <button type="submit" className="btn btn-secondary">Go</button>
+                                {pageError && <span id="transaction-page-error" className="text-sm text-danger" role="alert">{pageError}</span>}
+                            </form>
+                        </nav>
+                    )}
                 </div>
-            )}
+            </div>
 
             <FloatingTools bankId={bank.id} />
 

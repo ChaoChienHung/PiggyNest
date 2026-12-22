@@ -1,5 +1,6 @@
 from sqlalchemy import create_engine, inspect, text
 
+from tests.test_backup import headers_for, upload
 from app.db.migrations import run_migrations
 from app.models.planning import FinanceNote, MonthlyPlan, PlanAllocation
 
@@ -397,7 +398,7 @@ def test_migration_0004_planning_and_notes_schema(tmp_path):
 
     with engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0012_piggy_bank_target"
+    assert version == "0014_plan_income_categories"
     engine.dispose()
 
 
@@ -527,3 +528,23 @@ def test_multiple_budget_plans_single_active_disable_and_isolation(client):
     assert client.delete(f"/api/v1/planning/plans/{plan_a['id']}", headers=headers_a).status_code == 204
     remaining = client.get("/api/v1/planning/plans", headers=headers_a).json()
     assert [p["id"] for p in remaining] == [plan_b["id"]]
+
+
+def test_plan_income_categories_save_and_survive_a_backup(client):
+    source, target = headers_for(client, "income_src"), headers_for(client, "income_dst")
+    plan = {
+        "name": "Salary only", "start_date": "2027-03-01", "income_categories": [" Salary ", "salary", ""],
+        "allocations": [{"name": "Save", "percentage": 10}],
+    }
+    created = client.post("/api/v1/planning/plans", headers=source, json=plan)
+    assert created.status_code == 201, created.text
+    assert created.json()["income_categories"] == ["Salary"]
+
+    exported = client.get("/api/v1/backup/export", headers=source).content
+    assert upload(client, target, exported).status_code == 200
+    assert client.get("/api/v1/planning/plans", headers=target).json()[0]["income_categories"] == ["Salary"]
+
+    # Leaving it out counts all income again
+    url = f"/api/v1/planning/plans/{created.json()['id']}"
+    changed = client.put(url, headers=source, json={k: v for k, v in plan.items() if k != "income_categories"})
+    assert changed.json()["income_categories"] == []

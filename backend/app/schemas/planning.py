@@ -8,7 +8,7 @@ from app.core.money import to_minor_units
 
 IncomeMode = Literal["actual", "manual"]
 PlanPeriod = Literal["daily", "weekly", "monthly", "yearly"]
-AllocationKind = Literal["cap", "target"]
+AllocationKind = Literal["cap", "target", "goal"]
 
 HUNDRED = Decimal("100")
 # 1 year = 12 months = 365 days, 1 week = 7 days; amounts convert through their yearly total.
@@ -49,9 +49,18 @@ def _trim_name(value: str, label: str) -> str:
     return trimmed
 
 
+def clean_categories(values: list[str]) -> list[str]:
+    """Trim names and drop blanks and repeats (ignoring case)."""
+    cleaned: dict[str, str] = {}
+    for raw in values:
+        if raw.strip():
+            cleaned.setdefault(raw.strip().casefold(), raw.strip())
+    return list(cleaned.values())
+
+
 class PlanAllocationIn(BaseModel):
     """A cap ("at most", measured by categories) or a target ("at least", measured by the
-    balance of PiggyBanks or of savings pockets), sized as a percentage of income or a fixed amount per item period.
+    balance of PiggyBanks), sized as a percentage of income or a fixed amount per item period.
 
     ``period`` defaults to the plan's period when omitted.
     """
@@ -63,7 +72,7 @@ class PlanAllocationIn(BaseModel):
     amount: Optional[Decimal] = None
     categories: list[str] = Field(default_factory=list)
     piggy_bank_ids: list[int] = Field(default_factory=list)
-    pocket_ids: list[int] = Field(default_factory=list)
+    goal_ids: list[int] = Field(default_factory=list)
 
     @field_validator("name")
     @classmethod
@@ -90,19 +99,9 @@ class PlanAllocationIn(BaseModel):
     @field_validator("categories")
     @classmethod
     def validate_categories(cls, values: list[str]) -> list[str]:
-        cleaned: list[str] = []
-        seen: set[str] = set()
-        for raw in values:
-            trimmed = raw.strip()
-            if not trimmed:
-                continue
-            key = trimmed.casefold()
-            if key not in seen:
-                seen.add(key)
-                cleaned.append(trimmed)
-        return cleaned
+        return clean_categories(values)
 
-    @field_validator("piggy_bank_ids", "pocket_ids")
+    @field_validator("piggy_bank_ids", "goal_ids")
     @classmethod
     def validate_linked_ids(cls, values: list[int]) -> list[int]:
         return list(dict.fromkeys(values))
@@ -111,13 +110,15 @@ class PlanAllocationIn(BaseModel):
     def validate_size(self) -> "PlanAllocationIn":
         if (self.percentage is None) == (self.amount is None):
             raise ValueError(f"Allocation '{self.name}' needs exactly one of percentage or amount")
-        if self.kind == "target":
-            if bool(self.piggy_bank_ids) == bool(self.pocket_ids):
-                raise ValueError(f"Target '{self.name}' needs either PiggyBanks or savings pockets to save into")
-            if self.categories:
-                raise ValueError(f"Target '{self.name}' is measured by PiggyBanks, not categories")
-        elif self.piggy_bank_ids or self.pocket_ids:
-            raise ValueError(f"Cap '{self.name}' is measured by categories, not PiggyBanks")
+        links = {"cap": self.categories, "target": self.piggy_bank_ids, "goal": self.goal_ids}
+        if self.kind == "target" and not self.piggy_bank_ids:
+            raise ValueError(f"Target '{self.name}' needs a PiggyBank to save into")
+        if self.kind == "goal" and not self.goal_ids:
+            raise ValueError(f"Goal item '{self.name}' needs a goal to fill")
+        if any(values for kind, values in links.items() if kind != self.kind):
+            raise ValueError(
+                f"'{self.name}' may link only one of: categories (cap), PiggyBanks (target), goals (goal)"
+            )
         return self
 
 
@@ -130,7 +131,7 @@ class PlanAllocationResponse(BaseModel):
     amount: Optional[float]
     categories: list[str]
     piggy_bank_ids: list[int]
-    pocket_ids: list[int]
+    goal_ids: list[int]
     sort_order: int
 
 
@@ -140,6 +141,7 @@ class MonthlyPlanUpdate(BaseModel):
     start_date: date = Field(default_factory=date.today)
     income_mode: IncomeMode = "actual"
     manual_income: Optional[Decimal] = None
+    income_categories: list[str] = Field(default_factory=list)
     is_active: Optional[bool] = None
     allocations: list[PlanAllocationIn] = Field(default_factory=list)
 
@@ -147,6 +149,11 @@ class MonthlyPlanUpdate(BaseModel):
     @classmethod
     def validate_name(cls, value: str) -> str:
         return _trim_name(value, "Plan name")
+
+    @field_validator("income_categories")
+    @classmethod
+    def validate_income_categories(cls, values: list[str]) -> list[str]:
+        return clean_categories(values)
 
     @field_validator("manual_income")
     @classmethod
@@ -168,22 +175,26 @@ class MonthlyPlanUpdate(BaseModel):
         if has_fixed and self.income_mode != "manual":
             raise ValueError("Fixed-amount allocations require income_mode 'manual' with an expected income")
 
-        total_pct = Decimal("0")
+        # Goals are totalled on their own: their money already sits in the targets' PiggyBanks.
+        totals = {"goal": Decimal("0"), "income": Decimal("0")}
         for item in self.allocations:
+            total = "goal" if item.kind == "goal" else "income"
             if item.period is None:
                 item.period = self.period
             if item.percentage is not None:
-                total_pct += item.percentage
+                totals[total] += item.percentage
             elif item.amount is not None and self.manual_income:
                 per_plan_period = convert_period_amount(item.amount, item.period, self.period)
-                total_pct += per_plan_period * HUNDRED / self.manual_income
-        if total_pct > HUNDRED + SHARE_TOLERANCE:
+                totals[total] += per_plan_period * HUNDRED / self.manual_income
+        if totals["income"] > HUNDRED + SHARE_TOLERANCE:
             raise ValueError("Allocations cannot exceed 100% of the income base")
+        if totals["goal"] > HUNDRED + SHARE_TOLERANCE:
+            raise ValueError("Goal items cannot exceed 100% of the income base")
 
         seen_names: set[str] = set()
         seen_categories: dict[str, str] = {}
         seen_banks: dict[int, str] = {}
-        seen_pockets: dict[int, str] = {}
+        seen_goals: dict[int, str] = {}
         for item in self.allocations:
             name_key = item.name.casefold()
             if name_key in seen_names:
@@ -203,10 +214,10 @@ class MonthlyPlanUpdate(BaseModel):
                 if bank_id in seen_banks:
                     raise ValueError(f"A PiggyBank is already linked to '{seen_banks[bank_id]}'")
                 seen_banks[bank_id] = item.name
-            for pocket_id in item.pocket_ids:
-                if pocket_id in seen_pockets:
-                    raise ValueError(f"A savings pocket is already linked to '{seen_pockets[pocket_id]}'")
-                seen_pockets[pocket_id] = item.name
+            for goal_id in item.goal_ids:
+                if goal_id in seen_goals:
+                    raise ValueError(f"A goal is already linked to '{seen_goals[goal_id]}'")
+                seen_goals[goal_id] = item.name
 
         return self
 
@@ -229,6 +240,7 @@ class MonthlyPlanResponse(BaseModel):
     start_date: date
     income_mode: IncomeMode
     manual_income: Optional[float]
+    income_categories: list[str] = Field(default_factory=list)
     is_active: bool = False
     allocations: list[PlanAllocationResponse]
     updated_at: Optional[datetime] = None

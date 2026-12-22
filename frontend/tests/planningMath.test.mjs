@@ -313,4 +313,23 @@ assert.equal(goalAt(1, '2027-04-10').items[0].cycleBudget, 100);
 assert.equal(goalAt(-1, '2027-02-10').incomeGoal, null);
 assert.equal(computePlanReport(goalEntries, { ...goalPlan, income_mode: 'actual', manual_income: null }, 0, '2027-03-20').incomeGoal, null);
 
+// --- Only the chosen categories count as income, in either income mode
+{
+    const paid = [
+        makeEntry(901, 5000, 'income', '2027-01-26T12:00:00', 'Salary'),
+        makeEntry(902, 700, 'income', '2027-01-27T12:00:00', 'Interest'),
+    ];
+    const base = {
+        exists: true, name: 'I', period: 'monthly', start_date: '2027-01-25', income_mode: 'actual', manual_income: null, is_active: true,
+        allocations: [{ name: 'Food', kind: 'cap', period: 'monthly', percentage: 10, amount: null, categories: ['Food'], piggy_bank_ids: [] }],
+    };
+    const run = extra => computePlanReport(paid, { ...base, ...extra }, 0, '2027-02-01');
+    const all = run({});
+    assert.deepEqual([all.incomeBase, all.otherIncome, all.items[0].available], [5700, 0, 570]);
+    const salary = run({ income_categories: ['salary'] });
+    assert.deepEqual([salary.incomeBase, salary.otherIncome, salary.items[0].available], [5000, 700, 500]);
+    const goal = run({ income_categories: ['Salary'], income_mode: 'manual', manual_income: 6000 });
+    assert.deepEqual([goal.incomeGoal.received, goal.incomeGoal.remaining, goal.otherIncome, goal.incomeBase], [5000, 1000, 700, 6000]);
+}
+
 console.log('Planning math checks passed');

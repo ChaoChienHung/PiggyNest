@@ -119,13 +119,13 @@ export interface Balance {
 export type IncomeMode = 'actual' | 'manual';
 export type PlanPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
-export type AllocationKind = 'cap' | 'target';
+export type AllocationKind = 'cap' | 'target' | 'goal';
 
 /**
  * One plan item with its own cycle (`period`), counted from the plan's start date.
- * A cap spends at most its budget in `categories`; a target grows the balance
- * of `piggy_bank_ids`, or the savings pockets in `pocket_ids`, by at least its budget. Exactly one of `percentage` (share of income) or `amount`
- * (per the item's period) is set.
+ * A cap spends at most its budget in `categories`; a target grows the balance of `piggy_bank_ids`
+ * by at least its budget; a goal item adds at least its budget to `goal_ids`.
+ * Exactly one of `percentage` (share of income) or `amount` (per the item's period) is set.
  */
 export interface PlanAllocation {
   id?: number;
@@ -136,7 +136,7 @@ export interface PlanAllocation {
   amount: number | null;
   categories: string[];
   piggy_bank_ids: number[];
-  pocket_ids?: number[];
+  goal_ids?: number[];
   sort_order?: number;
 }
 
@@ -149,6 +149,8 @@ export interface MonthlyPlan {
   start_date: string;
   income_mode: IncomeMode;
   manual_income: number | null;
+  /** Categories that count as income; empty counts all income. */
+  income_categories?: string[];
   is_active: boolean;
   allocations: PlanAllocation[];
   updated_at?: string | null;
@@ -160,6 +162,7 @@ export interface MonthlyPlanPayload {
   start_date: string;
   income_mode: IncomeMode;
   manual_income: number | null;
+  income_categories: string[];
   is_active?: boolean;
   allocations: Array<{
     name: string;
@@ -169,26 +172,27 @@ export interface MonthlyPlanPayload {
     amount: number | null;
     categories: string[];
     piggy_bank_ids: number[];
-    pocket_ids: number[];
+    goal_ids: number[];
   }>;
 }
 
-/** A named share of one PiggyBank's balance, in that PiggyBank's currency. */
-export interface SavingsPocket {
+/** Money kept for one purpose, in its own currency. It belongs to no PiggyBank. */
+export interface SavingsGoal {
   id: number;
-  piggy_bank_id: number;
   name: string;
-  goal: number | null;
+  currency: string;
+  /** The amount to reach. */
+  target: number | null;
   amount: number;
   /** Adjustments after the starting amount, one per day (`YYYY-MM-DD`). */
   changes: Array<{ day: string; amount: number }>;
 }
 
-export interface SavingsPocketPayload {
+export interface SavingsGoalPayload {
   name: string;
-  /** What the pocket holds now, not a difference. */
+  /** What the goal holds now, not a difference. */
   amount: number;
-  goal: number | null;
+  target: number | null;
   day: string;
 }
 

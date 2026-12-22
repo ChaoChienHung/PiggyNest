@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { piggybanksApi } from '../api/piggybanks';
-import type { PiggyBank, Balance } from '../types';
+import type { PiggyBank, Balance, SavingsGoal } from '../types';
 import { Plus, LogOut, ArrowRight, Settings, Eye, EyeOff, Pin } from 'lucide-react';
 import { FloatingTools } from '../components/FloatingTools';
 import { HeaderQuickTools } from '../components/HeaderQuickTools';
@@ -11,7 +11,9 @@ import { SettingsDialog } from '../components/SettingsDialog';
 import { ConfirmModal, type ModalVariant } from '../components/ConfirmModal';
 import { formatMoney } from '../utils/money';
 import { useRates } from '../context/useRates';
+import { goalsApi } from '../api/goals';
 import { convertAmount, displayCurrencyOptions } from '../utils/currency';
+import { savingsPool } from '../utils/goals';
 import { authApi } from '../api/auth';
 
 interface PiggyBankWithBalance extends PiggyBank {
@@ -30,6 +32,7 @@ export const Dashboard = () => {
     const [isLoading, setIsLoading] = useState(true);
     const [showCreate, setShowCreate] = useState(false);
     const [newName, setNewName] = useState('');
+    const [goals, setGoals] = useState<SavingsGoal[]>([]);
     const [newCurrency, setNewCurrency] = useState('USD');
     const [settingsOpen, setSettingsOpen] = useState(false);
     const settingsButtonRef = React.useRef<HTMLButtonElement>(null);
@@ -74,6 +77,8 @@ export const Dashboard = () => {
             );
 
             setPiggyBanks(pbsWithBalance);
+            // Shown only as an extra line, so a failure must not hide the balances.
+            setGoals(await goalsApi.list().catch(() => []));
         } catch (err) {
             console.error("Failed to load dashboard data", err);
         } finally {
@@ -142,6 +147,7 @@ export const Dashboard = () => {
         }, 0)
         : null;
     const hidden = user?.net_worth_hidden ?? false;
+    const pool = savingsPool(currencyRows.map(row => ({ currency: row.currency, amount: row.original })), goals, displayCurrency, rates);
     const rateTooltip = currencyRows.map(row => row.converted && row.currency !== displayCurrency
         ? `${row.currency}: ${row.converted.explanation}; ${row.converted.rateSource}` : '').filter(Boolean).join('\n');
     const convertedByBank = new Map(piggyBanks.map(bank => [bank.id,
@@ -192,6 +198,10 @@ export const Dashboard = () => {
                                         {hidden ? '****' : ratesLoading ? 'Loading rates…' : netWorth === null ? 'Rate needed' : formatMoney(netWorth, displayCurrency)}
                                     </h2>
                                 </div>
+                                {!ratesLoading && goals.length > 0 && pool && <p className="networth-goals">
+                                    <span>Goals: {hidden ? '****' : formatMoney(pool.setAside, displayCurrency)}</span>
+                                    <span>Unassigned: {hidden ? '****' : formatMoney(pool.unassigned, displayCurrency)}</span>
+                                </p>}
                                 {!ratesLoading && currencyRows.length > 0 && <div className="networth-breakdown">
                                     {currencyRows.slice(0, 5).map(row => <div className="networth-breakdown-row" key={row.currency} title={!hidden && row.converted ? `${row.converted.explanation}${row.converted.rateSource ? `; ${row.converted.rateSource}` : ''}` : undefined}>
                                         <span>{row.currency}</span>

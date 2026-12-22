@@ -7,12 +7,12 @@ from pydantic import BaseModel, Field, field_validator
 from app.core.money import to_minor_units
 
 
-class PocketUpdate(BaseModel):
-    """``amount`` is what the pocket holds now, not a difference."""
+class GoalUpdate(BaseModel):
+    """``amount`` is what the goal holds now, not a difference."""
 
     name: str
     amount: Decimal = Decimal("0")
-    goal: Optional[Decimal] = None
+    target: Optional[Decimal] = None
     # The user's local day; the difference is recorded on it.
     day: Optional[date] = None
 
@@ -21,44 +21,45 @@ class PocketUpdate(BaseModel):
     def validate_name(cls, value: str) -> str:
         name = " ".join(value.split())
         if not name:
-            raise ValueError("Pocket name cannot be empty")
+            raise ValueError("Goal name cannot be empty")
         if len(name) > 100:
-            raise ValueError("Pocket name must be at most 100 characters")
+            raise ValueError("Goal name must be at most 100 characters")
         return name
 
     @field_validator("amount")
     @classmethod
     def validate_amount(cls, value: Decimal) -> Decimal:
         if not value.is_finite() or value < 0:
-            raise ValueError("Pocket amount cannot be negative")
+            raise ValueError("Goal amount cannot be negative")
         to_minor_units(value)
         return value
 
-    @field_validator("goal")
+    @field_validator("target")
     @classmethod
-    def validate_goal(cls, value: Optional[Decimal]) -> Optional[Decimal]:
+    def validate_target(cls, value: Optional[Decimal]) -> Optional[Decimal]:
         if value is None:
             return None
         if not value.is_finite() or value <= 0:
-            raise ValueError("Goal must be greater than 0")
+            raise ValueError("Target must be greater than 0")
         to_minor_units(value)
         return value
 
 
-class PocketCreate(PocketUpdate):
-    piggy_bank_id: int = Field(..., gt=0)
+class GoalCreate(GoalUpdate):
+    # Fixed once created: every amount of the goal is in it.
+    currency: str = Field(..., min_length=1, max_length=10)
 
 
-class PocketChangeResponse(BaseModel):
+class GoalChangeResponse(BaseModel):
     day: date
     amount: float
 
 
-class PocketResponse(BaseModel):
+class GoalResponse(BaseModel):
     id: int
-    piggy_bank_id: int
     name: str
-    goal: Optional[float]
+    currency: str
+    target: Optional[float]
     amount: float
     # Adjustments after the starting amount; plan targets count these.
-    changes: list[PocketChangeResponse]
+    changes: list[GoalChangeResponse]

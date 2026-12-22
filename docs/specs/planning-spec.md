@@ -4,7 +4,7 @@ The **Financial Planning** feature (formerly Budget Planning; API paths and tabl
 
 ## Data model
 
-Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revisions `0004`–`0007` , `0011_savings_pockets`, and `0012_piggy_bank_target`):
+Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revisions `0004`–`0007` and `0011`–`0014_plan_income_categories`):
 
 | Table | Field | Meaning |
 | --- | --- | --- |
@@ -13,20 +13,21 @@ Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revisio
 | | `period` | The plan cycle: `daily`, `weekly`, `monthly`, or `yearly`. It sets the income period and the report's cycle navigator; new items start with it. |
 | | `start_date` | First day of cycle 0, for the plan and every item. |
 | | `income_mode`, `manual_income_minor` | `actual`: all income recorded in each plan cycle; `manual`: a fixed expected income per plan cycle, shown as the Income Goal. |
+| | `income_categories_json` | Categories that count as the plan's income, ignoring case; empty counts all income. |
 | | `is_active` | Whether this plan is currently enabled (`0` or `1`). Partial unique index `uq_monthly_plans_one_active_per_user` enforces at most one active plan per user while allowing all plans to be disabled without deletion. |
 | `plan_allocations` | `name`, `sort_order` | One item. |
-| | `kind` | `cap` ("at most", measured by spending) or `target` ("at least", measured by saving). |
+| | `kind` | `cap` ("at most", measured by spending) `target` ("at least", measured by the growth of PiggyBanks), or `goal` ("at least", measured by what is added to goals). An item links only what its kind uses. |
 | | `period` | The item's own cycle (`daily` … `yearly`), counted from the plan's `start_date`. |
 | | `percentage` **or** `amount_minor` | Exactly one is set: a share of income, or a fixed amount per item cycle. |
 | | `categories_json` | Caps only: the spending categories that count against the item (each category belongs to at most one cap). |
 | | `piggy_bank_ids_json` | Targets only: the PiggyBanks whose balance the item grows. Each PiggyBank belongs to at most one target. Deleted PiggyBanks drop out of the list. |
-| | `pocket_ids_json` | Targets only, instead of PiggyBanks: the savings targets (pockets) the item fills. A target sets exactly one of the two lists. |
+| | `goal_ids_json` | Goal items only: the [goals](#goals) the item fills. Each goal belongs to at most one item per plan. Deleted goals drop out of the list. |
 | `piggy_banks` | `target_minor` | Unused and not exposed. An unreleased version set a target for a whole PiggyBank; the column stays because it may hold entered values. |
-| `savings_pockets` | `piggy_bank_id`, `name` | One purpose inside one PiggyBank; names are unique per PiggyBank (ignoring case). Deleted with its PiggyBank. |
-| | `initial_minor`, `goal_minor` | Starting amount and target, in the PiggyBank's currency. The API accepts no target; the form requires one. |
-| `pocket_changes` | `day`, `amount_minor` | Net adjustment on one day (one row per pocket and day). A pocket holds its starting amount plus all its changes. |
+| `savings_goals` | `name`, `currency` | One purpose, linked to no PiggyBank; names are unique per user (ignoring case). The currency is fixed at creation. |
+| | `initial_minor`, `target_minor` | Starting amount and the amount to reach, in the goal's currency. The API accepts no amount to reach; the form requires one. |
+| `goal_changes` | `day`, `amount_minor` | Net adjustment on one day (one row per goal and day). A goal holds its starting amount plus all its changes. |
 
-A fixed amount requires `income_mode = manual`; its share is the amount converted to the plan period divided by the expected income. The total share of all items, caps and targets, cannot exceed 100%; the rest is **Unplanned**.
+A fixed amount requires `income_mode = manual`; its share is the amount converted to the plan period divided by the expected income. The total share of caps and targets cannot exceed 100%; the rest is **Unplanned**. Goal items have their own total, also at most 100%, which is never added to it.
 
 ## Cycles
 
@@ -34,6 +35,10 @@ A fixed amount requires `income_mode = manual`; its share is the amount converte
 - Plan cycles give the income base; each item runs its own cycles from the same start date. A percentage item's budget for one of its cycles is its share of the income base of the plan cycle that cycle starts in, converted to the item's period.
 - The report counts through a report date: the selected plan cycle's last day, or today if earlier. Each item shows its own cycle containing that date.
 - Entries before `start_date` are ignored. PiggyBank internal transfers are excluded from income and spending, as everywhere else.
+
+## Income
+
+A plan can choose which categories count as its income (for example only Salary). This applies to actual income, which sizes percentage items, and to what is received against an Income Goal. Other income is left out of both and shown as left out. With no category chosen, all income counts.
 
 ## Plan contents and report
 
@@ -49,33 +54,31 @@ Every cycle of a cap adds its budget and subtracts spending in its linked catego
 
 ## Targets: saving
 
-PiggyBanks record where money really is, so a target never asks for a transfer just to be counted. **Saved** is the change in the total balance of its PiggyBanks during the cycle: every entry in minus every entry out, whatever its type, without money moved into or out of savings pockets in those PiggyBanks. Filling a pocket is therefore not another target's saving, and paying from a pocket does not undo it. Transfers between its own PiggyBanks count for nothing, including the currency difference. The figure therefore peaks after payday and is final only when the cycle ends. Two purposes kept in the same accounts cannot be told apart this way; use [savings targets](#savings-targets) for that. Like a cap's balance, the difference carries both ways: a shortfall is added to the next cycle's target and extra savings are deducted from it (never below 0; the rest keeps carrying and shows as **ahead**). Status: **Met** when nothing is left to save this cycle, **Behind** while a shortfall from earlier cycles remains, otherwise **In progress**.
+PiggyBanks record where money really is, so a target never asks for a transfer just to be counted. **Saved** is the change in the total balance of its PiggyBanks during the cycle: every entry in minus every entry out, whatever its type. Transfers between its own PiggyBanks count for nothing, including the currency difference. The figure therefore peaks after payday and is final only when the cycle ends. To follow one purpose, use [goals](#goals). Like a cap's balance, the difference carries both ways: a shortfall is added to the next cycle's target and extra savings are deducted from it (never below 0; the rest keeps carrying and shows as **ahead**). Status: **Met** when nothing is left to save this cycle, **Behind** while a shortfall from earlier cycles remains, otherwise **In progress**.
 
-## Savings targets
+## Goals
 
-A savings target is money in one PiggyBank kept for **one purpose**: a name, what is saved now, and the amount to reach ("12,000 of 15,000 for the emergency fund"). The code, API, and tables call it a *pocket*. A PiggyBank can have any number of them, managed in the **Targets** tab of its own page (beside **Transactions**, which opens first) or in the **Targets** section of Financial Planning (once a plan exists); both show the same data. It is a label with a number, never an account:
+A PiggyBank records **where** money is; a goal records **what it is for** ("12,000 of 15,000 for the emergency fund"). The two are independent: a goal belongs to no PiggyBank and no plan, and may be spread over any accounts. In plans, a target decides how much income goes to which accounts; a goal item decides how much to set aside for a purpose.
 
-- Targets never create or change transactions, and no entry form asks about them, so a PiggyBank always matches the real account.
-- **Unassigned** = PiggyBank balance − all its targets' saved amounts, always calculated. Every entry only moves unassigned. When it goes below zero the page warns that savings have been used; the user decides which target to lower.
+Financial Planning has two sections, **Plans** (opens first) and **Goals**; goals are managed only there.
+
+- Goals never create or change transactions, and no entry form asks about them, so a PiggyBank always matches the real account.
+- **Unassigned** = all PiggyBanks − all goals' saved amounts, in the display currency at the current rate, always calculated. The Goals section and the Dashboard show it (hidden with net worth; left out while a rate is missing). Below zero, the page warns that set-aside money has been used, and the user decides which goal to lower. The app does not know which PiggyBank holds a goal's money, so it cannot warn about a single account.
 - The user edits the saved amount; the API stores the difference on the user's local day. The amount given at creation is money already there, so it is not a change.
-- Within one plan no money counts twice: a savings target belongs to at most one item, and not alongside another item that counts its whole PiggyBank. Different targets of one PiggyBank may belong to different items.
 
-### Plans fill them
+### Goal items in a plan
 
-A savings target belongs to the money, not to a plan, so it stays whichever plan is enabled. A plan item only says how much to add per cycle, and follows what its targets still lack:
+A PiggyBank target and a goal item are always separate entries, and neither changes the other. The same money may show in both (it sits in an account *and* has a purpose), so their shares are totalled separately and goal items are left out of the pie.
 
-- **Saved** is what was added to them during the cycle, converted to the display currency at the current rate. Changes on one day are netted first; a day that took money out counts as 0, because using the money for its purpose is not un-saving.
-- **Need** is never more than they still lack. Once all are full the item is **Full**, asks for nothing, and its share moves to **Unplanned** in the shares and pie; a nearly full one takes a smaller share. The saved plan is not edited.
-- Once the money is used, the item asks for its normal amount again. Full cycles and the amount used leave no debt; ordinary shortfalls still carry, up to what is lacking.
-- Items that follow whole PiggyBanks, or a target without an amount, have no upper limit.
-- When the enabled plan has filled a target, the page says so. No plan is switched automatically.
-- Targets the viewed plan does not fill are shown among its items as set aside (**Kept**, **Below target**, or **Used** when the PiggyBank holds less than its targets). One that was full and dropped below asks to be refilled, naming the plan that fills it.
+- **Set aside** is what was added to the item's goals during the cycle, converted at the current rate. Changes on one day are netted first; a day that took money out counts as 0, because using the money for its purpose is not un-saving.
+- **Need** is never more than the goals still lack. Once all are full the item is **Full** and asks for nothing. After the money is used it asks for its normal amount again, without a debt for full cycles or for what was used; ordinary shortfalls still carry, up to what is lacking. A goal without an amount to reach has no upper limit.
+- Spending a goal's money lowers its PiggyBank, so a target on that PiggyBank shows it as less saved, like any other spending.
 
-API: `GET`/`POST /api/v1/planning/pockets`, `PUT`/`DELETE /api/v1/planning/pockets/{id}`.
+API: `GET`/`POST /api/v1/planning/goals`, `PUT`/`DELETE /api/v1/planning/goals/{id}`. Before `0013` goals were *savings pockets* inside one PiggyBank; the migration kept their amounts and history, took the PiggyBank's currency, and turned targets that followed pockets into goal items.
 
 ## Switching between plans
 
-Conditional budgets ("fill the emergency fund first, then invest") are separate plans with one active at a time, not rules inside a plan.
+"Fill the emergency fund first, then invest" needs only one plan, with a [goal item](#goal-items-in-a-plan) beside the PiggyBank target. Budgets that differ in other ways are separate plans with one active at a time.
 
 - **Duplicate** opens the editor on an unsaved copy named `<name> copy`, disabled by default.
 - A plan counts every cycle since its `start_date`, including cycles when it was disabled. Enabling a plan that is past its first cycle therefore asks whether to **start fresh** from the current cycle, which moves `start_date` there and clears everything carried over (caps too), or to **keep counting**. `PATCH /plans/{id}/active` takes this as an optional `start_date`.
@@ -83,7 +86,7 @@ Conditional budgets ("fill the emergency fund first, then invest") are separate 
 
 ## Plan Report chart
 
-Caps and targets mean opposite things, so the chart never merges their names or colors: caps show **Cap** (gold) and **Spent** (pink), targets show **Target** (light blue) and **Saved** (blue), and the tooltip names only the hovered item's own kind. The legend lists only the kinds the plan uses. Colors are the `--plan-*` tokens in `frontend/src/index.css`; over, behind, and met states are shown by the text in the list below the chart, not by recoloring bars.
+Item kinds mean different things, so the chart never merges their names or colors: caps show **Cap** (gold) and **Spent** (pink), targets show **Target** (light blue) and **Saved** (blue), goal items show **Goal** (light green) and **Set aside** (green), and the tooltip names only the hovered item's own kind. The legend lists only the kinds the plan uses. Colors are the `--plan-*` tokens in `frontend/src/index.css`; over, behind, and met states are shown by the text in the list below the chart, not by recoloring bars.
 
 ## Period conversion
 
@@ -91,5 +94,5 @@ The pie chart shows **planned** shares only (actual spending charts live in Grap
 
 ## Implementation and tests
 
-- Backend: `backend/app/schemas/planning.py` (validation), `backend/app/api/v1/planning.py`; `backend/app/schemas/pocket.py`, `backend/app/api/v1/pockets.py`; tests in `backend/tests/test_planning_and_notes.py`, `backend/tests/test_savings_pockets.py`, and `backend/tests/test_migrations.py`.
-- Frontend: `frontend/src/utils/planningMath.ts` (cycles, rollover report, pie slices, conversion), `frontend/src/pages/Planning.tsx`, `frontend/src/components/PlanEditorDialog.tsx` (create/edit dialog; items are one-line rows with one open at a time, a failed save opens the row that needs fixing, and the planned total stays in the footer), `frontend/src/components/PlanBudgetReport.tsx`, `frontend/src/components/PlanAllocationPie.tsx`, `frontend/src/components/SavingsTargets.tsx`, `frontend/src/components/TargetProgress.tsx`, `frontend/src/utils/pockets.ts`; tests in `frontend/tests/planningMath.test.mjs` and `frontend/tests/pockets.test.mjs`.
+- Backend: `backend/app/schemas/planning.py` (validation), `backend/app/api/v1/planning.py`; `backend/app/schemas/goal.py`, `backend/app/api/v1/goals.py`; tests in `backend/tests/test_planning_and_notes.py`, `backend/tests/test_goals.py`, and `backend/tests/test_migrations.py`.
+- Frontend: `frontend/src/utils/planningMath.ts` (cycles, rollover report, pie slices, conversion), `frontend/src/pages/Planning.tsx`, `frontend/src/components/PlanEditorDialog.tsx` (create/edit dialog; items are one-line rows with one open at a time, a failed save opens the row that needs fixing, and the planned total stays in the footer), `frontend/src/components/PlanBudgetReport.tsx`, `frontend/src/components/PlanAllocationPie.tsx`, `frontend/src/components/Goals.tsx`, `frontend/src/components/GoalProgress.tsx`, `frontend/src/utils/goals.ts`; tests in `frontend/tests/planningMath.test.mjs` and `frontend/tests/goals.test.mjs`.

@@ -12,7 +12,7 @@ from app.api.v1 import (
     notifications,
     recurring,
     planning,
-    pockets,
+    goals,
     notes,
 )
 from app.core.config import settings
@@ -90,9 +90,9 @@ app.include_router(
     tags=["Recurring Transactions"],
 )
 app.include_router(
-    pockets.router,
-    prefix=f"{settings.API_V1_PREFIX}/planning/pockets",
-    tags=["Savings Pockets"],
+    goals.router,
+    prefix=f"{settings.API_V1_PREFIX}/planning/goals",
+    tags=["Goals"],
 )
 app.include_router(
     planning.router,

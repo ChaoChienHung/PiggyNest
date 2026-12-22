@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ConfirmModal } from './ConfirmModal';
@@ -21,7 +22,7 @@ interface PlanEditorDialogProps {
     children: ReactNode;
 }
 
-/** Modal frame for the plan and savings pocket editors. Closing with unsaved changes asks first. */
+/** Modal frame for the plan and goal editors. Closing with unsaved changes asks first. */
 export const PlanEditorDialog = ({
     title, snapshot, busy, error, formId, submitLabel, submitDisabled, summary, compact = false, onClose, children,
 }: PlanEditorDialogProps) => {
@@ -72,7 +73,7 @@ export const PlanEditorDialog = ({
                             disabled={busy}
                             onClick={requestClose}
                         >
-                            ✕
+                            <X size={18} aria-hidden="true" />
                         </button>
                     </div>
                     <div className="utility-modal-body">{children}</div>
