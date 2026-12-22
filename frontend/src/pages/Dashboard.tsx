@@ -192,6 +192,13 @@ export const Dashboard = () => {
                                         {hidden ? '****' : ratesLoading ? 'Loading rates…' : netWorth === null ? 'Rate needed' : formatMoney(netWorth, displayCurrency)}
                                     </h2>
                                 </div>
+                                {!ratesLoading && currencyRows.length > 0 && <div className="networth-breakdown">
+                                    {currencyRows.slice(0, 5).map(row => <div className="networth-breakdown-row" key={row.currency} title={!hidden && row.converted ? `${row.converted.explanation}${row.converted.rateSource ? `; ${row.converted.rateSource}` : ''}` : undefined}>
+                                        <span>{row.currency}</span>
+                                        <strong>{hidden ? '****' : formatMoney(row.original, row.currency)}</strong>
+                                        <span>{hidden ? '****' : netWorth !== null && row.converted && netWorth !== 0 ? `${(row.converted.amount / netWorth * 100).toFixed(1)}%` : '—'}</span>
+                                    </div>)}
+                                </div>}
                             </div>
                             <div className="networth-metric-col networth-metric-secondary">
                                 <p className="networth-label">Available Net Worth</p>
@@ -235,13 +242,6 @@ export const Dashboard = () => {
                     {!ratesLoading && missingRates.length > 0 && !hidden && <p className="text-sm text-danger">
                         Rate needed for {missingRates.join(', ')}. <button type="button" className="networth-settings-link" onClick={() => setSettingsOpen(true)}>Open Settings</button>
                     </p>}
-                    {!ratesLoading && currencyRows.length > 0 && <div className="networth-breakdown">
-                        {currencyRows.slice(0, 5).map(row => <div className="networth-breakdown-row" key={row.currency} title={!hidden && row.converted ? `${row.converted.explanation}${row.converted.rateSource ? `; ${row.converted.rateSource}` : ''}` : undefined}>
-                            <span>{row.currency}</span>
-                            <strong>{hidden ? '****' : formatMoney(row.original, row.currency)}</strong>
-                            <span>{hidden ? '****' : netWorth !== null && row.converted && netWorth !== 0 ? `${(row.converted.amount / netWorth * 100).toFixed(1)}%` : '—'}</span>
-                        </div>)}
-                    </div>}
                 </div>
             </div>
 

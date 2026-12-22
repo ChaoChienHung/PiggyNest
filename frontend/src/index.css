@@ -1970,14 +1970,13 @@ table tr:last-child td:last-child {
 .networth-breakdown {
   display: grid;
   gap: 0.35rem;
-  max-width: 34rem;
   margin-top: 1.25rem;
 }
 
 .networth-breakdown-row {
   display: grid;
-  grid-template-columns: 4rem minmax(0, 1fr) 4rem;
-  gap: 0.75rem;
+  grid-template-columns: 3rem minmax(0, 1fr) 3.25rem;
+  gap: 0.5rem;
   align-items: baseline;
   padding: 0.35rem 0;
   border-top: 1px solid var(--glass-border);
@@ -1989,6 +1988,17 @@ table tr:last-child td:last-child {
 
 .networth-breakdown-row span:last-child {
   text-align: right;
+}
+
+/* Run the row lines into the column divider so they do not stop in empty space. */
+@media (min-width: 641px) {
+  .networth-breakdown {
+    margin-right: -2rem;
+  }
+
+  .networth-breakdown-row {
+    padding-right: 0.75rem;
+  }
 }
 
 .analytics-heading,
