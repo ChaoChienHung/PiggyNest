@@ -1693,16 +1693,38 @@ table tr:last-child td:last-child {
   }
 }
 
-@media (max-width: 600px) {
-  .transaction-section-header {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 1rem;
-  }
+/* Sections of a PiggyBank's page: tabs on the left, the open section's buttons on the right */
+.piggybank-section-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
 
-  .transaction-section-header > div {
-    justify-content: flex-end;
-  }
+.piggybank-section-bar .utility-tabs {
+  margin: 0;
+}
+
+.piggybank-section-bar .utility-tab {
+  padding: 0.6rem 1.1rem;
+  font-size: 1rem;
+}
+
+.piggybank-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-left: auto;
+}
+
+.piggybank-section-alert {
+  margin-bottom: 1.5rem;
+}
+
+.savings-pockets-empty {
+  margin-top: 1rem;
 }
 
 /* Balance Card Styles in PiggyBankView */
@@ -2353,14 +2375,7 @@ table tr:last-child td:last-child {
 }
 
 .dashboard-section-title {
-  font-size: 1.85rem !important; /* Bumped up to match transactions-section-title */
-  font-weight: 750 !important;
-  color: var(--text-primary) !important;
-  margin: 0 !important;
-}
-
-.transactions-section-title {
-  font-size: 1.85rem !important; /* Bumped up to match bold section heading hierarchy */
+  font-size: 1.85rem !important; /* Bumped up for a bold section heading */
   font-weight: 750 !important;
   color: var(--text-primary) !important;
   margin: 0 !important;
@@ -3487,7 +3502,8 @@ table tr:last-child td:last-child {
   border-top: 1px solid var(--glass-border);
 }
 
-.savings-pockets .text-danger {
+.savings-pockets .text-danger,
+.piggybank-section-alert {
   color: var(--danger);
 }
 

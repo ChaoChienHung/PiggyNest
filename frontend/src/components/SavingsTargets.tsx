@@ -21,6 +21,8 @@ interface SavingsTargetsProps {
     onChange: (pockets: SavingsPocket[]) => void;
     /** On a PiggyBank's own page: only its targets, without repeating its name and balance. */
     single?: boolean;
+    /** Where to put the New Target button instead of beside the heading. */
+    actionSlot?: HTMLElement | null;
 }
 
 interface Draft {
@@ -36,7 +38,7 @@ interface Draft {
  * They belong to the money, not to a plan, so they stay whichever plan is enabled; plans only fill them.
  * They never create transactions, so the PiggyBank keeps matching the real account.
  */
-export const SavingsTargets = ({ pockets, banks, entries, hidden, onChange, single = false }: SavingsTargetsProps) => {
+export const SavingsTargets = ({ pockets, banks, entries, hidden, onChange, single = false, actionSlot }: SavingsTargetsProps) => {
     const [draft, setDraft] = useState<Draft | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<SavingsPocket | null>(null);
     const [busy, setBusy] = useState(false);
@@ -110,19 +112,30 @@ export const SavingsTargets = ({ pockets, banks, entries, hidden, onChange, sing
         }
     };
 
+    const newButton = (
+        <button
+            type="button"
+            className={`btn ${actionSlot ? 'btn-primary' : 'btn-secondary'}`}
+            disabled={banks.length === 0}
+            onClick={() => startNew()}
+        >
+            <Plus size={16} aria-hidden="true" /> New Target
+        </button>
+    );
+
     return (
-        <section className="glass-panel savings-pockets mb-8" aria-labelledby="savings-pockets-title">
+        <section className={`glass-panel savings-pockets mb-8${single ? ' animate-fade-in' : ''}`} aria-label="Targets">
             <div className="savings-pockets-header">
                 <div>
-                    <h2 id="savings-pockets-title" className="text-xl font-bold">Targets</h2>
+                    {!single && <h2 className="text-xl font-bold">Targets</h2>}
                     <p className="text-sm text-text-secondary">
                         Money kept for one purpose each. Targets stay whichever plan is enabled, and a full one is no longer asked for.
                     </p>
                 </div>
-                <button type="button" className="btn btn-secondary" disabled={banks.length === 0} onClick={() => startNew()}>
-                    <Plus size={16} aria-hidden="true" /> New Target
-                </button>
+                {actionSlot ? createPortal(newButton, actionSlot) : newButton}
             </div>
+
+            {single && groups.length === 0 && <p className="text-muted savings-pockets-empty">No targets yet.</p>}
 
             {groups.length > 0 && (
                 <div className="savings-pockets-grid">
@@ -214,7 +227,7 @@ export const SavingsTargets = ({ pockets, banks, entries, hidden, onChange, sing
                                 className="input-field"
                                 value={draft.name}
                                 maxLength={100}
-                                placeholder="Emergency Fund"
+                                placeholder="Savings goal"
                                 required
                                 onChange={event => setDraft({ ...draft, name: event.target.value })}
                             />

@@ -53,7 +53,7 @@ PiggyBanks record where money really is, so a target never asks for a transfer j
 
 ## Savings targets
 
-A savings target is money in one PiggyBank kept for **one purpose**: a name, what is saved now, and the amount to reach ("12,000 of 15,000 for the emergency fund"). The code, API, and tables call it a *pocket*. A PiggyBank can have any number of them, managed in the **Targets** section of its own page or of Financial Planning (once a plan exists); both show the same data. It is a label with a number, never an account:
+A savings target is money in one PiggyBank kept for **one purpose**: a name, what is saved now, and the amount to reach ("12,000 of 15,000 for the emergency fund"). The code, API, and tables call it a *pocket*. A PiggyBank can have any number of them, managed in the **Targets** tab of its own page (beside **Transactions**, which opens first) or in the **Targets** section of Financial Planning (once a plan exists); both show the same data. It is a label with a number, never an account:
 
 - Targets never create or change transactions, and no entry form asks about them, so a PiggyBank always matches the real account.
 - **Unassigned** = PiggyBank balance − all its targets' saved amounts, always calculated. Every entry only moves unassigned. When it goes below zero the page warns that savings have been used; the user decides which target to lower.
