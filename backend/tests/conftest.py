@@ -12,6 +12,9 @@ from sqlalchemy.pool import StaticPool
 _startup_db_dir = tempfile.TemporaryDirectory(prefix="piggynest-tests-")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(_startup_db_dir.name) / 'startup.db'}"
 
+# Tests never call the exchange-rate provider.
+os.environ["MARKET_RATES_ENABLED"] = "false"
+
 from app.main import app
 from app.db.base import Base
 from app.db.session import get_db

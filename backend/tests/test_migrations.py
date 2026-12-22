@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.migrations import _build_alembic_config, run_migrations
 
-HEAD_REVISION = "0009_recurring_confirm_flexible"
+HEAD_REVISION = "0010_market_rates"
 
 
 EXPECTED_TABLES = {
@@ -16,6 +16,7 @@ EXPECTED_TABLES = {
     "transactions",
     "categories",
     "currency_rates",
+    "market_rates",
     "recovery_challenges",
     "pending_transactions",
     "notifications",
@@ -340,4 +341,35 @@ def test_migration_0008_cross_currency_columns_keep_existing_rows_and_downgrade(
     inspector = inspect(engine)
     assert "original_amount_minor" not in {c["name"] for c in inspector.get_columns("transactions")}
     assert "currency" not in {c["name"] for c in inspector.get_columns("recurring_rules")}
+    engine.dispose()
+
+
+def test_migration_0010_marks_only_the_seeded_sgd_rate_as_default(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'rates0010.db'}")
+    cfg = _build_alembic_config(engine)
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0009_recurring_confirm_flexible")
+        conn.exec_driver_sql(
+            "INSERT INTO users (id, username, email, hashed_password) VALUES "
+            "(1, 'a', 'a@example.com', 'h'), (2, 'b', 'b@example.com', 'h')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO currency_rates (user_id, currency, rate_to_ntd) VALUES "
+            "(1, 'SGD', 24), (1, 'EUR', 24), (2, 'SGD', 23.5)"
+        )
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
+    query = text("SELECT user_id, currency, rate_to_ntd, is_default FROM currency_rates ORDER BY id")
+    with engine.connect() as conn:
+        assert [tuple(row) for row in conn.execute(query)] == [
+            (1, "SGD", 24, 1), (1, "EUR", 24, 0), (2, "SGD", 23.5, 0),
+        ]
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0009_recurring_confirm_flexible")
+    assert "market_rates" not in inspect(engine).get_table_names()
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM currency_rates")).scalar_one() == 3
     engine.dispose()

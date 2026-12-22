@@ -17,8 +17,11 @@ from app.core.config import settings
 from app.core.recovery_email import mail_is_configured, send_recovery_email
 from app.models.recovery import RecoveryChallenge
 from app.models.currency_rate import CurrencyRate
+from app.models.market_rate import MarketRate
 from app.models.planning import MonthlyPlan, PlanAllocation, FinanceNote
 from app.domain.default_rates import DEFAULT_SGD_TO_NTD
+from app.domain.fx import effective_rates
+from app.domain.market_rates import refresh_market_rates_if_stale
 from app.schemas.recovery import PasswordResetConfirm, RecoveryEmail
 from app.api.deps import get_current_user
 
@@ -143,7 +146,7 @@ def register_user(
     db.add(user)
     db.flush()
     db.add(CurrencyRate(
-        user_id=user.id, currency="SGD", rate_to_ntd=DEFAULT_SGD_TO_NTD,
+        user_id=user.id, currency="SGD", rate_to_ntd=DEFAULT_SGD_TO_NTD, is_default=True,
     ))
     db.commit()
     db.refresh(user)
@@ -215,7 +218,14 @@ def update_user(
 def list_currency_rates(
     db: Session = Depends(get_db), current_user: User = Depends(get_current_user),
 ):
-    return db.query(CurrencyRate).filter(CurrencyRate.user_id == current_user.id).order_by(CurrencyRate.currency).all()
+    """Rates in effect for the user; the first request of the day also refreshes the web rates."""
+    user_id = current_user.id
+    refresh_market_rates_if_stale(db)
+    return effective_rates(db, user_id)
+
+
+def _effective_rate(db: Session, user_id: int, currency: str):
+    return next(rate for rate in effective_rates(db, user_id) if rate.currency == currency)
 
 
 @router.put("/me/rates/{currency}", response_model=CurrencyRateResponse)
@@ -232,10 +242,24 @@ def set_currency_rate(
         rate = CurrencyRate(user_id=current_user.id, currency=currency)
         db.add(rate)
     rate.rate_to_ntd = payload.rate_to_ntd
+    rate.is_default = False
     rate.updated_at = _utc_now_naive()
     db.commit()
-    db.refresh(rate)
-    return rate
+    return _effective_rate(db, current_user.id, currency)
+
+
+@router.delete("/me/rates/{currency}", response_model=CurrencyRateResponse)
+def use_web_rate(
+    currency: Currency, db: Session = Depends(get_db), current_user: User = Depends(get_current_user),
+):
+    """Drop the user's own rate and return to the web rate."""
+    if db.get(MarketRate, currency) is None:
+        raise HTTPException(status_code=409, detail=f"No web rate is available for {currency} yet")
+    db.query(CurrencyRate).filter(
+        CurrencyRate.user_id == current_user.id, CurrencyRate.currency == currency,
+    ).delete()
+    db.commit()
+    return _effective_rate(db, current_user.id, currency)
 
 @router.delete("/me")
 def delete_user(

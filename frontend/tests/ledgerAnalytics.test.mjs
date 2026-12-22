@@ -4,8 +4,8 @@ import { impliedRateLabel } from '../src/utils/money.ts';
 import { convertLedger, summarizePeriods, summarizeRecurringRules } from '../src/utils/ledgerAnalytics.ts';
 
 const rates = [
-    { currency: 'SGD', rate_to_ntd: 24, updated_at: '2026-01-01' },
-    { currency: 'USD', rate_to_ntd: 30, updated_at: '2026-01-01' },
+    { currency: 'SGD', rate_to_ntd: 24, source: 'manual', updated_at: '2026-01-01', web_rate_to_ntd: null },
+    { currency: 'USD', rate_to_ntd: 30, source: 'manual', updated_at: '2026-01-01', web_rate_to_ntd: null },
 ];
 assert.equal(convertAmount(10, 'SGD', 'USD', rates).amount, 8);
 assert.equal(convertAmount(10, 'SGD', 'NTD', rates).amount, 240);

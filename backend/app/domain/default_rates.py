@@ -1,4 +1,4 @@
-"""Owner-chosen starting display rates; never rewrite a saved user rate."""
+"""Owner-chosen starting rates, used until a web rate arrives; never rewrite a saved user rate."""
 
 from decimal import Decimal
 
@@ -24,7 +24,7 @@ def add_missing_default_rates(db: Session) -> int:
     ).all()
     for user_id in missing_user_ids:
         db.add(CurrencyRate(
-            user_id=user_id, currency="SGD", rate_to_ntd=DEFAULT_SGD_TO_NTD,
+            user_id=user_id, currency="SGD", rate_to_ntd=DEFAULT_SGD_TO_NTD, is_default=True,
         ))
     if missing_user_ids:
         db.commit()

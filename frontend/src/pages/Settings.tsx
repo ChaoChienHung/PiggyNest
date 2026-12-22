@@ -15,7 +15,7 @@ import { displayCurrencyOptions } from '../utils/currency';
 export const Settings = () => {
     const { user, logout, updateUser } = useAuth();
     const { theme, setTheme } = useTheme();
-    const { rates, saveRate } = useRates();
+    const { rates, saveRate, restoreWebRate } = useRates();
     const [heldCurrencies, setHeldCurrencies] = useState<string[]>([]);
     const [rateDrafts, setRateDrafts] = useState<Record<string, string>>({});
     const [rateErrors, setRateErrors] = useState<Record<string, string>>({});
@@ -57,6 +57,25 @@ export const Settings = () => {
         }
     };
 
+    const clearRateDraft = (currency: string) => setRateDrafts(current => {
+        const next = { ...current };
+        delete next[currency];
+        return next;
+    });
+
+    const switchToWebRate = async (currency: string) => {
+        setSavingRate(currency);
+        setRateErrors(current => ({ ...current, [currency]: '' }));
+        try {
+            await restoreWebRate(currency);
+            clearRateDraft(currency);
+        } catch (err) {
+            setRateErrors(current => ({ ...current, [currency]: getApiError(err, 'Could not switch to the web rate.') }));
+        } finally {
+            setSavingRate(null);
+        }
+    };
+
     const saveCurrencyRate = async (currency: string) => {
         const value = (rateDrafts[currency] ?? rates.find(rate => rate.currency === currency)?.rate_to_ntd.toString() ?? '').trim();
         if (!/^\d+(?:\.\d{1,4})?$/.test(value) || Number(value) <= 0 || !Number.isFinite(Number(value))) {
@@ -67,7 +86,7 @@ export const Settings = () => {
         setRateErrors(current => ({ ...current, [currency]: '' }));
         try {
             await saveRate(currency, Number(value));
-            setRateDrafts(current => ({ ...current, [currency]: value }));
+            clearRateDraft(currency);
         } catch (err) {
             setRateErrors(current => ({ ...current, [currency]: getApiError(err, 'Could not save this rate.') }));
         } finally {
@@ -258,8 +277,9 @@ export const Settings = () => {
                     </div>
                 </div>
                 <div className="settings-rates">
-                    <h3 className="font-semibold">Fixed exchange rates</h3>
-                    <p className="text-sm text-text-secondary">Rates are for display only. Enter how many NTD one unit of each currency is worth.</p>
+                    <h3 className="font-semibold">Exchange rates</h3>
+                    <p className="text-sm text-text-secondary">Rates update daily from <a className="text-accent-primary" href="https://frankfurter.dev" target="_blank" rel="noreferrer">Frankfurter</a>.
+                        Save your own to use it instead. Rates are for display and estimates only.</p>
                     {rateCurrencies.length === 0 && <p className="text-sm text-muted">No other currencies need a rate yet.</p>}
                     {rateCurrencies.map(currency => {
                         const saved = rates.find(rate => rate.currency === currency);
@@ -270,17 +290,24 @@ export const Settings = () => {
                                 className="input-field"
                                 type="text"
                                 inputMode="decimal"
-                                placeholder="23.50"
+                                placeholder="0.00"
                                 value={rateDrafts[currency] ?? saved?.rate_to_ntd.toString() ?? ''}
                                 onChange={event => setRateDrafts(current => ({ ...current, [currency]: event.target.value }))}
                                 aria-invalid={!!rateErrors[currency]}
                                 aria-describedby={rateErrors[currency] ? `rate-error-${currency}` : undefined}
                             />
                             <span>NTD</span>
-                            <button type="button" className="btn btn-secondary" disabled={savingRate !== null} onClick={() => saveCurrencyRate(currency)}>
+                            <button type="button" className="btn btn-secondary" disabled={savingRate !== null || rateDrafts[currency] === undefined} onClick={() => saveCurrencyRate(currency)}>
                                 {savingRate === currency ? 'Saving…' : 'Save'}
                             </button>
-                            {saved && <span className="text-xs text-muted">Updated {formatDate(saved.updated_at, asDateFormat(user?.date_format))}</span>}
+                            {saved?.source === 'manual' && saved.web_rate_to_ntd !== null && (
+                                <button type="button" className="btn btn-secondary" disabled={savingRate !== null} onClick={() => switchToWebRate(currency)}>
+                                    Use web rate ({saved.web_rate_to_ntd})
+                                </button>
+                            )}
+                            {saved && <span className="text-xs text-muted">
+                                {{ manual: 'Your rate', web: 'Web rate', default: 'Default rate' }[saved.source]} · {formatDate(saved.updated_at, asDateFormat(user?.date_format))}
+                            </span>}
                             {rateErrors[currency] && <span id={`rate-error-${currency}`} className="text-sm text-danger" role="alert">{rateErrors[currency]}</span>}
                         </div>;
                     })}

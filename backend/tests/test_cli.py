@@ -580,7 +580,7 @@ def test_cli_reports_excludes_piggybank_transfers_and_exports_charts(monkeypatch
         assert Path(p).stat().st_size > 1000
 
 
-def test_cli_settings_preferences_rates_and_excel_backup_roundtrip(monkeypatch, client, capsys, tmp_path):
+def test_cli_settings_preferences_rates_and_excel_backup_roundtrip(monkeypatch, client, db, capsys, tmp_path):
     cli = make_inprocess_cli(monkeypatch, client, email="src@example.com")
     login_cli(monkeypatch, cli, email="src@example.com")
     pb = cli.api_post("/piggy-banks", json_data={"name": "Travel", "currency": "SGD"})
@@ -603,6 +603,18 @@ def test_cli_settings_preferences_rates_and_excel_backup_roundtrip(monkeypatch, 
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     cli.settings_and_backup()
     assert "1 SGD = 25.5 NTD" in capsys.readouterr().out
+
+    # Switch back to the web rate
+    from datetime import date, datetime as dt
+    from app.models.market_rate import MarketRate
+    db.add(MarketRate(currency="SGD", rate_to_ntd=26, rate_date=date(2026, 12, 22), fetched_at=dt(2026, 12, 22)))
+    db.commit()
+    answers = iter(["3", "SGD", "web"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.settings_and_backup()
+    out = capsys.readouterr().out
+    assert "1 SGD = 25.5 NTD (your rate" in out
+    assert "Using the web rate: 1 SGD = 26.0 NTD" in out
 
     # Export Excel backup
     backup_file = tmp_path / "cli_backup.xlsx"

@@ -3,7 +3,8 @@ import type { CurrencyRate } from '../api/rates';
 export interface Conversion {
     amount: number;
     explanation: string;
-    updatedAt: string | null;
+    /** Where the rate came from and its date, e.g. `web rate 2026-12-22`. */
+    rateSource: string | null;
 }
 
 export const displayCurrencyOptions = (held: string[], current?: string) =>
@@ -13,14 +14,18 @@ export const displayCurrencyOptions = (held: string[], current?: string) =>
 export const rateSummary = (currencies: string[], displayCurrency: string, rates: CurrencyRate[]) =>
     [...new Set(currencies)].filter(currency => currency !== displayCurrency).map(currency => {
         const converted = convertAmount(1, currency, displayCurrency, rates);
-        return converted ? `${currency}: ${converted.explanation}; set ${converted.updatedAt}` : '';
+        return converted ? `${currency}: ${converted.explanation}; ${converted.rateSource}` : '';
     }).filter(Boolean).join('\n');
+
+const SOURCE_LABELS: Record<CurrencyRate['source'], string> = {
+    manual: 'your rate', web: 'web rate', default: 'default rate',
+};
 
 /** Converts through NTD without changing any stored ledger amount. */
 export const convertAmount = (
     amount: number, from: string, to: string, rates: CurrencyRate[],
 ): Conversion | null => {
-    if (from === to) return { amount, explanation: `1 ${from} = 1 ${to}`, updatedAt: null };
+    if (from === to) return { amount, explanation: `1 ${from} = 1 ${to}`, rateSource: null };
     const source = from === 'NTD' ? null : rates.find(rate => rate.currency === from);
     const target = to === 'NTD' ? null : rates.find(rate => rate.currency === to);
     if ((from !== 'NTD' && !source) || (to !== 'NTD' && !target)) return null;
@@ -31,6 +36,6 @@ export const convertAmount = (
     return {
         amount: amount * sourceRate / targetRate,
         explanation: terms.map(rate => `1 ${rate.currency} = ${rate.rate_to_ntd} NTD`).join('; '),
-        updatedAt: terms.map(rate => rate.updated_at).join('; ') || null,
+        rateSource: terms.map(rate => `${SOURCE_LABELS[rate.source]} ${rate.updated_at.slice(0, 10)}`).join('; ') || null,
     };
 };

@@ -1002,8 +1002,8 @@ export const PiggyBankView = () => {
                         <h2 className="balance-card-amount">
                             {formatMoney(balance?.balance ?? 0, bank.currency)}
                         </h2>
-                        {bank.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedBalance?.updatedAt
-                            ? `${convertedBalance.explanation}; set ${convertedBalance.updatedAt}` : undefined}>
+                        {bank.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedBalance?.rateSource
+                            ? `${convertedBalance.explanation}; ${convertedBalance.rateSource}` : undefined}>
                             {ratesLoading ? 'Loading rate…' : convertedBalance
                                 ? `≈ ${formatMoney(convertedBalance.amount, displayCurrency)}`
                                 : <button type="button" className="networth-settings-link" onClick={() => setSettingsOpen(true)}>Rate needed — open Settings</button>}
@@ -1028,8 +1028,8 @@ export const PiggyBankView = () => {
                                 <span className="text-muted">No pending items</span>
                             )}
                         </p>
-                        {bank.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedAvailableBalance?.updatedAt
-                            ? `${convertedAvailableBalance.explanation}; set ${convertedAvailableBalance.updatedAt}` : undefined}>
+                        {bank.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedAvailableBalance?.rateSource
+                            ? `${convertedAvailableBalance.explanation}; ${convertedAvailableBalance.rateSource}` : undefined}>
                             {ratesLoading ? 'Loading rate…' : convertedAvailableBalance
                                 ? `≈ ${formatMoney(convertedAvailableBalance.amount, displayCurrency)}`
                                 : <button type="button" className="networth-settings-link" onClick={() => setSettingsOpen(true)}>Rate needed — open Settings</button>}

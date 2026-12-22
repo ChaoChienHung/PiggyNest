@@ -64,6 +64,9 @@ class Settings(BaseSettings):
     SECRET_KEY: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
+    # Daily web exchange rates; when off, only saved rates are used
+    MARKET_RATES_ENABLED: bool = True
+
     # Account recovery email (SMTP)
     SMTP_HOST: str = ""
     SMTP_PORT: int = 465

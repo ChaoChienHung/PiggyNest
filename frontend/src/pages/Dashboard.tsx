@@ -143,7 +143,7 @@ export const Dashboard = () => {
         : null;
     const hidden = user?.net_worth_hidden ?? false;
     const rateTooltip = currencyRows.map(row => row.converted && row.currency !== displayCurrency
-        ? `${row.currency}: ${row.converted.explanation}; set ${row.converted.updatedAt}` : '').filter(Boolean).join('\n');
+        ? `${row.currency}: ${row.converted.explanation}; ${row.converted.rateSource}` : '').filter(Boolean).join('\n');
     const convertedByBank = new Map(piggyBanks.map(bank => [bank.id,
         convertAmount(bank.details?.balance ?? 0, bank.currency, displayCurrency, rates)]));
     const convertedAvailableByBank = new Map(piggyBanks.map(bank => [bank.id,
@@ -236,7 +236,7 @@ export const Dashboard = () => {
                         Rate needed for {missingRates.join(', ')}. <button type="button" className="networth-settings-link" onClick={() => setSettingsOpen(true)}>Open Settings</button>
                     </p>}
                     {!ratesLoading && currencyRows.length > 0 && <div className="networth-breakdown">
-                        {currencyRows.slice(0, 5).map(row => <div className="networth-breakdown-row" key={row.currency} title={!hidden && row.converted ? `${row.converted.explanation}${row.converted.updatedAt ? `; set ${row.converted.updatedAt}` : ''}` : undefined}>
+                        {currencyRows.slice(0, 5).map(row => <div className="networth-breakdown-row" key={row.currency} title={!hidden && row.converted ? `${row.converted.explanation}${row.converted.rateSource ? `; ${row.converted.rateSource}` : ''}` : undefined}>
                             <span>{row.currency}</span>
                             <strong>{hidden ? '****' : formatMoney(row.original, row.currency)}</strong>
                             <span>{hidden ? '****' : netWorth !== null && row.converted && netWorth !== 0 ? `${(row.converted.amount / netWorth * 100).toFixed(1)}%` : '—'}</span>
@@ -326,8 +326,8 @@ export const Dashboard = () => {
 
                                 <p className="text-text-secondary mb-1" style={{ fontSize: '0.9rem', fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Current Balance</p>
                                 <p className="font-bold text-text-primary" style={{ fontSize: '1.6rem' }}>{formatMoney(pb.details?.balance ?? 0, pb.currency)}</p>
-                                {pb.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedByBank.get(pb.id)?.explanation && convertedByBank.get(pb.id)?.updatedAt
-                                    ? `${convertedByBank.get(pb.id)?.explanation}; set ${convertedByBank.get(pb.id)?.updatedAt}` : undefined}>
+                                {pb.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedByBank.get(pb.id)?.explanation && convertedByBank.get(pb.id)?.rateSource
+                                    ? `${convertedByBank.get(pb.id)?.explanation}; ${convertedByBank.get(pb.id)?.rateSource}` : undefined}>
                                     {ratesLoading ? 'Loading rate…' : convertedByBank.get(pb.id)
                                         ? `≈ ${formatMoney(convertedByBank.get(pb.id)!.amount, displayCurrency)}` : 'Rate needed in Settings'}
                                 </p>}
@@ -337,8 +337,8 @@ export const Dashboard = () => {
                                     <p className="carousel-card-available-amount">
                                         {formatMoney(pb.details?.available_balance ?? pb.details?.balance ?? 0, pb.currency)}
                                     </p>
-                                    {pb.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedAvailableByBank.get(pb.id)?.explanation && convertedAvailableByBank.get(pb.id)?.updatedAt
-                                        ? `${convertedAvailableByBank.get(pb.id)?.explanation}; set ${convertedAvailableByBank.get(pb.id)?.updatedAt}` : undefined}>
+                                    {pb.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedAvailableByBank.get(pb.id)?.explanation && convertedAvailableByBank.get(pb.id)?.rateSource
+                                        ? `${convertedAvailableByBank.get(pb.id)?.explanation}; ${convertedAvailableByBank.get(pb.id)?.rateSource}` : undefined}>
                                         {ratesLoading ? 'Loading rate…' : convertedAvailableByBank.get(pb.id)
                                             ? `≈ ${formatMoney(convertedAvailableByBank.get(pb.id)!.amount, displayCurrency)}` : 'Rate needed in Settings'}
                                     </p>}

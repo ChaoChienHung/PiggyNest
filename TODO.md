@@ -71,12 +71,6 @@
   - **Scope:** Review Dashboard, PiggyBank transactions and forms, charts, Reports filters, and Settings at common phone widths; keep controls readable and reachable without horizontal overflow.
   - **Acceptance:** The main add, edit, transfer, filter, report, and settings flows work by touch on a narrow screen, with no clipped content or controls covering one another.
 
-- [ ] Fetch exchange rates automatically from a free rate API.
-  - **Priority:** Deferred by the owner until the basic features are settled.
-  - **Context:** Currency conversion starts with fixed rates entered in Settings.
-  - **Decision needed:** Choose the rate provider, refresh frequency, and whether an automatic rate replaces the user's fixed rate or is offered as a suggestion.
-  - **Acceptance:** Rates refresh on the agreed schedule with their source and date shown; if the provider is unavailable, the last known or fixed rate is used and labeled as such.
-
 - [ ] Add a finance-planning chatbot.
   - **Priority:** Deferred by the owner until the basic features are settled.
   - **Decision needed:** Choose an AI provider, data-sharing boundary, and whether advice can use individual transactions.
@@ -85,5 +79,5 @@
 ## Discussion
 
 - Consider route-level service extraction when transaction workflows grow, and centralize shared authentication and ownership queries.
-- Decide whether bank transfers need a dedicated counterparty field. Cross-currency PiggyBank transfers already store the actual sent and received amounts entered by the user; automatic exchange rates for display remain a separate decision (see the automatic rate task above).
+- Decide whether bank transfers need a dedicated counterparty field. Cross-currency PiggyBank transfers already store the actual sent and received amounts entered by the user; daily web rates are used only for display and estimates.
 - If offline multi-device editing becomes a requirement, follow the stable-ID and conflict design in [data synchronization](docs/specs/data-sync-spec.md#offline-sync-alternative); Excel backup is currently add-only.

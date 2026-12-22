@@ -15,6 +15,7 @@ from app.models.transaction import Transaction
 from app.models.category import Category
 from app.models.recovery import RecoveryChallenge
 from app.models.currency_rate import CurrencyRate
+from app.models.market_rate import MarketRate
 from app.models.pending_transaction import PendingTransaction
 from app.models.notification import Notification
 from app.models.recurring_rule import RecurringRule, RecurringExecution

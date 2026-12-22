@@ -1278,15 +1278,30 @@ def settings_and_backup():
     elif choice == "3":
         rates = api_get("/auth/me/rates")
         if isinstance(rates, list) and rates:
+            banks = api_get("/piggy-banks")
+            used = {b["currency"] for b in banks} if isinstance(banks, list) else set()
+            used.add(display_currency)
+            labels = {"manual": "your rate", "web": "web rate", "default": "default rate"}
             for r in rates:
-                print(f"1 {r['currency']} = {r['rate_to_ntd']} NTD (updated {r.get('updated_at', '-')})")
+                # Web rates cover every currency; list only the ones in use or set by the user.
+                if r["source"] == "web" and r["currency"] not in used:
+                    continue
+                print(f"1 {r['currency']} = {r['rate_to_ntd']} NTD ({labels[r['source']]}, {r['updated_at'][:10]})")
         else:
-            print("No custom rates configured.")
+            print("No rates available.")
         curr = input("\nCurrency to set (e.g. SGD, Enter to skip): ").strip().upper()
         if not curr:
             return
+        raw_rate = input(f"1 {curr} = ? NTD ('web' for the daily web rate): ").strip()
+        if raw_rate.lower() == "web":
+            res = api_delete(f"/auth/me/rates/{curr}")
+            if isinstance(res, dict) and "rate_to_ntd" in res:
+                print(f"✅ Using the web rate: 1 {res['currency']} = {res['rate_to_ntd']} NTD")
+            else:
+                print("❌ Failed:", res)
+            return
         try:
-            rate_val = float(input(f"1 {curr} = ? NTD: "))
+            rate_val = float(raw_rate)
         except ValueError:
             print("Input Error: Enter a valid number.")
             return

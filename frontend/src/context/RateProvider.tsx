@@ -22,13 +22,20 @@ export const RateProvider = ({ children }: { children: ReactNode }) => {
         return () => { active = false; };
     }, [userId]);
 
-    const saveRate = useCallback(async (currency: string, value: number) => {
-        const saved = await ratesApi.save(currency, value);
+    const replaceRate = useCallback((saved: CurrencyRate) => {
         if (userId) setLoaded(current => ({
             userId,
-            rates: [...(current?.userId === userId ? current.rates : []).filter(rate => rate.currency !== currency), saved],
+            rates: [...(current?.userId === userId ? current.rates : []).filter(rate => rate.currency !== saved.currency), saved],
         }));
     }, [userId]);
 
-    return <RateContext.Provider value={{ rates, isLoading, saveRate }}>{children}</RateContext.Provider>;
+    const saveRate = useCallback(async (currency: string, value: number) => {
+        replaceRate(await ratesApi.save(currency, value));
+    }, [replaceRate]);
+
+    const restoreWebRate = useCallback(async (currency: string) => {
+        replaceRate(await ratesApi.useWebRate(currency));
+    }, [replaceRate]);
+
+    return <RateContext.Provider value={{ rates, isLoading, saveRate, restoreWebRate }}>{children}</RateContext.Provider>;
 };

@@ -47,6 +47,8 @@ class CurrencyRateUpdate(BaseModel):
 class CurrencyRateResponse(BaseModel):
     currency: str
     rate_to_ntd: float
+    source: Literal["manual", "web", "default"]
     updated_at: datetime
+    web_rate_to_ntd: Optional[float] = None
 
     model_config = ConfigDict(from_attributes=True)
