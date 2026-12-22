@@ -16,6 +16,7 @@ import {
     PERIOD_LABELS,
     PERIOD_UNITS,
     PLAN_PERIODS,
+    allocationSharePct,
     buildPlanPieSlices,
     computePlanReport,
     convertPeriodAmount,
@@ -26,7 +27,7 @@ import {
 } from '../utils/planningMath';
 import { asDateFormat, formatDate, parseDate, todayIsoDate } from '../utils/dates';
 import { formatMoney } from '../utils/money';
-import { convertPocketChanges, targetsOverlap } from '../utils/pockets';
+import { convertPocketChanges, convertPocketRooms, keptPockets, needsRefill, summarizePocketBanks, targetsOverlap } from '../utils/pockets';
 import { displayCurrencyOptions } from '../utils/currency';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { ThemedSelect } from '../components/ThemedSelect';
@@ -35,7 +36,8 @@ import { FloatingTools } from '../components/FloatingTools';
 import { PlanEditorDialog } from '../components/PlanEditorDialog';
 import { PlanAllocationPie } from '../components/PlanAllocationPie';
 import { PlanBudgetReport } from '../components/PlanBudgetReport';
-import { SavingsPockets } from '../components/SavingsPockets';
+import { SavingsTargets } from '../components/SavingsTargets';
+import { TargetProgress } from '../components/TargetProgress';
 
 type SizeType = 'percentage' | 'amount';
 
@@ -85,6 +87,8 @@ const dayBefore = (iso: string) => {
     return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 };
 
+const KEPT_LABELS = { used: 'Used', below: 'Below target', kept: 'Kept' } as const;
+
 const INCOME_GOAL_LABELS = { met: 'Met', pending: 'In progress', short: 'Short' } as const;
 
 const STATUS_LABELS: Record<AllocationStatus, string> = {
@@ -92,6 +96,7 @@ const STATUS_LABELS: Record<AllocationStatus, string> = {
     warning: 'Near limit',
     over: 'Over budget',
     met: 'Met',
+    full: 'Full',
     pending: 'In progress',
     behind: 'Behind',
 };
@@ -141,6 +146,10 @@ export const Planning = () => {
 
     const activePlan = useMemo(
         () => plans.find(item => item.is_active) ?? null,
+        [plans],
+    );
+    const sortedPlans = useMemo(
+        () => [...plans].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })),
         [plans],
     );
     const selectedPlan = useMemo(
@@ -235,20 +244,43 @@ export const Planning = () => {
         () => convertPocketChanges(pockets, banks, displayCurrency, rates),
         [pockets, banks, displayCurrency, rates],
     );
+    const pocketRooms = useMemo(
+        () => convertPocketRooms(pockets, banks, displayCurrency, rates),
+        [pockets, banks, displayCurrency, rates],
+    );
     const report = useMemo(
-        () => computePlanReport(converted, plan, cycle, today, pocketChanges),
-        [converted, plan, cycle, today, pocketChanges],
+        () => computePlanReport(converted, plan, cycle, today, pocketChanges, pocketRooms),
+        [converted, plan, cycle, today, pocketChanges, pocketRooms],
     );
     const pocketNames = useMemo(() => new Map(pockets.map(pocket => [pocket.id, pocket.name])), [pockets]);
-    /** Pockets the active plan is filling that are now full: the moment to move to another plan. */
-    const fullPockets = useMemo(() => {
-        const followed = new Set(activePlan?.allocations.flatMap(item => item.pocket_ids ?? []));
-        return pockets.filter(pocket => followed.has(pocket.id) && pocket.goal != null && pocket.amount >= pocket.goal);
-    }, [activePlan, pockets]);
+    const pocketBanks = useMemo(() => summarizePocketBanks(pockets, banks, entries), [pockets, banks, entries]);
+    /** The savings targets a plan item fills, each in its own currency. */
+    const targetsOf = (pocketIds: number[]) => pocketBanks.flatMap(({ bank, pockets: own }) => own.flatMap(pocket => (
+        pocket.goal != null && pocketIds.includes(pocket.id)
+            ? [{ id: pocket.id, name: pocket.name, saved: pocket.amount, target: pocket.goal, currency: bank.currency }] : []
+    )));
+    /** Targets the enabled plan has filled and no longer asks for. */
+    const reachedTargets = (activePlan?.allocations ?? [])
+        .flatMap(item => targetsOf(item.pocket_ids ?? []))
+        .filter(place => place.saved >= place.target);
+    const kept = useMemo(
+        () => keptPockets(pocketBanks, plan.allocations.flatMap(item => item.pocket_ids ?? [])),
+        [pocketBanks, plan],
+    );
+    /** Set-aside money that was used while the enabled plan is not the one that fills it. */
+    const refills = useMemo(() => {
+        if (!activePlan) return [];
+        const followed = new Set(activePlan.allocations.flatMap(item => item.pocket_ids ?? []));
+        return pockets.filter(pocket => !followed.has(pocket.id) && needsRefill(pocket)).map(pocket => ({
+            pocket,
+            bank: banks.find(bank => bank.id === pocket.piggy_bank_id),
+            plan: plans.find(item => item.allocations.some(allocation => allocation.pocket_ids?.includes(pocket.id))),
+        }));
+    }, [activePlan, pockets, banks, plans]);
     const bankNames = useMemo(() => new Map(banks.map(bank => [bank.id, bank.name])), [banks]);
     const pieSlices = useMemo(
-        () => buildPlanPieSlices(plan, report.incomeBase, pieBasis),
-        [plan, report.incomeBase, pieBasis],
+        () => buildPlanPieSlices(plan, report.incomeBase, pieBasis, report.items.map(item => item.plannedFraction)),
+        [plan, report, pieBasis],
     );
 
     const availableCategories = useMemo(() => {
@@ -332,6 +364,7 @@ export const Planning = () => {
     };
 
     const money = (value: number) => (hidden ? '****' : formatMoney(value, displayCurrency));
+    const bankMoney = (value: number, currency: string) => (hidden ? '****' : formatMoney(value, currency));
     const rangeLabel = (from: string, endExclusive: string) => {
         const to = dayBefore(endExclusive);
         return from === to ? formatDate(from, dateFormat) : `${formatDate(from, dateFormat)} – ${formatDate(to, dateFormat)}`;
@@ -369,7 +402,7 @@ export const Planning = () => {
         }
         if (item.sizeType === 'amount' && (!Number.isFinite(value) || value <= 0)) return 'needs an amount greater than 0';
         if (item.kind !== 'target') return null;
-        if (item.piggyBankIds.length === 0 && item.pocketIds.length === 0) return 'needs a PiggyBank to save into';
+        if (item.piggyBankIds.length === 0 && item.pocketIds.length === 0) return 'needs a PiggyBank or target to save into';
         const overlaps = draftAllocations.some(other =>
             other.key !== item.key && other.kind === 'target' && targetsOverlap(item, other, pockets));
         return overlaps ? 'counts the same money as another target' : null;
@@ -694,9 +727,7 @@ export const Planning = () => {
                     {plans.length > 0 && (
                         <section className="glass-panel planning-switcher-bar mb-6" aria-label="Saved financial plans">
                             <div className="planning-switcher-top">
-                                <span className="text-sm font-semibold text-text-secondary">
-                                    Saved Plans ({plans.length})
-                                </span>
+                                <h2 className="text-xl font-bold">Plans</h2>
                                 <button
                                     type="button"
                                     className="btn btn-secondary"
@@ -705,27 +736,94 @@ export const Planning = () => {
                                     <Plus size={16} aria-hidden="true" /> New Plan
                                 </button>
                             </div>
-                            <div className="planning-plan-tabs" role="tablist" aria-label="Choose a saved plan">
-                                {plans.map(item => {
+                            <div className="planning-plan-cards" role="tablist" aria-label="Choose a saved plan">
+                                {sortedPlans.map(item => {
                                     const isSelected = selectedPlanId === item.id;
+                                    const plannedPct = item.allocations.reduce(
+                                        (sum, allocation) => sum + allocationSharePct(allocation, item.manual_income, item.period), 0,
+                                    );
                                     return (
                                         <button
                                             key={item.id}
                                             type="button"
                                             role="tab"
                                             aria-selected={isSelected}
-                                            className={`planning-plan-tab${isSelected ? ' is-selected' : ''}${item.is_active ? ' is-active-plan' : ''}`}
+                                            className={`planning-plan-card${isSelected ? ' is-selected' : ''}`}
                                             onClick={() => selectSavedPlan(item)}
                                         >
-                                            {item.is_active && <span className="planning-active-dot" aria-hidden="true" />}
-                                            <span className="planning-plan-tab-name">{item.name}</span>
-                                            <span className={`planning-plan-tab-badge${item.is_active ? ' is-active' : ''}`}>
-                                                {item.is_active ? 'Active' : 'Disabled'}
+                                            <span className="planning-plan-card-top">
+                                                <span className="planning-plan-card-name">{item.name}</span>
+                                                <span className={`planning-status-pill ${item.is_active ? 'is-met' : 'is-pending'}`}>
+                                                    {item.is_active ? 'Active' : 'Disabled'}
+                                                </span>
+                                            </span>
+                                            <span className="planning-plan-card-meta">
+                                                {PERIOD_LABELS[item.period]} · Starts {formatDate(item.start_date, dateFormat)}
+                                            </span>
+                                            <span className="planning-plan-card-meta">
+                                                {item.allocations.length} {item.allocations.length === 1 ? 'item' : 'items'} · {Number(plannedPct.toFixed(2))}% planned
                                             </span>
                                         </button>
                                     );
                                 })}
                             </div>
+                            {selectedPlan && (
+                                <div className="planning-plan-actions" role="group" aria-label={`Actions for ${selectedPlan.name}`}>
+                                    <button
+                                        type="button"
+                                        className={`btn ${selectedPlan.is_active ? 'btn-secondary' : 'btn-primary'}`}
+                                        disabled={togglingActive}
+                                        title={
+                                            selectedPlan.is_active
+                                                ? 'Disable this plan without deleting it'
+                                                : activePlan
+                                                    ? `Enable this plan (disables "${activePlan.name}")`
+                                                    : 'Enable this plan'
+                                        }
+                                        onClick={() => (selectedPlan.is_active
+                                            ? handleTogglePlanActive(selectedPlan, false)
+                                            : requestEnable(selectedPlan))}
+                                    >
+                                        <Power size={16} aria-hidden="true" />
+                                        {togglingActive
+                                            ? 'Updating...'
+                                            : selectedPlan.is_active
+                                                ? 'Disable'
+                                                : 'Enable'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-secondary"
+                                        onClick={() => {
+                                            syncDraftFromPlan(selectedPlan);
+                                            setSaveError('');
+                                            setSaveMessage('');
+                                            setOpenItemKey(null);
+                                            setSettingsOpen(false);
+                                            setEditing(true);
+                                        }}
+                                    >
+                                        <Pencil size={16} aria-hidden="true" /> Edit Plan
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-secondary"
+                                        title="Start a new plan with the same items"
+                                        onClick={() => duplicatePlan(selectedPlan)}
+                                    >
+                                        <Copy size={16} aria-hidden="true" /> Duplicate
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-secondary"
+                                        aria-label={`Delete ${selectedPlan.name}`}
+                                        title={`Delete ${selectedPlan.name}`}
+                                        onClick={() => setDeleteTarget(selectedPlan)}
+                                    >
+                                        <Trash2 size={16} aria-hidden="true" />
+                                    </button>
+                                </div>
+                            )}
                         </section>
                     )}
 
@@ -738,77 +836,6 @@ export const Planning = () => {
                     {saveMessage && <p className="mb-4 text-success" role="status">{saveMessage}</p>}
                     {saveError && !editing && <p className="mb-4 text-danger" role="alert">{saveError}</p>}
 
-                    {selectedPlan && (
-                        <section className="glass-panel planning-plan-toolbar mb-6" aria-label="Selected plan actions">
-                            <div className="planning-plan-toolbar-info">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    <h2 className="text-xl font-bold">{selectedPlan.name}</h2>
-                                    <span className={`planning-status-pill ${selectedPlan.is_active ? 'is-met' : 'is-pending'}`}>
-                                        {selectedPlan.is_active ? 'Active' : 'Disabled'}
-                                    </span>
-                                </div>
-                                <span className="text-xs text-muted">
-                                    {PERIOD_LABELS[selectedPlan.period]} plan · Starts {formatDate(selectedPlan.start_date, dateFormat)}
-                                </span>
-                            </div>
-                            <div className="planning-plan-toolbar-actions">
-                                <button
-                                    type="button"
-                                    className={`btn ${selectedPlan.is_active ? 'btn-secondary' : 'btn-primary'}`}
-                                    disabled={togglingActive}
-                                    title={
-                                        selectedPlan.is_active
-                                            ? 'Disable this plan without deleting it'
-                                            : activePlan
-                                                ? `Enable this plan (disables "${activePlan.name}")`
-                                                : 'Enable this plan'
-                                    }
-                                    onClick={() => (selectedPlan.is_active
-                                        ? handleTogglePlanActive(selectedPlan, false)
-                                        : requestEnable(selectedPlan))}
-                                >
-                                    <Power size={16} aria-hidden="true" />
-                                    {togglingActive
-                                        ? 'Updating...'
-                                        : selectedPlan.is_active
-                                            ? 'Disable'
-                                            : 'Enable'}
-                                </button>
-                                <button
-                                    type="button"
-                                    className="btn btn-secondary"
-                                    onClick={() => {
-                                        syncDraftFromPlan(selectedPlan);
-                                        setSaveError('');
-                                        setSaveMessage('');
-                                        setOpenItemKey(null);
-                                        setSettingsOpen(false);
-                                        setEditing(true);
-                                    }}
-                                >
-                                    <Pencil size={16} aria-hidden="true" /> Edit Plan
-                                </button>
-                                <button
-                                    type="button"
-                                    className="btn btn-secondary"
-                                    title="Start a new plan with the same items"
-                                    onClick={() => duplicatePlan(selectedPlan)}
-                                >
-                                    <Copy size={16} aria-hidden="true" /> Duplicate
-                                </button>
-                                <button
-                                    type="button"
-                                    className="btn btn-secondary"
-                                    aria-label={`Delete ${selectedPlan.name}`}
-                                    title={`Delete ${selectedPlan.name}`}
-                                    onClick={() => setDeleteTarget(selectedPlan)}
-                                >
-                                    <Trash2 size={16} aria-hidden="true" />
-                                </button>
-                            </div>
-                        </section>
-                    )}
-
                     {selectedPlan && !selectedPlan.is_active && (
                         <div className="glass-panel planning-status-banner mb-6" role="status">
                             <p className="text-sm text-text-secondary">
@@ -816,26 +843,35 @@ export const Planning = () => {
                                     ? `This plan is disabled, so only its contents are shown. Your active plan is "${activePlan.name}".`
                                     : 'This plan is disabled, so only its contents are shown. Enable it to track income, spending, and savings.'}
                             </p>
-                            {activePlan && (
-                                <button
-                                    type="button"
-                                    className="btn btn-secondary"
-                                    onClick={() => selectSavedPlan(activePlan)}
-                                >
-                                    Switch to {activePlan.name}
-                                </button>
-                            )}
                         </div>
                     )}
 
-                    {fullPockets.length > 0 && (
+                    {reachedTargets.length > 0 && (
                         <div className="glass-panel planning-status-banner mb-6" role="status">
                             <p className="text-sm">
-                                {fullPockets.map(pocket => `"${pocket.name}"`).join(', ')} reached {fullPockets.length === 1 ? 'its goal' : 'their goals'}.
-                                {' '}If "{activePlan?.name}" was only meant to fill {fullPockets.length === 1 ? 'it' : 'them'}, you can enable your next plan now.
+                                {reachedTargets.map(place => `"${place.name}"`).join(', ')} reached {reachedTargets.length === 1 ? 'its target' : 'their targets'}, so "{activePlan?.name}" no longer asks for {reachedTargets.length === 1 ? 'it' : 'them'}.
+                                {' '}The freed amount shows as unplanned; you can enable another plan or give it to another item.
                             </p>
                         </div>
                     )}
+
+                    {pocketBanks.filter(item => item.pockets.length > 0 && item.unassigned < 0).map(item => (
+                        <div key={item.bank.id} className="glass-panel planning-status-banner is-alert mb-6" role="alert">
+                            <p className="text-sm">
+                                {item.bank.name} holds {bankMoney(-item.unassigned, item.bank.currency)} less than its targets
+                                ({item.pockets.map(pocket => pocket.name).join(', ')}), so set-aside money has been used.
+                            </p>
+                        </div>
+                    ))}
+
+                    {refills.map(({ pocket, bank, plan: filler }) => (
+                        <div key={pocket.id} className="glass-panel planning-status-banner is-alert mb-6" role="status">
+                            <p className="text-sm">
+                                "{pocket.name}" was full and is now {bankMoney((pocket.goal ?? 0) - pocket.amount, bank?.currency ?? displayCurrency)} below its target.
+                                {filler && ` Enable "${filler.name}" to refill it first.`}
+                            </p>
+                        </div>
+                    ))}
 
                     {plan.is_active && notStarted && (
                         <div className="glass-panel p-6 mb-8">
@@ -951,8 +987,8 @@ export const Planning = () => {
                                             <article key={item.name} className="glass-panel planning-bucket-card">
                                                 <div className="planning-bucket-header">
                                                     <h3 className="font-semibold text-lg">{item.name}</h3>
-                                                    <span className={`planning-status-pill is-${tracking ? item.status : 'pending'}`}>
-                                                        {tracking ? STATUS_LABELS[item.status] : isTarget ? 'Target' : 'Cap'}
+                                                    <span className={`planning-status-pill is-${tracking || item.status === 'full' ? item.status : 'pending'}`}>
+                                                        {tracking || item.status === 'full' ? STATUS_LABELS[item.status] : isTarget ? 'Target' : 'Cap'}
                                                     </span>
                                                     <span className="planning-bucket-note text-xs text-muted">{sizeLabel(item)}</span>
                                                     {tracking && item.period !== plan.period && (
@@ -975,7 +1011,7 @@ export const Planning = () => {
                                                             <div className="planning-bucket-footer">
                                                                 {isTarget ? (
                                                                     <span className={item.status === 'behind' ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
-                                                                        {item.remaining > 0 ? `${money(item.remaining)} to go` : item.ahead > 0 ? `${money(item.ahead)} ahead` : 'Target reached'}
+                                                                        {item.remaining > 0 ? `${money(item.remaining)} to go` : item.status === 'full' ? 'Nothing more to save' : item.ahead > 0 ? `${money(item.ahead)} ahead` : 'Target reached'}
                                                                     </span>
                                                                 ) : (
                                                                     <span className={item.remaining < 0 ? 'text-danger text-sm' : 'text-text-secondary text-sm'}>
@@ -983,7 +1019,9 @@ export const Planning = () => {
                                                                     </span>
                                                                 )}
                                                                 <span className="text-xs text-muted">
-                                                                    {item.carryIn === 0
+                                                                    {item.plannedFraction < 1
+                                                                        ? `Usually ${money(item.cycleBudget)}`
+                                                                        : item.carryIn === 0
                                                                         ? `${isTarget ? 'Target' : 'Budget'} ${money(item.cycleBudget)}`
                                                                         : isTarget
                                                                             ? `${money(item.cycleBudget)} ${item.carryIn > 0 ? '+' : '−'} ${money(Math.abs(item.carryIn))} ${item.carryIn > 0 ? 'owed' : 'saved ahead'}`
@@ -994,14 +1032,25 @@ export const Planning = () => {
                                                     )}
 
                                                     {isTarget ? (
-                                                        <div className="planning-category-tags">
-                                                            {item.piggyBankIds.map(id => (
-                                                                <span key={id} className="planning-category-tag">{bankNames.get(id) ?? `PiggyBank ${id}`}</span>
+                                                        <>
+                                                            <div className="planning-category-tags">
+                                                                {item.piggyBankIds.map(id => (
+                                                                    <span key={id} className="planning-category-tag">{bankNames.get(id) ?? `PiggyBank ${id}`}</span>
+                                                                ))}
+                                                                {item.pocketIds.map(id => (
+                                                                    <span key={`pocket-${id}`} className="planning-category-tag">{pocketNames.get(id) ?? `Pocket ${id}`}</span>
+                                                                ))}
+                                                            </div>
+                                                            {targetsOf(item.pocketIds).map(place => (
+                                                                <div key={place.id} className="planning-item-target">
+                                                                    <span className="planning-bucket-amounts">
+                                                                        <span>{place.name} target</span>
+                                                                        <strong>{bankMoney(place.saved, place.currency)}</strong>
+                                                                    </span>
+                                                                    <TargetProgress saved={place.saved} target={place.target} currency={place.currency} hidden={hidden} />
+                                                                </div>
                                                             ))}
-                                                            {item.pocketIds.map(id => (
-                                                                <span key={`pocket-${id}`} className="planning-category-tag">{pocketNames.get(id) ?? `Pocket ${id}`}</span>
-                                                            ))}
-                                                        </div>
+                                                        </>
                                                     ) : item.categories.length > 0 ? (
                                                         <div className="planning-category-tags">
                                                             {item.categories.map(cat => (
@@ -1015,6 +1064,27 @@ export const Planning = () => {
                                             </article>
                                         );
                                     })}
+
+                                    {kept.map(({ pocket, bank, status }) => (
+                                        <article key={`kept-${pocket.id}`} className="glass-panel planning-bucket-card planning-kept-card">
+                                            <div className="planning-bucket-header">
+                                                <h3 className="font-semibold text-lg">{pocket.name}</h3>
+                                                <span className={`planning-status-pill ${status === 'used' ? 'is-over' : status === 'below' ? 'is-warning' : 'is-met'}`}>
+                                                    {KEPT_LABELS[status]}
+                                                </span>
+                                                <span className="planning-bucket-note text-xs text-muted">Set aside; not available to this plan</span>
+                                            </div>
+                                            <div className="planning-bucket-body">
+                                                <div className="planning-bucket-amounts">
+                                                    <span>Kept: <strong>{bankMoney(pocket.amount, bank.currency)}</strong></span>
+                                                    {pocket.goal != null && <span>Target: <strong>{bankMoney(pocket.goal, bank.currency)}</strong></span>}
+                                                </div>
+                                                <div className="planning-category-tags">
+                                                    <span className="planning-category-tag">{bank.name}</span>
+                                                </div>
+                                            </div>
+                                        </article>
+                                    ))}
 
                                     {report.unmappedSpending > 0 && (
                                         <article className="glass-panel planning-bucket-card planning-unmapped-card">
@@ -1039,7 +1109,7 @@ export const Planning = () => {
                     )}
 
                     {plans.length > 0 && (
-                        <SavingsPockets
+                        <SavingsTargets
                             pockets={pockets}
                             banks={banks}
                             entries={entries}
@@ -1351,7 +1421,7 @@ export const Planning = () => {
                                                     {isTarget ? (
                                                         <div className="mt-3">
                                                             <span className="text-xs text-muted block mb-2">
-                                                                PiggyBanks this target saves into (saved is how much their balance grows)
+                                                                PiggyBanks this target saves into (saved is how much their balance grows, not counting targets inside them)
                                                             </span>
                                                             {banks.length === 0 ? (
                                                                 <p className="text-xs text-muted">No PiggyBanks yet.</p>
@@ -1381,7 +1451,7 @@ export const Planning = () => {
                                                             {pockets.length > 0 && (
                                                                 <>
                                                                     <span className="text-xs text-muted planning-pocket-label">
-                                                                        Or follow savings pockets instead (saved is how much you add to them)
+                                                                        Or fill targets for one purpose instead (saved is how much you add; it stops when they are full)
                                                                     </span>
                                                                     <div className="planning-category-chips">
                                                                         {pockets.map(pocket => {

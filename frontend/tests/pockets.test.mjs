@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { computePlanReport } from '../src/utils/planningMath.ts';
-import { convertPocketChanges, summarizePocketBanks, targetsOverlap } from '../src/utils/pockets.ts';
+import { buildPlanPieSlices, computePlanReport } from '../src/utils/planningMath.ts';
+import { convertPocketChanges, convertPocketRooms, keptPockets, needsRefill, summarizePocketBanks, targetsOverlap } from '../src/utils/pockets.ts';
 
 const banks = [
     { id: 1, user_id: 1, name: 'Main', currency: 'SGD' },
@@ -49,5 +49,71 @@ assert.equal(targetsOverlap(links([], [1]), links([], [1]), pockets), true);
 assert.equal(targetsOverlap(links([], [1]), links([1], []), pockets), true);
 assert.equal(targetsOverlap(links([1], []), links([], [2]), pockets), true);
 assert.equal(targetsOverlap(links([2], []), links([], [1]), pockets), false);
+
+// Another plan's target on the whole PiggyBank counts only money no pocket claims
+const investPlan = { ...plan, allocations: [{ ...plan.allocations[0], name: 'Invest', piggy_bank_ids: [1], pocket_ids: [] }] };
+const ledger = (id, day, amount, type) => ({
+    bank: banks[0], day, amount, transaction: { id, piggy_bank_id: 1, amount, type, date: day, transaction_id: `entry:${id}` },
+});
+const invest = (rows, moved) => computePlanReport(rows, investPlan, 0, '2027-03-31', convertPocketChanges(
+    [pocket(1, 1, 15000, moved)], banks, 'SGD', [])).items[0].cycleActual;
+const salary = ledger(1, '2027-03-01', 6000, 'income');
+assert.equal(invest([salary], []), 6000);
+// 1,000 of the salary goes to the fund, so only 5,000 is saved for investing
+assert.equal(invest([salary], [{ day: '2027-03-02', amount: 1000 }]), 5000);
+// Paying an emergency from the fund does not undo what was saved for investing
+assert.equal(invest([salary, ledger(2, '2027-03-10', -3000, 'expense')], [{ day: '2027-03-10', amount: -3000 }]), 6000);
+// Pockets in other PiggyBanks change nothing
+assert.equal(computePlanReport([salary], investPlan, 0, '2027-03-31',
+    [{ pocketId: 9, piggyBankId: 2, day: '2027-03-02', amount: 500 }]).items[0].cycleActual, 6000);
+
+// Set-aside money stays visible to plans that do not fill it
+const kept = (amount, balance, planned = []) => keptPockets(
+    summarizePocketBanks([pocket(1, 1, amount, [], 15000)], banks, [entry(balance)]), planned).map(item => item.status);
+assert.deepEqual(kept(15000, 20000), ['kept']);
+assert.deepEqual(kept(12000, 20000), ['below']);
+assert.deepEqual(kept(15000, 14000), ['used']);
+assert.deepEqual(kept(15000, 20000, [1]), []);
+assert.deepEqual(kept(0, 20000), []);
+
+// Refill reminder: only after the goal was reached once
+assert.equal(needsRefill(pocket(1, 1, 5000, [{ day: '2027-03-05', amount: 5000 }], 15000)), false);
+assert.equal(needsRefill(pocket(1, 1, 12000, [{ day: '2027-03-05', amount: 15000 }, { day: '2027-06-05', amount: -3000 }], 15000)), true);
+assert.equal(needsRefill(pocket(1, 1, 12000, [{ day: '2027-06-05', amount: -3000 }], 15000)), true);
+assert.equal(needsRefill(pocket(1, 1, 15000, [{ day: '2027-06-05', amount: -3000 }, { day: '2027-07-05', amount: 3000 }], 15000)), false);
+assert.equal(needsRefill(pocket(1, 1, 1000, [{ day: '2027-06-05', amount: -3000 }])), false);
+
+// A plan never asks for more than its target still lacks, and stops once the target is full.
+// Every cycle asks for 4,000 (40% of 10,000).
+const filling = (amount, moved, cycle, today, goal = 10000) => {
+    const own = [pocket(1, 1, amount, moved.map(([day, value]) => ({ day, amount: value })), goal)];
+    const report = computePlanReport([], plan, cycle, today,
+        convertPocketChanges(own, banks, 'SGD', []), convertPocketRooms(own, banks, 'SGD', []));
+    return { ...report.items[0], plannedPct: report.plannedPct, slices: buildPlanPieSlices(plan, 10000, 'monthly', report.items.map(i => i.plannedFraction)) };
+};
+const saved = [['2027-03-05', 4000], ['2027-04-05', 4000]];
+let fund = filling(8000, saved, 2, '2027-05-10');
+assert.deepEqual([fund.available, fund.remaining, fund.status, fund.plannedPct], [2000, 2000, 'pending', 20]);
+assert.equal(fund.slices.find(slice => slice.isUnplanned).amount, 8000);
+fund = filling(10000, [...saved, ['2027-05-05', 2000]], 2, '2027-05-10');
+assert.deepEqual([fund.available, fund.cycleActual, fund.remaining, fund.status], [2000, 2000, 0, 'full']);
+// Later cycles ask for nothing and the share is unplanned
+fund = filling(10000, [...saved, ['2027-05-05', 2000]], 5, '2027-08-10');
+assert.deepEqual([fund.available, fund.remaining, fund.status, fund.plannedPct], [0, 0, 'full', 0]);
+assert.deepEqual(fund.slices.map(slice => slice.name), ['Unplanned']);
+// Using the money brings the normal amount back, not a debt for everything used or for the full months
+const used = [...saved, ['2027-05-05', 2000], ['2027-08-02', -7000]];
+fund = filling(3000, used, 5, '2027-08-10');
+assert.deepEqual([fund.available, fund.cycleActual, fund.carryIn, fund.status, fund.plannedPct], [4000, 0, 0, 'pending', 40]);
+fund = filling(4000, [...used, ['2027-08-20', 1000]], 6, '2027-09-10');
+assert.deepEqual([fund.carryIn, fund.available, fund.remaining, fund.status], [3000, 6000, 6000, 'behind']);
+// The report for an earlier cycle uses what the target held then
+assert.equal(filling(10000, [...saved, ['2027-05-05', 2000]], 1, '2027-08-10').status, 'met');
+// A typo corrected the same day is not saving; before the plan starts a full target is already released
+assert.equal(filling(1000, [['2027-03-05', 5000], ['2027-03-05', -4000]], 0, '2027-03-10').cycleActual, 1000);
+assert.deepEqual([filling(10000, [], -1, '2027-02-10').status, filling(10000, [], -1, '2027-02-10').plannedPct], ['full', 0]);
+assert.equal(filling(9000, [], -1, '2027-02-10').plannedPct, 10);
+// Without a goal nothing is capped
+assert.equal(filling(50000, saved, 2, '2027-05-10', null).available, 4000);
 
 console.log('Savings pocket checks passed');

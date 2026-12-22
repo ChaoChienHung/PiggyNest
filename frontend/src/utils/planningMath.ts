@@ -1,4 +1,4 @@
-import type { PocketChangeEntry } from './pockets.ts';
+import type { PocketChangeEntry, PocketRoom } from './pockets.ts';
 import type { AllocationKind, MonthlyPlan, PlanAllocation, PlanPeriod } from '../types';
 import { isMoneyFlow, type ConvertedEntry } from './ledgerAnalytics.ts';
 
@@ -117,7 +117,9 @@ export type AllocationStatus =
     /** Caps */
     | 'ok' | 'warning' | 'over'
     /** Targets */
-    | 'met' | 'pending' | 'behind';
+    | 'met' | 'pending' | 'behind'
+    /** Every linked savings target holds its full amount, so nothing more is asked. */
+    | 'full';
 
 export interface ItemReport {
     name: string;
@@ -142,6 +144,8 @@ export interface ItemReport {
     available: number;
     /** Cap: spent in the linked categories. Target: how much the linked PiggyBanks' balance, or the linked pockets, changed. */
     cycleActual: number;
+    /** Share of the planned size still needed (0–1); below 1 once the linked savings targets need less than a cycle's amount. */
+    plannedFraction: number;
     /** Cap: available − spent (negative = over). Target: still to save this cycle (≥ 0). */
     remaining: number;
     /** Target: saved beyond everything required so far, which lowers later cycles (≥ 0). Caps: 0. */
@@ -216,8 +220,10 @@ const categoryKey = (category: string | undefined | null) => (category?.trim() |
  * - cap: each cycle adds its budget, spending in the linked categories subtracts, and the
  *   balance (surplus or overspend) carries into the next cycle;
  * - target: each cycle adds its target, the change in the linked PiggyBanks' total balance (everything
- *   in minus everything out) counts as saved, or the pockets' adjustments when it follows savings
+ *   in minus everything out, without money moved into or out of pockets) counts as saved, or the pockets' adjustments when it follows savings
  *   pockets instead, and a shortfall or surplus carries into the next cycle.
+ * - a target whose pockets all have a goal never asks for more than they still lack. Once full it asks for
+ *   nothing; after the money is used it asks for the normal amount again, without a debt for what was used.
  * A percentage item's budget is its share of the income base of the plan cycle its own cycle starts in,
  * converted to the item's period.
  */
@@ -227,6 +233,7 @@ export const computePlanReport = (
     cycleIndex: number,
     today?: string,
     pocketChanges: PocketChangeEntry[] = [],
+    pocketRooms: PocketRoom[] = [],
 ): PlanReport => {
     const { start_date: start, period } = plan;
     const planEnd = cycleStart(start, period, Math.max(0, cycleIndex) + 1);
@@ -275,7 +282,6 @@ export const computePlanReport = (
         const kind: AllocationKind = item.kind ?? 'cap';
         const ownPeriod = itemPeriod(item, plan);
         const sharePct = allocationSharePct(item, plan.manual_income, period);
-        plannedPct += sharePct;
         const currentIndex = cycleIndex >= 0 ? cycleIndexFor(start, ownPeriod, asOf) : -1;
         const count = currentIndex + 1;
 
@@ -304,6 +310,11 @@ export const computePlanReport = (
                 actuals[cycleIndexFor(start, ownPeriod, change.day)] += change.amount;
             }
             const banks = new Set(item.piggy_bank_ids ?? []);
+            // Whole PiggyBanks count only money no pocket claims: filling or using a pocket is not this target's saving.
+            for (const change of pocketChanges) {
+                if (!banks.has(change.piggyBankId) || count <= 0 || change.day < start || change.day > asOf) continue;
+                actuals[cycleIndexFor(start, ownPeriod, change.day)] -= change.amount;
+            }
             for (const entry of counted) {
                 if (!banks.has(entry.transaction.piggy_bank_id)) continue;
                 // Moving money between the item's own PiggyBanks saves nothing, even across currencies.
@@ -316,6 +327,26 @@ export const computePlanReport = (
             }
         }
 
+        // What the linked pockets lacked at the end of `day`, or null when the item has no upper limit.
+        const pocketIds = item.pocket_ids ?? [];
+        const rooms = pocketIds.map(id => pocketRooms.find(room => room.pocketId === id));
+        const limited = kind === 'target' && pocketIds.length > 0 && (item.piggy_bank_ids ?? []).length === 0
+            && rooms.every(room => room !== undefined);
+        const roomAfter = (day: string) => rooms.reduce((sum, room) => sum + Math.max(0, pocketChanges.reduce(
+            (missing, change) => (change.pocketId === room?.pocketId && change.day > day ? missing + change.amount : missing),
+            room?.missing ?? 0,
+        )), 0);
+        if (limited) {
+            // Using the money for its purpose is not un-saving, so only days that added money count.
+            const byDay = new Map<string, number>();
+            for (const change of pocketChanges) {
+                if (!pocketIds.includes(change.pocketId) || count <= 0 || change.day < start || change.day > asOf) continue;
+                byDay.set(change.day, (byDay.get(change.day) ?? 0) + change.amount);
+            }
+            actuals.fill(0);
+            for (const [day, amount] of byDay) actuals[cycleIndexFor(start, ownPeriod, day)] += Math.max(0, amount);
+        }
+
         const cumulativeBudget = budgets.reduce((sum, value) => sum + value, 0);
         const cumulativeActual = actuals.reduce((sum, value) => sum + value, 0);
         const cycleBudget = count > 0 ? budgets[count - 1] : 0;
@@ -326,11 +357,32 @@ export const computePlanReport = (
         let remaining: number;
         let ahead = 0;
         let status: AllocationStatus;
+        let plannedFraction = 1;
         if (kind === 'cap') {
             carryIn = (cumulativeBudget - cycleBudget) - (cumulativeActual - cycleActual);
             available = carryIn + cycleBudget;
             remaining = available - cycleActual;
             status = count > 0 ? capStatus(available, cycleActual) : 'ok';
+        } else if (limited) {
+            let carry = 0;
+            carryIn = 0;
+            let room = roomAfter(asOf);
+            for (let k = 0; k < count; k += 1) {
+                carryIn = carry;
+                room = roomAfter(k === count - 1 ? asOf : addDays(cycleStart(start, ownPeriod, k + 1), -1));
+                carry = room <= 0.005 ? 0 : Math.min(room, carry + budgets[k] - actuals[k]);
+            }
+            const lacking = room + cycleActual;
+            available = Math.min(lacking, Math.max(0, carryIn + cycleBudget));
+            const balance = carryIn + cycleBudget - cycleActual;
+            remaining = Math.min(room, Math.max(0, balance));
+            ahead = Math.max(0, -balance);
+            const full = room <= 0.005;
+            status = full ? 'full' : count <= 0 ? 'pending' : remaining <= 0.005 ? 'met' : carryIn > 0.005 ? 'behind' : 'pending';
+            // Before the plan runs there is no cycle income yet; use the expected income instead.
+            const size = count > 0 ? cycleBudget : item.amount
+                ?? (convertPeriodAmount(plan.manual_income ?? 0, period, ownPeriod) * sharePct) / 100;
+            plannedFraction = size > 0 ? Math.min(1, lacking / size) : full ? 0 : 1;
         } else {
             carryIn = (cumulativeBudget - cycleBudget) - (cumulativeActual - cycleActual);
             available = Math.max(0, carryIn + cycleBudget);
@@ -341,6 +393,7 @@ export const computePlanReport = (
             status = count <= 0 ? 'pending' : balance <= 0.005 ? 'met' : carryIn > 0.005 ? 'behind' : 'pending';
         }
 
+        plannedPct += sharePct * plannedFraction;
         const ownStart = cycleStart(start, ownPeriod, Math.max(0, currentIndex));
         return {
             name: item.name,
@@ -357,6 +410,7 @@ export const computePlanReport = (
             carryIn: round2(carryIn),
             available: round2(available),
             cycleActual: round2(cycleActual),
+            plannedFraction,
             remaining: round2(remaining),
             ahead: round2(ahead),
             cumulativeBudget: round2(cumulativeBudget),
@@ -436,15 +490,18 @@ export const buildPlanPieSlices = (
     plan: MonthlyPlan,
     incomeBase: number,
     displayPeriod: PlanPeriod,
+    /** From the report, in plan order: full or nearly full targets take a smaller slice or none. */
+    plannedFractions: number[] = [],
 ): PlanPieSlice[] => {
     const slices: PlanPieSlice[] = [];
     let totalPct = 0;
     plan.allocations.forEach((item, index) => {
-        const sharePct = allocationSharePct(item, plan.manual_income, plan.period);
+        const fraction = plannedFractions[index] ?? 1;
+        const sharePct = allocationSharePct(item, plan.manual_income, plan.period) * fraction;
         if (sharePct <= 0) return;
         totalPct += sharePct;
         const perPlanPeriod = item.amount != null
-            ? convertPeriodAmount(item.amount, itemPeriod(item, plan), plan.period)
+            ? convertPeriodAmount(item.amount, itemPeriod(item, plan), plan.period) * fraction
             : (incomeBase * sharePct) / 100;
         slices.push({
             key: `item-${index}`,

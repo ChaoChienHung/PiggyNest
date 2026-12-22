@@ -1,4 +1,6 @@
-from sqlalchemy import Boolean, ForeignKey, Integer, String, UniqueConstraint
+from typing import Optional
+
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -14,6 +16,7 @@ class PiggyBank(Base):
         name (str): The display name of the PiggyBank.
         currency (str): The currency identifier (default 'USD').
         is_pinned (bool): Whether this PiggyBank is pinned to the front of lists.
+        target_minor (int | None): Unused. Targets are savings pockets; kept because it may hold entered values.
     """
     __tablename__ = "piggy_banks"
 
@@ -22,6 +25,7 @@ class PiggyBank(Base):
     name: Mapped[str] = mapped_column(String(50), nullable=False)
     currency: Mapped[str] = mapped_column(String(10), nullable=False, default="USD")
     is_pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    target_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("user_id", "name", name="uq_user_piggy_bank"),

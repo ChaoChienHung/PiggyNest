@@ -4,7 +4,7 @@ The **Financial Planning** feature (formerly Budget Planning; API paths and tabl
 
 ## Data model
 
-Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revisions `0004`–`0007` and `0011_savings_pockets`):
+Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revisions `0004`–`0007` , `0011_savings_pockets`, and `0012_piggy_bank_target`):
 
 | Table | Field | Meaning |
 | --- | --- | --- |
@@ -20,9 +20,10 @@ Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revisio
 | | `percentage` **or** `amount_minor` | Exactly one is set: a share of income, or a fixed amount per item cycle. |
 | | `categories_json` | Caps only: the spending categories that count against the item (each category belongs to at most one cap). |
 | | `piggy_bank_ids_json` | Targets only: the PiggyBanks whose balance the item grows. Each PiggyBank belongs to at most one target. Deleted PiggyBanks drop out of the list. |
-| | `pocket_ids_json` | Targets only, instead of PiggyBanks: the savings pockets the item fills. A target sets exactly one of the two lists. |
+| | `pocket_ids_json` | Targets only, instead of PiggyBanks: the savings targets (pockets) the item fills. A target sets exactly one of the two lists. |
+| `piggy_banks` | `target_minor` | Unused and not exposed. An unreleased version set a target for a whole PiggyBank; the column stays because it may hold entered values. |
 | `savings_pockets` | `piggy_bank_id`, `name` | One purpose inside one PiggyBank; names are unique per PiggyBank (ignoring case). Deleted with its PiggyBank. |
-| | `initial_minor`, `goal_minor` | Starting amount and optional goal, in the PiggyBank's currency. |
+| | `initial_minor`, `goal_minor` | Starting amount and target, in the PiggyBank's currency. The API accepts no target; the form requires one. |
 | `pocket_changes` | `day`, `amount_minor` | Net adjustment on one day (one row per pocket and day). A pocket holds its starting amount plus all its changes. |
 
 A fixed amount requires `income_mode = manual`; its share is the amount converted to the plan period divided by the expected income. The total share of all items, caps and targets, cannot exceed 100%; the rest is **Unplanned**.
@@ -48,18 +49,27 @@ Every cycle of a cap adds its budget and subtracts spending in its linked catego
 
 ## Targets: saving
 
-PiggyBanks record where money really is, so a target never asks for a transfer just to be counted. **Saved** is the change in the total balance of its PiggyBanks during the cycle: every entry in minus every entry out, whatever its type. Transfers between its own PiggyBanks count for nothing, including the currency difference. The figure therefore peaks after payday and is final only when the cycle ends. Two purposes kept in the same accounts cannot be told apart this way; use [savings pockets](#savings-pockets) for that. Like a cap's balance, the difference carries both ways: a shortfall is added to the next cycle's target and extra savings are deducted from it (never below 0; the rest keeps carrying and shows as **ahead**). Status: **Met** when nothing is left to save this cycle, **Behind** while a shortfall from earlier cycles remains, otherwise **In progress**.
+PiggyBanks record where money really is, so a target never asks for a transfer just to be counted. **Saved** is the change in the total balance of its PiggyBanks during the cycle: every entry in minus every entry out, whatever its type, without money moved into or out of savings pockets in those PiggyBanks. Filling a pocket is therefore not another target's saving, and paying from a pocket does not undo it. Transfers between its own PiggyBanks count for nothing, including the currency difference. The figure therefore peaks after payday and is final only when the cycle ends. Two purposes kept in the same accounts cannot be told apart this way; use [savings targets](#savings-targets) for that. Like a cap's balance, the difference carries both ways: a shortfall is added to the next cycle's target and extra savings are deducted from it (never below 0; the rest keeps carrying and shows as **ahead**). Status: **Met** when nothing is left to save this cycle, **Behind** while a shortfall from earlier cycles remains, otherwise **In progress**.
 
-## Savings pockets
+## Savings targets
 
-Optional, and shown only on the Financial Planning page once a plan exists. A pocket says how much of a PiggyBank's balance is for one purpose ("12,000 of this account is the emergency fund"). It is a label with a number, never an account:
+A savings target is money in one PiggyBank kept for **one purpose**: a name, what is saved now, and the amount to reach ("12,000 of 15,000 for the emergency fund"). The code, API, and tables call it a *pocket*. A PiggyBank can have any number of them, managed in the **Targets** section of its own page or of Financial Planning (once a plan exists); both show the same data. It is a label with a number, never an account:
 
-- Pockets never create or change transactions, and no entry form asks about them, so a PiggyBank always matches the real account.
-- **Unassigned** = PiggyBank balance − all its pockets, always calculated. Every entry only moves unassigned. When it goes below zero the page warns that savings have been used; the user decides which pocket to lower.
-- The user edits a pocket's current amount; the API stores the difference on the user's local day. The amount given at creation is money already there, so it is not a change.
-- A target that follows pockets counts **Saved** as their changes during the cycle, converted to the display currency at the current rate. Entries in the PiggyBank do not affect it.
-- Within one plan no money counts twice: a pocket belongs to at most one target, and not alongside another target that counts its whole PiggyBank. Different pockets of one PiggyBank may belong to different targets.
-- When a pocket followed by the enabled plan reaches its goal, the page says so and suggests enabling the next plan. Nothing switches by itself.
+- Targets never create or change transactions, and no entry form asks about them, so a PiggyBank always matches the real account.
+- **Unassigned** = PiggyBank balance − all its targets' saved amounts, always calculated. Every entry only moves unassigned. When it goes below zero the page warns that savings have been used; the user decides which target to lower.
+- The user edits the saved amount; the API stores the difference on the user's local day. The amount given at creation is money already there, so it is not a change.
+- Within one plan no money counts twice: a savings target belongs to at most one item, and not alongside another item that counts its whole PiggyBank. Different targets of one PiggyBank may belong to different items.
+
+### Plans fill them
+
+A savings target belongs to the money, not to a plan, so it stays whichever plan is enabled. A plan item only says how much to add per cycle, and follows what its targets still lack:
+
+- **Saved** is what was added to them during the cycle, converted to the display currency at the current rate. Changes on one day are netted first; a day that took money out counts as 0, because using the money for its purpose is not un-saving.
+- **Need** is never more than they still lack. Once all are full the item is **Full**, asks for nothing, and its share moves to **Unplanned** in the shares and pie; a nearly full one takes a smaller share. The saved plan is not edited.
+- Once the money is used, the item asks for its normal amount again. Full cycles and the amount used leave no debt; ordinary shortfalls still carry, up to what is lacking.
+- Items that follow whole PiggyBanks, or a target without an amount, have no upper limit.
+- When the enabled plan has filled a target, the page says so. No plan is switched automatically.
+- Targets the viewed plan does not fill are shown among its items as set aside (**Kept**, **Below target**, or **Used** when the PiggyBank holds less than its targets). One that was full and dropped below asks to be refilled, naming the plan that fills it.
 
 API: `GET`/`POST /api/v1/planning/pockets`, `PUT`/`DELETE /api/v1/planning/pockets/{id}`.
 
@@ -82,4 +92,4 @@ The pie chart shows **planned** shares only (actual spending charts live in Grap
 ## Implementation and tests
 
 - Backend: `backend/app/schemas/planning.py` (validation), `backend/app/api/v1/planning.py`; `backend/app/schemas/pocket.py`, `backend/app/api/v1/pockets.py`; tests in `backend/tests/test_planning_and_notes.py`, `backend/tests/test_savings_pockets.py`, and `backend/tests/test_migrations.py`.
-- Frontend: `frontend/src/utils/planningMath.ts` (cycles, rollover report, pie slices, conversion), `frontend/src/pages/Planning.tsx`, `frontend/src/components/PlanEditorDialog.tsx` (create/edit dialog; items are one-line rows with one open at a time, a failed save opens the row that needs fixing, and the planned total stays in the footer), `frontend/src/components/PlanBudgetReport.tsx`, `frontend/src/components/PlanAllocationPie.tsx`, `frontend/src/components/SavingsPockets.tsx`, `frontend/src/utils/pockets.ts`; tests in `frontend/tests/planningMath.test.mjs` and `frontend/tests/pockets.test.mjs`.
+- Frontend: `frontend/src/utils/planningMath.ts` (cycles, rollover report, pie slices, conversion), `frontend/src/pages/Planning.tsx`, `frontend/src/components/PlanEditorDialog.tsx` (create/edit dialog; items are one-line rows with one open at a time, a failed save opens the row that needs fixing, and the planned total stays in the footer), `frontend/src/components/PlanBudgetReport.tsx`, `frontend/src/components/PlanAllocationPie.tsx`, `frontend/src/components/SavingsTargets.tsx`, `frontend/src/components/TargetProgress.tsx`, `frontend/src/utils/pockets.ts`; tests in `frontend/tests/planningMath.test.mjs` and `frontend/tests/pockets.test.mjs`.

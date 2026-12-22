@@ -2,10 +2,12 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { piggybanksApi } from '../api/piggybanks';
 import { transactionsApi } from '../api/transactions';
+import { pocketsApi } from '../api/pockets';
+import { SavingsTargets } from '../components/SavingsTargets';
 import { categoriesApi } from '../api/categories';
 import { pendingApi } from '../api/pending';
 import { recurringApi } from '../api/recurring';
-import type { Transaction, PiggyBank, Balance, Category, RecurrenceFrequency } from '../types';
+import type { Transaction, PiggyBank, Balance, Category, RecurrenceFrequency, SavingsPocket } from '../types';
 import { ArrowLeft, ArrowUpRight, ArrowDownRight, ArrowRight, Plus, Pencil, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
 import { ConfirmModal, type ModalVariant } from '../components/ConfirmModal';
 import { FloatingTools } from '../components/FloatingTools';
@@ -49,6 +51,7 @@ export const PiggyBankView = () => {
     const { id } = useParams<{ id: string }>();
     const [bank, setBank] = useState<PiggyBank | null>(null);
     const [balance, setBalance] = useState<Balance | null>(null);
+    const [pockets, setPockets] = useState<SavingsPocket[]>([]);
     const [transactions, setTransactions] = useState<Transaction[]>([]);
 
     // For transfer form
@@ -161,6 +164,8 @@ export const PiggyBankView = () => {
 
             const cats = await categoriesApi.list();
             setCategories(cats);
+
+            setPockets(await pocketsApi.list());
         } catch (err) {
             console.error("Failed to load info", err);
         } finally {
@@ -1037,6 +1042,15 @@ export const PiggyBankView = () => {
                     </div>
                 </div>
             </div>
+
+            <SavingsTargets
+                pockets={pockets}
+                banks={[bank]}
+                entries={transactions.map(transaction => ({ bank, transaction }))}
+                hidden={false}
+                onChange={setPockets}
+                single
+            />
 
             <div className="transaction-section-header flex justify-between items-center mb-6">
                 <h2 className="transactions-section-title">Transactions</h2>

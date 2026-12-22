@@ -10,14 +10,17 @@ import { formatMoney } from '../utils/money';
 import { bankBalance, summarizePocketBanks } from '../utils/pockets';
 import { ConfirmModal } from './ConfirmModal';
 import { PlanEditorDialog } from './PlanEditorDialog';
+import { TargetProgress } from './TargetProgress';
 import { ThemedSelect } from './ThemedSelect';
 
-interface SavingsPocketsProps {
+interface SavingsTargetsProps {
     pockets: SavingsPocket[];
     banks: PiggyBank[];
     entries: LedgerEntry[];
     hidden: boolean;
     onChange: (pockets: SavingsPocket[]) => void;
+    /** On a PiggyBank's own page: only its targets, without repeating its name and balance. */
+    single?: boolean;
 }
 
 interface Draft {
@@ -29,10 +32,11 @@ interface Draft {
 }
 
 /**
- * Names what parts of a PiggyBank's balance are for. Pockets never create transactions, so the
- * PiggyBank keeps matching the real account; whatever no pocket claims shows as unassigned.
+ * Savings targets, called pockets in the code and API: money in a PiggyBank kept for one purpose.
+ * They belong to the money, not to a plan, so they stay whichever plan is enabled; plans only fill them.
+ * They never create transactions, so the PiggyBank keeps matching the real account.
  */
-export const SavingsPockets = ({ pockets, banks, entries, hidden, onChange }: SavingsPocketsProps) => {
+export const SavingsTargets = ({ pockets, banks, entries, hidden, onChange, single = false }: SavingsTargetsProps) => {
     const [draft, setDraft] = useState<Draft | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<SavingsPocket | null>(null);
     const [busy, setBusy] = useState(false);
@@ -87,7 +91,7 @@ export const SavingsPockets = ({ pockets, banks, entries, hidden, onChange }: Sa
             }
             setDraft(null);
         } catch (err) {
-            setError(getApiError(err, 'Could not save the pocket.'));
+            setError(getApiError(err, 'Could not save the target.'));
         } finally {
             setBusy(false);
         }
@@ -102,7 +106,7 @@ export const SavingsPockets = ({ pockets, banks, entries, hidden, onChange }: Sa
             onChange(pockets.filter(item => item.id !== target.id));
             setDraft(null);
         } catch (err) {
-            setError(getApiError(err, 'Could not delete the pocket.'));
+            setError(getApiError(err, 'Could not delete the target.'));
         }
     };
 
@@ -110,15 +114,13 @@ export const SavingsPockets = ({ pockets, banks, entries, hidden, onChange }: Sa
         <section className="glass-panel savings-pockets mb-8" aria-labelledby="savings-pockets-title">
             <div className="savings-pockets-header">
                 <div>
-                    <h2 id="savings-pockets-title" className="text-xl font-bold">Savings Pockets</h2>
+                    <h2 id="savings-pockets-title" className="text-xl font-bold">Targets</h2>
                     <p className="text-sm text-text-secondary">
-                        {pockets.length === 0
-                            ? 'Optional: when one PiggyBank holds savings for different purposes, note how much is for each.'
-                            : 'What each part of a PiggyBank is for. Pockets never add transactions.'}
+                        Money kept for one purpose each. Targets stay whichever plan is enabled, and a full one is no longer asked for.
                     </p>
                 </div>
                 <button type="button" className="btn btn-secondary" disabled={banks.length === 0} onClick={() => startNew()}>
-                    <Plus size={16} aria-hidden="true" /> New Pocket
+                    <Plus size={16} aria-hidden="true" /> New Target
                 </button>
             </div>
 
@@ -126,54 +128,43 @@ export const SavingsPockets = ({ pockets, banks, entries, hidden, onChange }: Sa
                 <div className="savings-pockets-grid">
                     {groups.map(({ bank, balance, pockets: own, unassigned }) => (
                         <div key={bank.id} className="savings-pocket-bank">
-                            <div className="savings-pocket-row">
-                                <h3 className="font-semibold">{bank.name}</h3>
-                                <strong>{money(balance, bank.currency)}</strong>
-                            </div>
+                            {!single && (
+                                <div className="savings-pocket-row">
+                                    <h3 className="font-semibold">{bank.name}</h3>
+                                    <strong>{money(balance, bank.currency)}</strong>
+                                </div>
+                            )}
                             <ul>
-                                {own.map(pocket => {
-                                    const reached = pocket.goal != null && pocket.amount >= pocket.goal;
-                                    return (
-                                        <li key={pocket.id}>
-                                            <div className="savings-pocket-row">
-                                                <span className="savings-pocket-name">{pocket.name}</span>
-                                                <span className="savings-pocket-amount">
-                                                    {money(pocket.amount, bank.currency)}
-                                                    <button
-                                                        type="button"
-                                                        className="btn btn-secondary savings-pocket-edit"
-                                                        aria-label={`Edit ${pocket.name}`}
-                                                        title={`Edit ${pocket.name}`}
-                                                        onClick={() => startEdit(pocket)}
-                                                    >
-                                                        <Pencil size={14} aria-hidden="true" />
-                                                    </button>
-                                                </span>
-                                            </div>
-                                            {pocket.goal != null && (
-                                                <>
-                                                    <div className="planning-progress-track" aria-hidden="true">
-                                                        <div
-                                                            className={`planning-progress-fill ${reached ? 'is-met' : 'is-pending'}`}
-                                                            style={{ width: `${Math.min(100, (pocket.amount / pocket.goal) * 100)}%` }}
-                                                        />
-                                                    </div>
-                                                    <span className="text-xs text-muted">
-                                                        {reached ? 'Goal reached' : 'Goal'}: {money(pocket.goal, bank.currency)}
-                                                    </span>
-                                                </>
-                                            )}
-                                        </li>
-                                    );
-                                })}
+                                {own.map(pocket => (
+                                    <li key={pocket.id}>
+                                        <div className="savings-pocket-row">
+                                            <span className="savings-pocket-name">{pocket.name}</span>
+                                            <span className="savings-pocket-amount">
+                                                {money(pocket.amount, bank.currency)}
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-secondary savings-pocket-edit"
+                                                    aria-label={`Edit ${pocket.name}`}
+                                                    title={`Edit ${pocket.name}`}
+                                                    onClick={() => startEdit(pocket)}
+                                                >
+                                                    <Pencil size={14} aria-hidden="true" />
+                                                </button>
+                                            </span>
+                                        </div>
+                                        {pocket.goal != null && (
+                                            <TargetProgress saved={pocket.amount} target={pocket.goal} currency={bank.currency} hidden={hidden} />
+                                        )}
+                                    </li>
+                                ))}
                             </ul>
                             <div className="savings-pocket-row savings-pocket-rest">
-                                <span className="text-sm text-text-secondary">Unassigned</span>
+                                <span className="savings-pocket-name">Unassigned</span>
                                 <strong className={unassigned < 0 ? 'text-danger' : ''}>{money(unassigned, bank.currency)}</strong>
                             </div>
                             {unassigned < 0 && (
                                 <p className="text-sm text-danger" role="alert">
-                                    Your pockets hold {money(-unassigned, bank.currency)} more than this PiggyBank has, so savings have been used. Lower a pocket, or top the PiggyBank up.
+                                    Your targets hold {money(-unassigned, bank.currency)} more than this PiggyBank has, so savings have been used. Lower a target's saved amount, or top the PiggyBank up.
                                 </p>
                             )}
                         </div>
@@ -183,7 +174,7 @@ export const SavingsPockets = ({ pockets, banks, entries, hidden, onChange }: Sa
 
             {draft && draftBank && (
                 <PlanEditorDialog
-                    title={draft.pocket ? `Edit ${draft.pocket.name}` : 'New Savings Pocket'}
+                    title={draft.pocket ? `Edit ${draft.pocket.name}` : 'New Target'}
                     snapshot={JSON.stringify([draft.bankId, draft.name, draft.amount, draft.goal])}
                     busy={busy}
                     error={error}
@@ -204,6 +195,18 @@ export const SavingsPockets = ({ pockets, banks, entries, hidden, onChange }: Sa
                     )}
                 >
                     <form id="savings-pocket-form" className="savings-pocket-form" onSubmit={save}>
+                        {!single && (
+                            <div className="planning-field">
+                                <label htmlFor="pocket-bank" className="text-sm">PiggyBank</label>
+                                <ThemedSelect
+                                    id="pocket-bank"
+                                    value={String(draft.bankId)}
+                                    disabled={draft.pocket !== null}
+                                    options={banks.map(bank => ({ value: String(bank.id), label: bank.name }))}
+                                    onChange={value => setDraft({ ...draft, bankId: Number(value) })}
+                                />
+                            </div>
+                        )}
                         <div className="planning-field">
                             <label htmlFor="pocket-name" className="text-sm">Name</label>
                             <input
@@ -217,17 +220,7 @@ export const SavingsPockets = ({ pockets, banks, entries, hidden, onChange }: Sa
                             />
                         </div>
                         <div className="planning-field">
-                            <label htmlFor="pocket-bank" className="text-sm">PiggyBank</label>
-                            <ThemedSelect
-                                id="pocket-bank"
-                                value={String(draft.bankId)}
-                                disabled={draft.pocket !== null}
-                                options={banks.map(bank => ({ value: String(bank.id), label: bank.name }))}
-                                onChange={value => setDraft({ ...draft, bankId: Number(value) })}
-                            />
-                        </div>
-                        <div className="planning-field">
-                            <label htmlFor="pocket-amount" className="text-sm">Set aside now ({draftBank.currency})</label>
+                            <label htmlFor="pocket-amount" className="text-sm">Saved now ({draftBank.currency})</label>
                             <input
                                 id="pocket-amount"
                                 type="number"
@@ -240,7 +233,7 @@ export const SavingsPockets = ({ pockets, banks, entries, hidden, onChange }: Sa
                             />
                         </div>
                         <div className="planning-field">
-                            <label htmlFor="pocket-goal" className="text-sm">Goal ({draftBank.currency}, optional)</label>
+                            <label htmlFor="pocket-goal" className="text-sm">Target ({draftBank.currency})</label>
                             <input
                                 id="pocket-goal"
                                 type="number"
@@ -249,6 +242,7 @@ export const SavingsPockets = ({ pockets, banks, entries, hidden, onChange }: Sa
                                 className="input-field"
                                 value={draft.goal}
                                 placeholder="15000"
+                                required
                                 onChange={event => setDraft({ ...draft, goal: event.target.value })}
                             />
                         </div>
@@ -258,8 +252,8 @@ export const SavingsPockets = ({ pockets, banks, entries, hidden, onChange }: Sa
                         </p>
                         <p className="text-sm text-muted">
                             {draft.pocket
-                                ? 'A target that follows this pocket counts the difference as saved today.'
-                                : 'This starting amount is money you already had, so targets do not count it as newly saved.'}
+                                ? 'A plan that fills this target counts the difference as saved today.'
+                                : 'This starting amount is money you already had, so plans do not count it as newly saved.'}
                         </p>
                     </form>
                 </PlanEditorDialog>
@@ -269,8 +263,8 @@ export const SavingsPockets = ({ pockets, banks, entries, hidden, onChange }: Sa
             {createPortal(
                 <ConfirmModal
                     isOpen={deleteTarget !== null}
-                    title="Delete Pocket"
-                    message={deleteTarget ? `Delete "${deleteTarget.name}"? Its money stays in the PiggyBank as unassigned, and targets stop following it.` : ''}
+                    title="Delete Target"
+                    message={deleteTarget ? `Delete "${deleteTarget.name}"? Its money stays in the PiggyBank as unassigned, and plans stop filling it.` : ''}
                     variant="danger"
                     confirmText="Delete"
                     onConfirm={() => void remove()}
