@@ -45,4 +45,4 @@ The pie chart shows **planned** shares only (actual spending charts live in Grap
 ## Implementation and tests
 
 - Backend: `backend/app/schemas/planning.py` (validation), `backend/app/api/v1/planning.py`; tests in `backend/tests/test_planning_and_notes.py` and `backend/tests/test_migrations.py`.
-- Frontend: `frontend/src/utils/planningMath.ts` (cycles, rollover report, pie slices, conversion), `frontend/src/pages/Planning.tsx`, `frontend/src/components/PlanBudgetReport.tsx`, `frontend/src/components/PlanAllocationPie.tsx`; tests in `frontend/tests/planningMath.test.mjs`.
+- Frontend: `frontend/src/utils/planningMath.ts` (cycles, rollover report, pie slices, conversion), `frontend/src/pages/Planning.tsx`, `frontend/src/components/PlanEditorDialog.tsx` (create/edit dialog), `frontend/src/components/PlanBudgetReport.tsx`, `frontend/src/components/PlanAllocationPie.tsx`; tests in `frontend/tests/planningMath.test.mjs`.

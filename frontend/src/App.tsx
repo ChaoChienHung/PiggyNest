@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-route
 import { AuthProvider } from './context/AuthContext';
 import { RateProvider } from './context/RateProvider';
 import { ThemeProvider } from './context/ThemeContext';
+import { NotesLayout } from './components/NotesLayout';
 import { ProtectedRoute } from './components/ProtectedRoute';
 
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
@@ -43,13 +44,15 @@ function App() {
 
                 {/* Protected Routes */}
                 <Route element={<ProtectedRoute />}>
-                  <Route path="/" element={<Dashboard />} />
-                  <Route path="/piggybanks/:id" element={<PiggyBankView />} />
-                  <Route path="/settings" element={<SettingsRoute />} />
-                  <Route path="/reports" element={<Reports />} />
-                  <Route path="/analysis" element={<Analysis />} />
-                  <Route path="/planning" element={<Planning />} />
-                  <Route path="/notes" element={<FinanceNotes />} />
+                  <Route element={<NotesLayout />}>
+                    <Route path="/" element={<Dashboard />} />
+                    <Route path="/piggybanks/:id" element={<PiggyBankView />} />
+                    <Route path="/settings" element={<SettingsRoute />} />
+                    <Route path="/reports" element={<Reports />} />
+                    <Route path="/analysis" element={<Analysis />} />
+                    <Route path="/planning" element={<Planning />} />
+                    <Route path="/notes" element={<FinanceNotes />} />
+                  </Route>
                 </Route>
 
                 {/* Fallback */}

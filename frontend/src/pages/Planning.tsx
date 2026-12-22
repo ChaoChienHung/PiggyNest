@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, NotebookPen, Pencil, Plus, Power, Sparkles, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, NotebookPen, Pencil, Plus, Power, Sparkles, Target, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
+import { useNotes } from '../context/notes-context';
 import { useRates } from '../context/useRates';
 import { useLedgerEntries } from '../context/useLedgerEntries';
 import { authApi } from '../api/auth';
@@ -29,6 +30,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { DateTextField } from '../components/DateTextField';
 import { FloatingTools } from '../components/FloatingTools';
+import { PlanEditorDialog } from '../components/PlanEditorDialog';
 import { PlanAllocationPie } from '../components/PlanAllocationPie';
 import { PlanBudgetReport } from '../components/PlanBudgetReport';
 
@@ -97,6 +99,7 @@ export const Planning = () => {
     const { rates, isLoading: ratesLoading } = useRates();
     const { banks, entries, loading: ledgerLoading, error: ledgerError } = useLedgerEntries();
 
+    const { openDialog } = useNotes();
     const [plans, setPlans] = useState<MonthlyPlan[]>([]);
     const [selectedPlanId, setSelectedPlanId] = useState<number | 'new' | null>(null);
     const [planLoading, setPlanLoading] = useState(true);
@@ -155,14 +158,14 @@ export const Planning = () => {
         setSaveMessage('');
     };
 
-    const startNewPlan = (existingCount = plans.length, activateByDefault = activePlan === null) => {
+    const startNewPlan = (existingCount = plans.length, activateByDefault = activePlan === null, openEditor = true) => {
         const blank = makeDefaultNewPlan(existingCount + 1);
         setSelectedPlanId('new');
         setPieBasis(blank.period);
         setSelectedCycle(null);
         syncDraftFromPlan(blank);
         setDraftActivateOnCreate(activateByDefault);
-        setEditing(true);
+        setEditing(openEditor);
         setSaveError('');
         setSaveMessage('');
     };
@@ -180,7 +183,7 @@ export const Planning = () => {
                     const initial = loadedPlans.find(item => item.is_active) ?? loadedPlans[0];
                     selectSavedPlan(initial);
                 } else {
-                    startNewPlan(0, true);
+                    startNewPlan(0, true, false);
                 }
             })
             .catch(err => {
@@ -274,7 +277,7 @@ export const Planning = () => {
                 const next = remaining.find(item => item.is_active) ?? remaining[0];
                 selectSavedPlan(next);
             } else {
-                startNewPlan(0, true);
+                startNewPlan(0, true, false);
             }
             setSaveMessage(`Deleted "${targetName}".`);
         } catch (err) {
@@ -513,6 +516,13 @@ export const Planning = () => {
         }
     };
 
+    const closeEditor = () => {
+        setSaveError('');
+        setEditing(false);
+        if (selectedPlan) syncDraftFromPlan(selectedPlan);
+        else if (plans.length > 0) selectSavedPlan(activePlan ?? plans[0]);
+    };
+
     const notStarted = plan.exists && cycle < 0;
 
     return (
@@ -559,9 +569,9 @@ export const Planning = () => {
                         }}
                         options={displayCurrencyOptions(banks.map(bank => bank.currency), displayCurrency)}
                     />
-                    <Link to="/notes" className="btn btn-secondary">
+                    <button type="button" className="btn btn-secondary" onClick={openDialog}>
                         <NotebookPen size={16} aria-hidden="true" /> Finance Notes
-                    </Link>
+                    </button>
                 </div>
             </header>
 
@@ -571,6 +581,19 @@ export const Planning = () => {
                 <p className="text-danger" role="alert">{planError || ledgerError}</p>
             ) : (
                 <>
+                    {plans.length === 0 && (
+                        <section className="glass-panel planning-empty-state mb-6" aria-label="No saved plans">
+                            <Target size={36} className="text-accent-primary" aria-hidden="true" />
+                            <h2 className="text-xl font-bold">Create your first budget plan</h2>
+                            <p className="text-text-secondary">
+                                Cap what you spend and set what you save as shares of your income.
+                            </p>
+                            <button type="button" className="btn btn-primary" onClick={() => startNewPlan(0, true)}>
+                                <Plus size={16} aria-hidden="true" /> New Plan
+                            </button>
+                        </section>
+                    )}
+
                     {plans.length > 0 && (
                         <section className="glass-panel planning-switcher-bar mb-6" aria-label="Saved budget plans">
                             <div className="planning-switcher-top">
@@ -652,20 +675,18 @@ export const Planning = () => {
                                             ? 'Disable'
                                             : 'Enable'}
                                 </button>
-                                {!editing && (
-                                    <button
-                                        type="button"
-                                        className="btn btn-secondary"
-                                        onClick={() => {
-                                            syncDraftFromPlan(selectedPlan);
-                                            setSaveError('');
-                                            setSaveMessage('');
-                                            setEditing(true);
-                                        }}
-                                    >
-                                        <Pencil size={16} aria-hidden="true" /> Edit Plan
-                                    </button>
-                                )}
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    onClick={() => {
+                                        syncDraftFromPlan(selectedPlan);
+                                        setSaveError('');
+                                        setSaveMessage('');
+                                        setEditing(true);
+                                    }}
+                                >
+                                    <Pencil size={16} aria-hidden="true" /> Edit Plan
+                                </button>
                                 <button
                                     type="button"
                                     className="btn btn-secondary"
@@ -679,7 +700,7 @@ export const Planning = () => {
                         </section>
                     )}
 
-                    {selectedPlan && !selectedPlan.is_active && !editing && (
+                    {selectedPlan && !selectedPlan.is_active && (
                         <div className="glass-panel planning-status-banner mb-6" role="status">
                             <p className="text-sm text-text-secondary">
                                 {activePlan
@@ -763,7 +784,7 @@ export const Planning = () => {
                                 <h2 className="text-xl font-bold">This Cycle</h2>
                             </div>
 
-                            {report.items.length === 0 && !editing ? (
+                            {report.items.length === 0 ? (
                                 <div className="glass-panel p-6 mb-8">
                                     <p className="text-text-secondary">
                                         No plan items yet. Click Edit Plan to add caps and targets.
@@ -865,26 +886,31 @@ export const Planning = () => {
                     )}
 
                     {editing && (
-                        <section className="glass-panel p-8 mb-8 planning-editor-card" aria-label="Configure plan">
+                        <PlanEditorDialog
+                            title={selectedPlanId === 'new' ? 'Create New Plan' : `Edit ${selectedPlan?.name ?? 'Plan'}`}
+                            snapshot={JSON.stringify([
+                                nameInput, periodInput, startDateText, incomeMode, manualIncomeInput,
+                                draftActivateOnCreate, draftAllocations,
+                            ])}
+                            busy={saving}
+                            error={saveError}
+                            formId="plan-editor-form"
+                            submitLabel={saving ? 'Saving...' : selectedPlanId === 'new' ? 'Create Plan' : 'Save Plan'}
+                            submitDisabled={saving || draftTotalPct > 100}
+                            onClose={closeEditor}
+                        >
                             <div className="planning-editor-header mb-6">
-                                <div className="planning-editor-heading">
-                                    <h2 className="text-xl font-bold">
-                                        {selectedPlanId === 'new' ? 'Create New Plan' : `Edit ${selectedPlan?.name ?? 'Plan'}`}
-                                    </h2>
-                                    <p className="text-sm text-text-secondary">
-                                        A cap limits spending in its categories: unspent budget rolls over, overspending is deducted from the next cycle.
-                                        A target counts transfers into its PiggyBanks: a shortfall carries forward, extra savings do not lower the next target.
-                                        Each item can run on its own cycle, counted from the start date.
-                                    </p>
-                                </div>
+                                <p className="planning-editor-heading text-sm text-text-secondary">
+                                    A cap limits spending in its categories: unspent budget rolls over, overspending is deducted from the next cycle.
+                                    A target counts transfers into its PiggyBanks: a shortfall carries forward, extra savings do not lower the next target.
+                                    Each item can run on its own cycle, counted from the start date.
+                                </p>
                                 <button type="button" className="btn btn-secondary planning-starter-btn" onClick={applyStarter503020}>
                                     <Sparkles size={16} aria-hidden="true" /> Apply 50 / 30 / 20 Starter
                                 </button>
                             </div>
 
-                            {saveError && <p className="mb-4 text-danger" role="alert">{saveError}</p>}
-
-                            <form onSubmit={handleSavePlan} className="planning-editor-form">
+                            <form id="plan-editor-form" onSubmit={handleSavePlan} className="planning-editor-form">
                                 <div>
                                     <div className="planning-editor-top">
                                         <div className="planning-field">
@@ -1197,32 +1223,8 @@ export const Planning = () => {
                                         );
                                     })}
                                 </div>
-
-                                <div className="flex flex-wrap gap-3 pt-2">
-                                    <button type="submit" className="btn btn-primary" disabled={saving || draftTotalPct > 100}>
-                                        {saving ? 'Saving...' : selectedPlanId === 'new' ? 'Create Plan' : 'Save Plan'}
-                                    </button>
-                                    {plans.length > 0 && (
-                                        <button
-                                            type="button"
-                                            className="btn btn-secondary"
-                                            disabled={saving}
-                                            onClick={() => {
-                                                if (selectedPlan) {
-                                                    syncDraftFromPlan(selectedPlan);
-                                                    setSaveError('');
-                                                    setEditing(false);
-                                                } else {
-                                                    selectSavedPlan(activePlan ?? plans[0]);
-                                                }
-                                            }}
-                                        >
-                                            Cancel
-                                        </button>
-                                    )}
-                                </div>
                             </form>
-                        </section>
+                        </PlanEditorDialog>
                     )}
                 </>
             )}
