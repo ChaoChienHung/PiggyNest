@@ -4,7 +4,7 @@
 
 - Write one task per checkbox with a clear outcome and acceptance criteria.
 - Record scope and dependencies only when they affect implementation.
-- Keep long-term ideas here until they are accepted, rejected, or completed. Completed work awaiting human review belongs in [REVIEW.md](REVIEW.md); the current stopping point belongs in [HANDOFF.md](HANDOFF.md).
+- Keep long-term ideas here until they are accepted, rejected, or completed. Completed work awaiting human review belongs in [REVIEW.md](REVIEW.md); the current stopping point belongs in the private vault's `HANDOFF.md` when one is mounted, otherwise in [HANDOFF.md](HANDOFF.md).
 - Completed engineering backlog upgrades (Alembic migrations, configuration/legacy cleanup, frontend route-based code splitting, and bytecode cleanup) are recorded in [engineering optimizations](docs/tech/engineering-optimizations.md).
 - A task may be a broad direction with optional sub-items nested two spaces under it (`  - [ ]`). Put acceptance on the parent when the sub-items are steps toward it, or on each sub-item when they ship separately.
 - Check a parent only after every sub-item is checked or removed; `python3 tools/check_docs.py` flags a checked item with an unchecked sub-item.
