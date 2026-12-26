@@ -29,7 +29,9 @@ Cover both **PiggyBank transfers** and **bank transfers** with API tests wheneve
 - Read the matching subsystem contract (routed from `docs/README.md`) before modifying backend models, transfers, sync, recovery, or frontend components; reuse shared tokens from `frontend/src/index.css`.
 - Keep documentation coherent as a whole: when editing any doc, read surrounding sections to prevent contradictions, duplication, or awkward local patches.
 - Review your diff, relevant backend/frontend tests, and desktop/mobile UI behavior before finishing; report what was verified and what was not.
+- **Working with the user**: act as an equal collaborator; when you disagree or see a risk, say so and give your reasons. Label guesses as guesses, and ask when the purpose is unclear. When explaining why, go step by step from the facts to the conclusion without skipping steps.
 - Update `HANDOFF.md` when in-progress state changes or when no work remains (target `<= 2,000` tokens, hard limit `6 KiB` UTF-8); never copy the backlog from `TODO.md`.
+- **Personal content goes to the Vault**: when the private data repo is mounted (`PIGGYNEST_VAULT_DIR` in `backend/.env`, e.g. `../PiggyBank`), read its `AGENTS.md` first and write anything personal there: the user's own accounts, amounts, counterparties, import rules, preferences, drafts, and progress. Write to this public repo only what anyone who clones it can use. With no Vault, use the Git-ignored `docs/local/`. When unsure, treat it as personal.
 
 ### Ask first
 
