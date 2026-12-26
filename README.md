@@ -140,7 +140,7 @@ PiggyNest/
 │
 ├── cli.py                     # Root CLI client (same FastAPI routes as the browser)
 ├── AGENTS.md                  # Root agent instructions and repo-wide invariants
-├── HANDOFF.md                 # Latest stopping point for agent handoff
+├── HANDOFF.md                 # Blank handoff template (the real one lives in the vault)
 ├── TODO.md                    # Unfinished and long-term tasks
 ├── REVIEW.md                  # Completed work awaiting human review
 └── README.md                  # Project entry point and everyday workflow
@@ -179,7 +179,7 @@ This is the only full map of which file owns what; other files link here in one 
   - `docs/specs/`, `docs/rules/`, `docs/workflows/`, `docs/design/`, `docs/tech/`: Exact feature and system specs, must-follow rules, step-by-step procedures, design rationale, and technology/implementation notes.
 
 - **Work tracking**
-  - [HANDOFF.md](HANDOFF.md): Latest stopping point.
+  - [HANDOFF.md](HANDOFF.md): Blank handoff template; with a private vault mounted, the real one lives in the vault.
   - [TODO.md](TODO.md): Unfinished and long-term tasks (including the former engineering backlog).
   - [REVIEW.md](REVIEW.md): Completed work awaiting human review.
 

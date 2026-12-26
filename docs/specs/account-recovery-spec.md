@@ -10,7 +10,7 @@ The API never returns a username or reset code to the requester. It stores only 
 
 ## Configuration and limits
 
-Set `SMTP_HOST`, `SMTP_PORT` (default `465`), `SMTP_FROM`, and optionally `SMTP_USERNAME` and `SMTP_PASSWORD` in the backend environment. Use an SMTP server that supports implicit TLS. Set a stable, high-entropy `SECRET_KEY`; a server restart with a new key invalidates outstanding reset codes and login tokens. Keep these values out of Git. The local Bob and Ludwig email addresses cannot receive recovery mail unless a matching mailbox or test mail service is configured.
+Set `SMTP_HOST`, `SMTP_PORT` (default `465`), `SMTP_FROM`, and optionally `SMTP_USERNAME` and `SMTP_PASSWORD` in the backend environment. Use an SMTP server that supports implicit TLS. Set a stable, high-entropy `SECRET_KEY`; a server restart with a new key invalidates outstanding reset codes and login tokens. Keep these values out of Git. Local test email addresses cannot receive recovery mail unless a matching mailbox or test mail service is configured.
 
 The application does not yet verify email ownership at registration. Recovery proves control of the mailbox at reset time; email verification should be added before treating the registered address as an established contact channel. Account-level cooldown and attempt limits are implemented; a deployment with multiple workers should also apply a shared IP-based rate limit at its gateway. Outbound mail delivery and abuse limits require deployment-level monitoring.
 
