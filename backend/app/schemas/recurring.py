@@ -8,7 +8,7 @@ from app.schemas.transaction import EntryType
 from app.schemas.user import Currency
 
 RecurrenceFrequency = Literal["daily", "weekly", "monthly", "yearly"]
-RecurrenceStatus = Literal["active", "paused", "stopped"]
+RecurrenceStatus = Literal["active", "paused", "stopped", "archived"]
 
 
 def _validate_iso_date(value: str) -> str:

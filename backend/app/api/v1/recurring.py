@@ -209,6 +209,12 @@ def update_recurring_rule(
     rule = _get_user_rule(db, rule_id, current_user.id)
     data = payload.model_dump(exclude_unset=True)
 
+    status = data.get("status")
+    if status == "archived" and rule.status not in {"stopped", "archived"}:
+        raise HTTPException(status_code=409, detail="Stop the schedule before archiving it.")
+    if rule.status == "archived" and status not in {None, "archived", "stopped"}:
+        raise HTTPException(status_code=409, detail="Archived schedules can only be restored to stopped.")
+
     next_type = data.get("type", rule.type)
     next_amount = data.get("amount", rule.amount)
     _validate_transfer_direction(next_type, next_amount)

@@ -44,7 +44,7 @@ class RecurringRule(Base):
     next_run_date: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
     end_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
 
-    # 'active' | 'paused' | 'stopped'
+    # 'active' | 'paused' | 'stopped' | 'archived'
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active", server_default="active", index=True)
 
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now())

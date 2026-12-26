@@ -79,7 +79,7 @@ export interface NotificationListResponse {
 }
 
 export type RecurrenceFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
-export type RecurrenceStatus = 'active' | 'paused' | 'stopped';
+export type RecurrenceStatus = 'active' | 'paused' | 'stopped' | 'archived';
 
 export interface RecurringRule {
   id: number;

@@ -1480,7 +1480,7 @@ def manage_recurring_rules():
         print("(No recurring schedules)")
 
     print("\n(1) Create recurring schedule")
-    print("(2) Pause / Resume / Stop schedule")
+    print("(2) Pause / Resume / Stop / Archive / Restore schedule")
     print("(3) Run due schedules now")
     print("(4) Delete recurring schedule")
     print("(b) Back")
@@ -1538,7 +1538,7 @@ def manage_recurring_rules():
         except ValueError:
             print("Input Error: Enter a valid numeric Rule ID.")
             return
-        status = input("New status [active/paused/stopped]: ").strip().lower()
+        status = input("New status [active/paused/stopped/archived] (restore as stopped): ").strip().lower()
         res = api_put(f"/recurring/{rule_id}", json_data={"status": status})
         if isinstance(res, dict) and "id" in res:
             print(f"✅ Schedule #{res['id']} status updated to '{res['status']}'.")

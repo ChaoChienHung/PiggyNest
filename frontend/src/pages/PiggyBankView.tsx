@@ -5,7 +5,7 @@ import { transactionsApi } from '../api/transactions';
 import { categoriesApi } from '../api/categories';
 import { pendingApi } from '../api/pending';
 import { recurringApi } from '../api/recurring';
-import type { Transaction, PiggyBank, Balance, Category, RecurrenceFrequency } from '../types';
+import type { Transaction, PiggyBank, Balance, Category, RecurrenceStatus, RecurrenceFrequency } from '../types';
 import { ArrowLeft, ArrowUpRight, ArrowDownRight, ArrowRight, Plus, Pencil, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
 import { ConfirmModal, type ModalVariant } from '../components/ConfirmModal';
 import { FloatingTools } from '../components/FloatingTools';
@@ -101,6 +101,29 @@ export const PiggyBankView = () => {
     const [recEndDate, setRecEndDate] = useState('');
     const [quickToolsRefresh, setQuickToolsRefresh] = useState(0);
     const [ruleActionMsg, setRuleActionMsg] = useState('');
+    const [editingRuleStatus, setEditingRuleStatus] = useState<RecurrenceStatus>();
+    const editingRuleId = editingTransaction?.recurring_rule_id;
+    useEffect(() => {
+        if (!editingRuleId) return;
+        let cancelled = false;
+        recurringApi.list().then(rules => {
+            if (!cancelled) setEditingRuleStatus(rules.find(rule => rule.id === editingRuleId)?.status);
+        }).catch(() => {
+            if (!cancelled) setRuleActionMsg('Could not load schedule status.');
+        });
+        return () => { cancelled = true; };
+    }, [editingRuleId, editingTransaction]);
+
+    const updateEditingRule = async (status: 'paused' | 'stopped') => {
+        if (!editingRuleId) return;
+        try {
+            const rule = await recurringApi.update(editingRuleId, { status });
+            setEditingRuleStatus(rule.status);
+            setRuleActionMsg(status === 'paused' ? 'Future runs are on hold.' : 'No future runs will post.');
+        } catch {
+            setRuleActionMsg('Could not update schedule.');
+        }
+    };
 
     // Category states
     const [selectedCatId, setSelectedCatId] = useState('');
@@ -895,39 +918,21 @@ export const PiggyBankView = () => {
                 <div className="tx-recurring-banner">
                     <div className="flex items-center gap-2 text-sm font-medium">
                         <Repeat size={16} className="text-accent-primary" />
-                        <span>This entry belongs to a recurring schedule. Pause or stop future runs without deleting past entries:</span>
+                        <span>Recurring schedule{editingRuleStatus ? ` · ${editingRuleStatus}` : ''}</span>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
-                        <button
-                            type="button"
-                            className="btn btn-secondary text-xs"
-                            style={{ padding: '0.35rem 0.75rem' }}
-                            onClick={async () => {
-                                try {
-                                    await recurringApi.update(editingTransaction.recurring_rule_id!, { status: 'paused' });
-                                    setRuleActionMsg('Schedule paused — future runs are on hold.');
-                                } catch {
-                                    setRuleActionMsg('Could not pause schedule.');
-                                }
-                            }}
-                        >
-                            Pause Schedule
-                        </button>
-                        <button
-                            type="button"
-                            className="btn btn-secondary text-xs"
-                            style={{ padding: '0.35rem 0.75rem' }}
-                            onClick={async () => {
-                                try {
-                                    await recurringApi.update(editingTransaction.recurring_rule_id!, { status: 'stopped' });
-                                    setRuleActionMsg('Schedule stopped — no more future entries will post.');
-                                } catch {
-                                    setRuleActionMsg('Could not stop schedule.');
-                                }
-                            }}
-                        >
-                            Stop Schedule
-                        </button>
+                        {(editingRuleStatus === 'active' || editingRuleStatus === 'paused') && (
+                            <>
+                                {editingRuleStatus === 'active' && (
+                                    <button type="button" className="btn btn-secondary text-xs" onClick={() => updateEditingRule('paused')}>
+                                        Pause Schedule
+                                    </button>
+                                )}
+                                <button type="button" className="btn btn-secondary text-xs" onClick={() => updateEditingRule('stopped')}>
+                                    Stop Schedule
+                                </button>
+                            </>
+                        )}
                         {ruleActionMsg && <span className="text-xs text-success" role="status">{ruleActionMsg}</span>}
                     </div>
                 </div>
@@ -1336,6 +1341,7 @@ export const PiggyBankView = () => {
                                                                 setTransferPair(null);
                                                                 setOtherAmount('');
                                                             }
+                                                            setEditingRuleStatus(undefined);
                                                             setEditingTxId(tx.id);
                                                             setAmount(Math.abs(tx.amount).toString());
                                                             setType(tx.type);

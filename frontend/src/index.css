@@ -2699,6 +2699,7 @@ table tr:last-child td:last-child {
   color: var(--warning);
 }
 
+.utility-status-archived,
 .utility-status-stopped {
   background: rgba(140, 118, 143, 0.2);
   color: var(--text-muted);
@@ -2835,6 +2836,51 @@ table tr:last-child td:last-child {
 .utility-tabs {
   margin-top: 0.9rem;
   align-self: flex-start;
+}
+
+.modal-backdrop > .confirm-modal-backdrop .confirm-modal-panel {
+  max-height: 90dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: clamp(1rem, 5vw, 2rem);
+}
+
+.queue-tabs {
+  flex-wrap: wrap;
+}
+
+.schedule-main .utility-card-info > .flex {
+  flex-wrap: wrap;
+}
+
+.schedule-main .utility-card-info > p,
+.schedule-main .utility-pill-bank {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+@media (max-width: 600px) {
+  .queue-tabs .utility-tab {
+    padding: 0.45rem 0.35rem;
+    gap: 0.25rem;
+    font-size: 0.78rem;
+  }
+
+  .queue-tabs svg {
+    display: none;
+  }
+
+  .schedule-main .utility-card-info {
+    flex-basis: 100%;
+  }
+
+  .schedule-main .utility-card-right {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+  }
 }
 
 .tx-mode-tab,

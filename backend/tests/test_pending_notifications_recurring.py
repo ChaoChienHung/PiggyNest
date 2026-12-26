@@ -257,6 +257,28 @@ def test_recurring_rule_idempotent_runs_pause_stop_and_history_preservation(clie
     run3 = client.post("/api/v1/recurring/run-due", headers=headers_a, json={"as_of": "2099-05-01"}).json()
     assert run3["posted_count"] == 0
 
+    # Only stopped schedules can be archived. Restore keeps them stopped.
+    path = f"/api/v1/recurring/{future_rule['id']}"
+    assert client.put(path, headers=headers_b, json={"status": "archived"}).status_code == 404
+    assert client.put(path, headers=headers_a, json={"status": "archived"}).status_code == 409
+    assert client.put(path, headers=headers_a, json={"status": "active"}).status_code == 200
+    assert client.put(path, headers=headers_a, json={"status": "archived"}).status_code == 409
+    assert client.put(path, headers=headers_a, json={"status": "stopped"}).status_code == 200
+    archived = client.put(path, headers=headers_a, json={"status": "archived"}).json()
+    assert archived["status"] == "archived"
+    assert archived["execution_count"] == 2
+    for status in ("active", "paused"):
+        assert client.put(path, headers=headers_a, json={"status": status}).status_code == 409
+    for status in ("archived", "stopped"):
+        if status == "stopped":
+            assert client.put(path, headers=headers_a, json={"status": status}).status_code == 200
+        due = client.post("/api/v1/recurring/run-due", headers=headers_a, json={"as_of": "2099-05-01"})
+        assert due.json()["posted_count"] == 0
+        rules = client.get("/api/v1/recurring", headers=headers_a).json()
+        assert next(r for r in rules if r["id"] == future_rule["id"])["status"] == status
+        history = client.get(f"/api/v1/piggy-banks/{pb_a['id']}/transactions", headers=headers_a).json()
+        assert sum(tx["recurring_rule_id"] == future_rule["id"] for tx in history) == 2
+
     # Delete the rule -> historical transactions remain intact with recurring_rule_id cleared
     del_rule = client.delete(f"/api/v1/recurring/{future_rule['id']}", headers=headers_a)
     assert del_rule.status_code == 200
