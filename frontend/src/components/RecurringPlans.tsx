@@ -566,8 +566,8 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
                                 ))}
                             </div>
                             <p className="text-sm text-muted">
-                                {foreign ? 'Another currency needs you to confirm the amount your bank used. '
-                                    : draft.flexible ? 'You enter the real date when you confirm. ' : ''}
+                                {foreign ? "Can't post automatically: a PiggyBank uses another currency, so you confirm the amount your bank charged. "
+                                    : draft.flexible ? 'Can\'t post automatically while "The real date varies" is ticked: you enter the date when you confirm. ' : ''}
                                 Next: {formatDate(nextRun, dateFormat)}
                                 {nextRun <= today && ' (as soon as you save)'}
                             </p>

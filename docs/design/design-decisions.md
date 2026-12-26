@@ -27,7 +27,7 @@ Monetary values use signed integer minor units in SQLite. This makes balances, p
 
 ## Recurring schedules as editable plans
 
-Decided by the owner on 2026-12-26. A schedule used to belong to one PiggyBank, so moving a bill such as rent to another account meant a second schedule and a split history. A schedule is now its own thing, edited like a goal, and names the PiggyBanks that pay it, optionally split by fixed amounts. It stays outside financial plans so that switching plans never stops a bill. See [accounts](../specs/pending-notifications-recurring-theme-spec.md#accounts-0015_recurring_accounts).
+Decided by the owner on 2026-12-26. A schedule used to belong to one PiggyBank, so moving a bill such as rent to another account meant a second schedule and a split history. A schedule is now its own thing, edited like a goal, and names the PiggyBanks that pay it, optionally split by fixed amounts. It stays outside financial plans so that switching plans never stops a bill. It was first placed in Financial Planning; the owner moved it the same day to the Ledger Queue page beside Pending, because plans and goals never touch the ledger while a schedule posts to it or feeds Pending. The page replaced the Ledger Queue dialog, which was too small to edit in. See [accounts](../specs/pending-notifications-recurring-theme-spec.md#accounts-0015_recurring_accounts).
 
 ## Foreign-currency recurring charges
 

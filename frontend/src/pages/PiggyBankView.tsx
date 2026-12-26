@@ -935,7 +935,7 @@ export const PiggyBankView = () => {
                                 </button>
                             </>
                         )}
-                        <Link to="/planning?section=recurring" className="btn btn-secondary text-xs">Edit Schedule</Link>
+                        <Link to="/ledger-queue?section=recurring" state={{ from: `/piggybanks/${bank.id}` }} className="btn btn-secondary text-xs">Edit Schedule</Link>
                         {ruleActionMsg && <span className="text-xs text-success" role="status">{ruleActionMsg}</span>}
                     </div>
                 </div>
@@ -988,10 +988,7 @@ export const PiggyBankView = () => {
                     <ArrowLeft size={16} className="mr-2" /> Back to Dashboard
                 </Link>
                 <div className="piggybank-header-actions">
-                    <HeaderQuickTools
-                        refreshSignal={quickToolsRefresh}
-                        onLedgerChanged={() => loadData({ silent: true })}
-                    >
+                    <HeaderQuickTools refreshSignal={quickToolsRefresh}>
                         <button ref={settingsButtonRef} type="button" className="btn btn-secondary" onClick={() => setSettingsOpen(true)}>Settings</button>
                     </HeaderQuickTools>
                 </div>

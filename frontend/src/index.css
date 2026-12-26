@@ -452,6 +452,13 @@ input[type="number"] {
   transform: translateY(-2px);
 }
 
+.btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
 .btn-primary:disabled {
   opacity: 0.6;
   cursor: not-allowed;
@@ -4762,7 +4769,7 @@ table tr:last-child td:last-child {
   accent-color: var(--accent-primary);
 }
 
-/* Financial Planning > Recurring */
+/* Ledger Queue > Recurring */
 .recurring-list {
   margin-top: 1.25rem;
 }

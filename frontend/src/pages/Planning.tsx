@@ -10,8 +10,7 @@ import { categoriesApi } from '../api/categories';
 import { getApiError } from '../api/client';
 import { planningApi } from '../api/planning';
 import { goalsApi } from '../api/goals';
-import { recurringApi } from '../api/recurring';
-import type { AllocationKind, IncomeMode, MonthlyPlan, MonthlyPlanPayload, PlanPeriod, RecurringRule, SavingsGoal } from '../types';
+import type { AllocationKind, IncomeMode, MonthlyPlan, MonthlyPlanPayload, PlanPeriod, SavingsGoal } from '../types';
 import { convertLedger, isMoneyFlow } from '../utils/ledgerAnalytics';
 import {
     PERIOD_LABELS,
@@ -39,11 +38,10 @@ import { PlanAllocationPie } from '../components/PlanAllocationPie';
 import { PlanBudgetReport } from '../components/PlanBudgetReport';
 import { Goals } from '../components/Goals';
 import { GoalProgress } from '../components/GoalProgress';
-import { RecurringPlans } from '../components/RecurringPlans';
 
 type SizeType = 'percentage' | 'amount';
 
-const SECTIONS = { plans: 'Plans', goals: 'Goals', recurring: 'Recurring' } as const;
+const SECTIONS = { plans: 'Plans', goals: 'Goals' } as const;
 type Section = keyof typeof SECTIONS;
 
 interface DraftAllocation {
@@ -123,7 +121,6 @@ export const Planning = () => {
     const [planError, setPlanError] = useState('');
     const [savedCategories, setSavedCategories] = useState<string[]>([]);
     const [goals, setGoals] = useState<SavingsGoal[]>([]);
-    const [rules, setRules] = useState<RecurringRule[]>([]);
     const [params, setParams] = useSearchParams();
     const requested = params.get('section');
     const section: Section = requested && requested in SECTIONS ? requested as Section : 'plans';
@@ -215,13 +212,12 @@ export const Planning = () => {
         let active = true;
         setPlanLoading(true);
         setPlanError('');
-        Promise.all([planningApi.listPlans(), categoriesApi.list(), goalsApi.list(), recurringApi.list()])
-            .then(([loadedPlans, cats, loadedGoals, loadedRules]) => {
+        Promise.all([planningApi.listPlans(), categoriesApi.list(), goalsApi.list()])
+            .then(([loadedPlans, cats, loadedGoals]) => {
                 if (!active) return;
                 setPlans(loadedPlans);
                 setSavedCategories(cats.map(cat => cat.name));
                 setGoals(loadedGoals);
-                setRules(loadedRules);
                 if (loadedPlans.length > 0) {
                     const initial = loadedPlans.find(item => item.is_active) ?? loadedPlans[0];
                     selectSavedPlan(initial);
@@ -680,7 +676,7 @@ export const Planning = () => {
                     <Link to="/" className="text-accent-primary">← Back</Link>
                     <h1 className="dashboard-title">Financial Planning</h1>
                     <p className="text-text-secondary">
-                        Plans split your income between spending and accounts; goals are what your savings are for; recurring entries repeat on their own.
+                        Plans split your income between spending and accounts; goals are what your savings are for.
                     </p>
                 </div>
                 <div className="planning-header-controls">
@@ -713,8 +709,7 @@ export const Planning = () => {
                         >
                             {SECTIONS[item]}
                             <span className="utility-tab-count">
-                                {item === 'plans' ? plans.length : item === 'goals' ? goals.length
-                                    : rules.filter(rule => rule.status === 'active').length}
+                                {item === 'plans' ? plans.length : goals.length}
                             </span>
                         </button>
                     ))}
@@ -748,17 +743,6 @@ export const Planning = () => {
                 <p className="text-muted">Loading plans…</p>
             ) : (planError || ledgerError) ? (
                 <p className="text-danger" role="alert">{planError || ledgerError}</p>
-            ) : section === 'recurring' ? (
-                <div role="tabpanel" aria-label="Recurring">
-                    <RecurringPlans
-                        rules={rules}
-                        banks={banks}
-                        categories={savedCategories}
-                        hidden={hidden}
-                        dateFormat={dateFormat}
-                        onChange={setRules}
-                    />
-                </div>
             ) : section === 'goals' ? (
                 <div role="tabpanel" aria-label="Goals">
                     {pool && pool.unassigned < 0 && goals.length > 0 && (

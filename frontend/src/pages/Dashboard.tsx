@@ -176,7 +176,7 @@ export const Dashboard = () => {
                     <p className="welcome-subtext">Welcome back, {user?.username || user?.email}</p>
                 </div>
                 <div className="flex gap-3 dashboard-header-actions">
-                    <HeaderQuickTools onLedgerChanged={loadData}>
+                    <HeaderQuickTools>
                         <button ref={settingsButtonRef} type="button" onClick={() => setSettingsOpen(true)} className="btn btn-secondary dashboard-nav-btn">
                             <Settings size={18} /> Settings
                         </button>

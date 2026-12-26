@@ -92,7 +92,7 @@ def release_deleted_bank(db: Session, user_id: int, bank: PiggyBank) -> None:
                 f"{bank.name} was deleted, so this schedule no longer covers its whole amount.\n\n"
                 f"Amount: {rule.amount:.2f} {rule.currency}\n"
                 f"Next run was: {rule.next_run_date}\n\n"
-                "Choose its PiggyBanks in Financial Planning > Recurring, then resume it."
+                "Choose its PiggyBanks in Ledger Queue > Recurring, then resume it."
             ),
             event_key=f"recurring_unassigned:{rule.id}:{bank.id}",
         )

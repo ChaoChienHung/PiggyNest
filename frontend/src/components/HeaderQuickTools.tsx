@@ -1,14 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { Bell, ClipboardList, Moon, Sun } from 'lucide-react';
 import { pendingApi } from '../api/pending';
 import { notificationsApi } from '../api/notifications';
 import { useTheme } from '../context/ThemeContext';
-import { ScheduledActivityModal } from './ScheduledActivityModal';
 import { NotificationCenterModal } from './NotificationCenterModal';
 
 interface HeaderQuickToolsProps {
     refreshSignal?: number;
-    onLedgerChanged?: () => void;
     children?: React.ReactNode;
 }
 
@@ -18,26 +17,13 @@ interface HeaderQuickToolsProps {
  */
 export const HeaderQuickTools: React.FC<HeaderQuickToolsProps> = ({
     refreshSignal = 0,
-    onLedgerChanged,
     children,
 }) => {
     const { theme, toggleTheme } = useTheme();
     const [pendingCount, setPendingCount] = useState(0);
     const [unreadCount, setUnreadCount] = useState(0);
-    const [openModal, setOpenModal] = useState<'activity' | 'notifications' | null>(null);
-
-    const refreshCounts = useCallback(async () => {
-        try {
-            const [pendingList, notifData] = await Promise.all([
-                pendingApi.list('pending'),
-                notificationsApi.list(),
-            ]);
-            setPendingCount(pendingList.length);
-            setUnreadCount(notifData.unread_count);
-        } catch {
-            // Silently ignore badge fetch errors when offline or unauthenticated
-        }
-    }, []);
+    const [notificationsOpen, setNotificationsOpen] = useState(false);
+    const { pathname } = useLocation();
 
     useEffect(() => {
         let cancelled = false;
@@ -55,17 +41,12 @@ export const HeaderQuickTools: React.FC<HeaderQuickToolsProps> = ({
         };
     }, [refreshSignal]);
 
-    const handleChanged = () => {
-        refreshCounts();
-        onLedgerChanged?.();
-    };
-
     return (
         <>
             <button
                 type="button"
                 className="btn btn-secondary quick-tool-btn"
-                onClick={() => setOpenModal('notifications')}
+                onClick={() => setNotificationsOpen(true)}
                 aria-label={`Notifications (${unreadCount} unread)`}
                 title="Notifications"
             >
@@ -73,16 +54,16 @@ export const HeaderQuickTools: React.FC<HeaderQuickToolsProps> = ({
                 {unreadCount > 0 && <span className="quick-tool-badge">{unreadCount}</span>}
             </button>
 
-            <button
-                type="button"
+            <Link
+                to="/ledger-queue"
+                state={{ from: pathname }}
                 className="btn btn-secondary quick-tool-btn"
-                onClick={() => setOpenModal('activity')}
                 aria-label={`Ledger Queue (${pendingCount} pending)`}
                 title="Ledger Queue"
             >
                 <ClipboardList size={18} />
                 {pendingCount > 0 && <span className="quick-tool-badge">{pendingCount}</span>}
-            </button>
+            </Link>
 
             <button
                 type="button"
@@ -96,15 +77,9 @@ export const HeaderQuickTools: React.FC<HeaderQuickToolsProps> = ({
 
             {children}
 
-            {openModal === 'activity' && (
-                <ScheduledActivityModal
-                    onClose={() => setOpenModal(null)}
-                    onChanged={handleChanged}
-                />
-            )}
-            {openModal === 'notifications' && (
+            {notificationsOpen && (
                 <NotificationCenterModal
-                    onClose={() => setOpenModal(null)}
+                    onClose={() => setNotificationsOpen(false)}
                     onUnreadChange={setUnreadCount}
                 />
             )}

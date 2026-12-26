@@ -60,7 +60,7 @@ PiggyBanks record where money really is, so a target never asks for a transfer j
 
 A PiggyBank records **where** money is; a goal records **what it is for** ("12,000 of 15,000 for the emergency fund"). The two are independent: a goal belongs to no PiggyBank and no plan, and may be spread over any accounts. In plans, a target decides how much income goes to which accounts; a goal item decides how much to set aside for a purpose.
 
-Financial Planning has three sections: **Plans** (opens first), **Goals**, and **Recurring** ([schedules](pending-notifications-recurring-theme-spec.md#3-recurring-transactions-stateful--idempotent), independent of plans). Goals are managed only there.
+Financial Planning has two sections, **Plans** (opens first) and **Goals**. Goals are managed only there.
 
 - Goals never create or change transactions, and no entry form asks about them, so a PiggyBank always matches the real account.
 - **Unassigned** = all PiggyBanks − all goals' saved amounts, in the display currency at the current rate, always calculated. The Goals section and the Dashboard show it (hidden with net worth; left out while a rate is missing). Below zero, the page warns that set-aside money has been used, and the user decides which goal to lower. The app does not know which PiggyBank holds a goal's money, so it cannot warn about a single account.

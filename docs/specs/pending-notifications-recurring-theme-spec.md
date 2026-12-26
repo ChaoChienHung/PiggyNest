@@ -42,7 +42,7 @@ The `notifications` table (`backend/app/models/notification.py`) serves as the u
 
 ## 3. Recurring Transactions (Stateful & Idempotent)
 
-Schedules are managed in **Financial Planning > Recurring** (`frontend/src/components/RecurringPlans.tsx`), where everything about one can be edited at any time. Changes apply to future runs; posted and pending entries stay as they are. They are separate from financial plans, because only one plan is active at a time and switching plans must not stop a bill. The add form and the transaction editor create the same schedules.
+Schedules are managed in **Ledger Queue > Recurring** (`/ledger-queue?section=recurring`, `frontend/src/components/RecurringPlans.tsx`), beside the **Pending** tab that receives their runs (`PendingQueue.tsx`), where everything about one can be edited at any time. Changes apply to future runs; posted and pending entries stay as they are. They are separate from financial plans, because only one plan is active at a time and switching plans must not stop a bill. The add form and the transaction editor create the same schedules.
 
 ### Data Model
 Three tables work together (`backend/app/models/recurring_rule.py`):
