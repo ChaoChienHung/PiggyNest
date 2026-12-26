@@ -6,7 +6,7 @@ from typing import List, Optional
 from app.db.session import get_db
 from app.core.money import from_minor_units
 from app.models.pending_transaction import PendingTransaction
-from app.models.recurring_rule import RecurringExecution, RecurringRule
+from app.models.recurring_rule import RecurringExecution, RecurringRule, RecurringRuleAccount
 from app.models.transaction import Transaction
 from app.models.piggy_bank import PiggyBank
 from app.schemas.pending_transaction import PendingTransactionRead
@@ -21,6 +21,7 @@ from app.schemas.transaction import (
     TransactionUpdate,
 )
 from app.api.deps import get_current_user
+from app.api.v1.recurring import execution_counts, serialize_rule
 from app.models.user import User
 from app.domain.notifications import create_notification
 from app.domain.recurring import advance_date, parse_iso_date, process_due_recurring_rules
@@ -501,7 +502,7 @@ def convert_transaction_to_recurring(
 
     rule = RecurringRule(
         user_id=current_user.id,
-        piggy_bank_id=transaction.piggy_bank_id,
+        currency=bank.currency,
         type=final_type,
         category=final_category,
         description=final_description,
@@ -509,10 +510,12 @@ def convert_transaction_to_recurring(
         interval=payload.interval,
         start_date=start_date,
         next_run_date=next_run,
+        anchor_day=anchor_day,
         end_date=payload.end_date,
         status=initial_status,
     )
     rule.amount = final_amount
+    rule.accounts = [RecurringRuleAccount(piggy_bank_id=bank.id, amount_minor=rule.amount_minor)]
     db.add(rule)
     db.flush()
 
@@ -528,23 +531,4 @@ def convert_transaction_to_recurring(
     db.commit()
     process_due_recurring_rules(db, current_user.id)
     db.refresh(rule)
-    exec_count = db.query(RecurringExecution).filter(RecurringExecution.rule_id == rule.id).count()
-
-    return RecurringRuleRead(
-        id=rule.id,
-        piggy_bank_id=rule.piggy_bank_id,
-        piggy_bank_name=bank.name,
-        piggy_bank_currency=bank.currency,
-        amount=rule.amount,
-        type=rule.type,
-        category=rule.category,
-        description=rule.description,
-        frequency=rule.frequency,
-        interval=rule.interval,
-        start_date=rule.start_date,
-        next_run_date=rule.next_run_date,
-        end_date=rule.end_date,
-        status=rule.status,
-        execution_count=exec_count,
-        created_at=rule.created_at,
-    )
+    return serialize_rule(rule, execution_counts(db, current_user.id).get(rule.id, 0))

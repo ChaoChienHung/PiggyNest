@@ -1,7 +1,7 @@
 from datetime import date as _date, datetime
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.money import to_minor_units
 from app.schemas.transaction import EntryType
@@ -16,8 +16,28 @@ def _validate_iso_date(value: str) -> str:
     return value[:10]
 
 
-class RecurringRuleCreate(BaseModel):
+def _check_accounts(accounts: Optional[List["RecurringAccountInput"]]) -> None:
+    if accounts is not None and len({a.piggy_bank_id for a in accounts}) != len(accounts):
+        raise ValueError("Choose each PiggyBank only once")
+
+
+class RecurringAccountInput(BaseModel):
+    """One PiggyBank's signed part of the schedule's amount, in the schedule's currency."""
+
     piggy_bank_id: int
+    amount: float = Field(allow_inf_nan=False)
+
+    @field_validator("amount")
+    @classmethod
+    def valid_amount(cls, value: float) -> float:
+        to_minor_units(value)
+        return value
+
+
+class RecurringRuleCreate(BaseModel):
+    # Either one PiggyBank for the whole amount, or `accounts` splitting it.
+    piggy_bank_id: Optional[int] = None
+    accounts: Optional[List[RecurringAccountInput]] = Field(default=None, min_length=1)
     amount: float = Field(allow_inf_nan=False)
     type: EntryType = "expense"
     category: Optional[str] = None
@@ -26,13 +46,20 @@ class RecurringRuleCreate(BaseModel):
     interval: int = Field(default=1, ge=1, le=365)
     start_date: str
     end_date: Optional[str] = None
-    # The schedule's own currency for `amount`; omitted means the PiggyBank's currency.
+    # The schedule's own currency for `amount`; omitted means the first PiggyBank's currency.
     currency: Optional[Currency] = None
     requires_confirmation: bool = False
     flexible_date: bool = False
     # When attaching a rule to an already-created transaction, pass its ID so that
     # start_date is recorded as already executed instead of double-posting.
     initial_transaction_id: Optional[int] = None
+
+    @model_validator(mode="after")
+    def one_way_to_name_accounts(self) -> "RecurringRuleCreate":
+        if (self.piggy_bank_id is None) == (self.accounts is None):
+            raise ValueError("Give either piggy_bank_id or accounts")
+        _check_accounts(self.accounts)
+        return self
 
     @field_validator("amount")
     @classmethod
@@ -66,6 +93,13 @@ class RecurringRuleUpdate(BaseModel):
     currency: Optional[Currency] = None
     requires_confirmation: Optional[bool] = None
     flexible_date: Optional[bool] = None
+    # Replaces every account. Without it, a new amount follows only when one PiggyBank pays.
+    accounts: Optional[List[RecurringAccountInput]] = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def distinct_accounts(self) -> "RecurringRuleUpdate":
+        _check_accounts(self.accounts)
+        return self
 
     @field_validator("amount")
     @classmethod
@@ -93,15 +127,29 @@ class RecurringRunRequest(BaseModel):
         return _validate_iso_date(value)
 
 
+class RecurringAccountRead(BaseModel):
+    piggy_bank_id: int
+    piggy_bank_name: str
+    piggy_bank_currency: str
+    # In the schedule's currency.
+    amount: float
+    # Cross-currency only: `amount` in the PiggyBank's currency at today's saved rate.
+    estimated_amount: Optional[float] = None
+
+
 class RecurringRuleRead(BaseModel):
     id: int
-    piggy_bank_id: int
+    accounts: List[RecurringAccountRead] = []
+    # False when a deleted PiggyBank left part of the amount without an account.
+    is_covered: bool = True
+    # The first account, for clients that show one; null when none is left.
+    piggy_bank_id: Optional[int] = None
     piggy_bank_name: Optional[str] = None
     piggy_bank_currency: Optional[str] = None
     amount: float
     # Currency of `amount`; differs from piggy_bank_currency for cross-currency schedules.
-    currency: Optional[str] = None
-    # Cross-currency only: `amount` in the PiggyBank's currency at today's saved rate (an estimate).
+    currency: str
+    # The first account's estimate (see RecurringAccountRead).
     estimated_amount: Optional[float] = None
     # Effective values: true whenever runs wait in the Pending Cart (always for cross-currency).
     requires_confirmation: bool = False
@@ -113,6 +161,8 @@ class RecurringRuleRead(BaseModel):
     interval: int
     start_date: str
     next_run_date: str
+    # Day of month that monthly and yearly runs fall on.
+    anchor_day: int
     end_date: Optional[str] = None
     status: str
     execution_count: int = 0

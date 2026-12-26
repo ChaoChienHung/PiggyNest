@@ -207,10 +207,16 @@ def confirm_pending_transaction(
     target_pb_id = payload.piggy_bank_id if payload.piggy_bank_id is not None else item.piggy_bank_id
     bank = _get_user_bank(db, target_pb_id, current_user.id)
 
+    planned_currency = item.piggy_bank.currency
+    if payload.amount is None and bank.currency != planned_currency:
+        raise HTTPException(status_code=400, detail=f"Enter the {bank.currency} amount charged to {bank.name}")
     final_amount = payload.amount if payload.amount is not None else item.amount
     _validate_transfer_direction(item.type, final_amount)
     # A foreign charge keeps its original amount; the confirmed PiggyBank-currency amount is
     # fixed on the transaction, so later rate edits never change it.
+    if item.original_amount_minor is None and bank.currency != planned_currency:
+        item.original_amount_minor = item.amount_minor
+        item.original_currency = planned_currency
     keep_original = item.original_amount_minor is not None and item.original_currency != bank.currency
     if keep_original and (final_amount == 0 or (final_amount > 0) != (item.original_amount_minor > 0)):
         raise HTTPException(

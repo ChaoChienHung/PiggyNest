@@ -25,7 +25,7 @@ All persisted application state lives in **one SQLite database (`piggynest.db`)*
 
 - **Accounts & recovery:** `users`, `recovery_challenges`
 - **Core ledger & settings:** `piggy_banks`, `transactions`, `categories`, `currency_rates`
-- **Scheduling & inbox:** `pending_transactions`, `notifications`, `recurring_rules`, `recurring_executions`
+- **Scheduling & inbox:** `pending_transactions`, `notifications`, `recurring_rules`, `recurring_rule_accounts`, `recurring_executions`
 - **Planning & notes:** `monthly_plans`, `plan_allocations`, `savings_goals`, `goal_changes`, `finance_notes`
 
 Keeping all domain tables in one database enables native `FOREIGN KEY` / `ON DELETE CASCADE` cleanup, partial unique indexes (such as `uq_monthly_plans_one_active_per_user`), and single-transaction ACID commits across modules (including remapping PiggyBank IDs into budget targets during Excel backup import). See [single database file partitioned by tables](../design/design-decisions.md#single-database-file-partitioned-by-tables) for the design rationale.

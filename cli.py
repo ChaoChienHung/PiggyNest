@@ -1454,20 +1454,28 @@ def manage_pending_transactions():
 
 
 def manage_recurring_rules():
-    """List, create, pause/resume/stop, run due, or delete recurring schedules."""
+    """List, create, change, pause/resume/stop, run due, or delete recurring schedules."""
     print_header("Recurring Schedules")
     rules = api_get("/recurring")
     if isinstance(rules, list) and rules:
         for rule in rules:
-            curr = rule.get("piggy_bank_currency") or ""
-            bank_name = rule.get("piggy_bank_name") or f"PB#{rule['piggy_bank_id']}"
+            curr = rule["currency"]
+            accounts = rule["accounts"]
+            bank_name = " + ".join(
+                a["piggy_bank_name"] if len(accounts) == 1 else f"{a['piggy_bank_name']} {a['amount']:+.2f}"
+                for a in accounts
+            ) or "No PiggyBank"
+            if not rule["is_covered"]:
+                bank_name += " (choose PiggyBanks with option 5)"
+            estimates = [
+                f"{a['estimated_amount']:+.2f} {a['piggy_bank_currency']}"
+                for a in accounts if a.get("estimated_amount") is not None
+            ]
+            if estimates:
+                curr += f" ≈ {', '.join(estimates)} est."
             end_str = format_date(rule["end_date"]) if rule.get("end_date") else "None"
             desc = rule.get("description") or rule.get("category") or "-"
-            if rule.get("currency") and rule["currency"] != curr:
-                estimate = rule.get("estimated_amount")
-                est = f" ≈ {estimate:+.2f} {curr} est." if estimate is not None else ""
-                curr = f"{rule['currency']}{est} → Pending Cart"
-            elif rule.get("requires_confirmation"):
+            if rule.get("requires_confirmation"):
                 curr += " → Pending Cart"
             if rule.get("flexible_date"):
                 curr += " (date varies)"
@@ -1483,6 +1491,7 @@ def manage_recurring_rules():
     print("(2) Pause / Resume / Stop / Archive / Restore schedule")
     print("(3) Run due schedules now")
     print("(4) Delete recurring schedule")
+    print("(5) Change amount and PiggyBanks")
     print("(b) Back")
     choice = input("> ").strip().lower()
 
@@ -1503,7 +1512,7 @@ def manage_recurring_rules():
             start_date = parse_date(start_in)[:10] if start_in else date.today().isoformat()
             end_in = input(f"End date {date_format} (Enter for none): ").strip()
             end_date = parse_date(end_in)[:10] if end_in else None
-            flexible = input("Charge date varies? Stage each run on the start date's day with the date left open (y/N): ").strip().lower() == "y"
+            flexible = input("Real date varies? Stage each run on the first day of its period with the date left open (y/N): ").strip().lower() == "y"
             confirm_each = flexible or input("Confirm each run in the Pending Cart first? (y/N): ").strip().lower() == "y"
 
             res = api_post(
@@ -1563,6 +1572,34 @@ def manage_recurring_rules():
             print("✅ Recurring schedule deleted (past entries preserved).")
         else:
             print("❌ Delete failed:", res)
+
+    elif choice == "5":
+        try:
+            rule_id = int(input("Recurring Rule ID: "))
+            rule = next((r for r in rules if r["id"] == rule_id), None) if isinstance(rules, list) else None
+            if rule is None:
+                print("❌ No schedule with that ID.")
+                return
+            text = input(
+                f"Amount per PiggyBank ID in {rule['currency']}, future runs only (e.g. 8:600, 7:400): "
+            )
+            parts = []
+            for part in text.split(","):
+                bank_id, amount = part.split(":")
+                if not math.isfinite(float(amount)):
+                    raise ValueError("Amount must be finite")
+                parts.append((int(bank_id), abs(float(amount)) * (1 if rule["amount"] >= 0 else -1)))
+        except ValueError:
+            print("Input Error: Use PiggyBank ID:amount pairs separated by commas.")
+            return
+        res = api_put(f"/recurring/{rule_id}", json_data={
+            "amount": round(sum(amount for _, amount in parts), 2),
+            "accounts": [{"piggy_bank_id": bank_id, "amount": amount} for bank_id, amount in parts],
+        })
+        if isinstance(res, dict) and "id" in res:
+            print(f"✅ Schedule #{res['id']} is now {res['amount']:+.2f} {res['currency']} from {len(res['accounts'])} PiggyBank(s).")
+        else:
+            print("❌ Update failed:", res)
 
 
 # ----------------------------------------

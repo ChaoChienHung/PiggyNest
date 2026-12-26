@@ -5,9 +5,9 @@ from sqlalchemy.orm import Session
 
 from app.core.money import to_minor_units
 from app.domain.category_names import canonical_category
-from app.domain.recurring import parse_iso_date
+from app.domain.recurring import parse_iso_date, period_start
 from app.models.piggy_bank import PiggyBank
-from app.models.recurring_rule import RecurringExecution, RecurringRule
+from app.models.recurring_rule import RecurringExecution, RecurringRule, RecurringRuleAccount
 from app.models.transaction import Transaction
 
 
@@ -45,7 +45,10 @@ def attach_history(
         raise HistoryError(f"PiggyBank {piggy_bank_id} is not owned by user {user_id}")
     if status not in {"active", "paused", "stopped"}:
         raise HistoryError(f"Invalid status {status}")
-    parse_iso_date(start_date)
+    anchor_day = parse_iso_date(start_date).day
+    if flexible_date:
+        next_run_date = period_start(next_run_date, frequency)
+        anchor_day = parse_iso_date(next_run_date).day
     if parse_iso_date(next_run_date) <= parse_iso_date(start_date):
         raise HistoryError("next_run_date must be after start_date")
     if len(set(transaction_ids)) != len(transaction_ids) or not transaction_ids:
@@ -74,7 +77,6 @@ def attach_history(
 
     rule = RecurringRule(
         user_id=user_id,
-        piggy_bank_id=bank.id,
         amount_minor=to_minor_units(amount),  # in `currency` when given, else the PiggyBank's
         type=tx_type,
         category=canonical_category(category),
@@ -84,10 +86,12 @@ def attach_history(
         start_date=start_date,
         next_run_date=next_run_date,
         status=status,
-        currency=currency if currency and currency != bank.currency else None,
+        currency=currency or bank.currency,
+        anchor_day=anchor_day,
         requires_confirmation=requires_confirmation or flexible_date,
         flexible_date=flexible_date,
     )
+    rule.accounts = [RecurringRuleAccount(piggy_bank_id=bank.id, amount_minor=rule.amount_minor)]
     db.add(rule)
     db.flush()
     for tx in rows:
@@ -95,3 +99,42 @@ def attach_history(
         db.add(RecurringExecution(rule_id=rule.id, scheduled_date=tx.date.date().isoformat(), transaction_id=tx.id))
     db.flush()
     return rule
+
+
+def merge_schedules(db: Session, *, user_id: int, keep_id: int, merge_id: int) -> int:
+    """Move one schedule's history into another and delete the emptied schedule.
+
+    For a bill that was once tracked as two schedules because it moved between PiggyBanks.
+    Transactions keep their amounts, dates, and PiggyBanks; the kept schedule keeps its settings.
+    Returns how many transactions moved. The caller commits or rolls back.
+    """
+    if keep_id == merge_id:
+        raise HistoryError("Choose two different schedules")
+    rules = {
+        rule.id: rule for rule in db.query(RecurringRule)
+        .filter(RecurringRule.user_id == user_id, RecurringRule.id.in_([keep_id, merge_id]))
+    }
+    if len(rules) != 2:
+        raise HistoryError(f"Schedules {keep_id} and {merge_id} are not both owned by user {user_id}")
+    keep, merged = rules[keep_id], rules[merge_id]
+    if merged.status not in {"stopped", "archived"}:
+        raise HistoryError(f"Stop schedule {merge_id} before merging it")
+    if (keep.amount_minor > 0) != (merged.amount_minor > 0):
+        raise HistoryError("One schedule is income and the other spending")
+    shared = {e.scheduled_date for e in keep.executions} & {e.scheduled_date for e in merged.executions}
+    if shared:
+        raise HistoryError(f"Both schedules ran on {sorted(shared)}")
+
+    keep.start_date = min(keep.start_date, merged.start_date)  # anchor_day keeps the run day
+    moved = db.query(Transaction).filter(Transaction.recurring_rule_id == merge_id).update(
+        {Transaction.recurring_rule_id: keep_id}
+    )
+    db.query(RecurringExecution).filter(RecurringExecution.rule_id == merge_id).update(
+        {RecurringExecution.rule_id: keep_id}
+    )
+    db.flush()
+    db.expire(keep)
+    db.expire(merged)  # so the delete cascade no longer sees the moved runs
+    db.delete(merged)
+    db.flush()
+    return moved

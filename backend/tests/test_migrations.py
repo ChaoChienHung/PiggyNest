@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.migrations import _build_alembic_config, run_migrations
 
-HEAD_REVISION = "0014_plan_income_categories"
+HEAD_REVISION = "0015_recurring_accounts"
 
 
 EXPECTED_TABLES = {
@@ -22,6 +22,7 @@ EXPECTED_TABLES = {
     "notifications",
     "recurring_rules",
     "recurring_executions",
+    "recurring_rule_accounts",
     "monthly_plans",
     "plan_allocations",
     "finance_notes",

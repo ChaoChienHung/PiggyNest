@@ -728,6 +728,13 @@ def test_cli_pending_cart_and_recurring_management(monkeypatch, client, capsys):
     cli.manage_recurring_rules()
     assert "Posted 0 due recurring transaction" in capsys.readouterr().out
 
+    # Split it over two PiggyBanks
+    card = cli.api_post("/piggy-banks", json_data={"name": "Card", "currency": "NTD"})
+    answers = iter(["5", str(rule_id), f"{pb['id']}:60, {card['id']}:50"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.manage_recurring_rules()
+    assert "is now -110.00 NTD from 2 PiggyBank(s)" in capsys.readouterr().out
+
     answers = iter(["4", str(rule_id)])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     cli.manage_recurring_rules()

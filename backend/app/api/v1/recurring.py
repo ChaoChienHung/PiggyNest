@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
@@ -7,14 +7,15 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.domain.category_names import canonical_category
-from app.core.money import from_minor_units
+from app.core.money import from_minor_units, to_minor_units
 from app.domain.fx import estimate_minor, rates_to_ntd
-from app.domain.recurring import advance_date, parse_iso_date, process_due_recurring_rules
+from app.domain.recurring import advance_date, parse_iso_date, period_start, process_due_recurring_rules, rule_requires_confirmation
 from app.models.piggy_bank import PiggyBank
-from app.models.recurring_rule import RecurringExecution, RecurringRule
+from app.models.recurring_rule import RecurringExecution, RecurringRule, RecurringRuleAccount
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.recurring import (
+    RecurringAccountRead,
     RecurringRuleCreate,
     RecurringRuleRead,
     RecurringRuleUpdate,
@@ -39,9 +40,26 @@ def _get_user_bank(db: Session, pb_id: int, user_id: int) -> PiggyBank:
     return pb
 
 
-def _rule_currency(currency: Optional[str], bank: PiggyBank) -> Optional[str]:
-    """Store a schedule currency only when it differs from its PiggyBank's."""
-    return currency if currency and currency != bank.currency else None
+def _set_accounts(
+    db: Session, rule: RecurringRule, parts: Sequence[Tuple[int, float]], user_id: int
+) -> None:
+    """Replace the rule's accounts, checking ownership and that they pay exactly its amount."""
+    total = rule.amount_minor
+    amounts = [to_minor_units(amount) for _, amount in parts]
+    for bank_id, _ in parts:
+        _get_user_bank(db, bank_id, user_id)
+    if len(parts) > 1 and any(minor == 0 or (minor > 0) != (total > 0) for minor in amounts):
+        raise HTTPException(status_code=400, detail="Every PiggyBank's part needs an amount above zero")
+    if sum(amounts) != total:
+        raise HTTPException(status_code=400, detail="The PiggyBanks' parts must add up to the whole amount")
+    existing = {account.piggy_bank_id: account for account in rule.accounts}
+    accounts = []
+    for order, ((bank_id, _), minor) in enumerate(zip(parts, amounts)):
+        account = existing.get(bank_id) or RecurringRuleAccount(piggy_bank_id=bank_id)
+        account.amount_minor = minor
+        account.sort_order = order
+        accounts.append(account)
+    rule.accounts = accounts
 
 
 def _get_user_rule(db: Session, rule_id: int, user_id: int) -> RecurringRule:
@@ -55,28 +73,45 @@ def _get_user_rule(db: Session, rule_id: int, user_id: int) -> RecurringRule:
     return rule
 
 
-def _serialize(
-    rule: RecurringRule,
-    bank: Optional[PiggyBank] = None,
-    execution_count: int = 0,
-    rates=None,
-) -> RecurringRuleRead:
-    pb = bank or rule.piggy_bank
-    currency = rule.currency or (pb.currency if pb else None)
-    estimated = None
-    if pb and currency and currency != pb.currency and rates is not None:
-        minor = estimate_minor(rule.amount_minor, currency, pb.currency, rates)
-        estimated = None if minor is None else from_minor_units(minor)
+def execution_counts(db: Session, user_id: int) -> Dict[int, int]:
+    """Runs per rule; a run split over PiggyBanks counts once."""
+    rows = (
+        db.query(RecurringExecution.rule_id, func.count(RecurringExecution.id))
+        .join(RecurringRule)
+        .filter(RecurringRule.user_id == user_id, RecurringExecution.leg == 0)
+        .group_by(RecurringExecution.rule_id)
+        .all()
+    )
+    return {rule_id: count for rule_id, count in rows}
+
+
+def serialize_rule(rule: RecurringRule, execution_count: int = 0, rates=None) -> RecurringRuleRead:
+    accounts = []
+    for account in rule.accounts:
+        bank = account.piggy_bank
+        estimated = None
+        if bank.currency != rule.currency and rates is not None:
+            minor = estimate_minor(account.amount_minor, rule.currency, bank.currency, rates)
+            estimated = None if minor is None else from_minor_units(minor)
+        accounts.append(RecurringAccountRead(
+            piggy_bank_id=bank.id,
+            piggy_bank_name=bank.name,
+            piggy_bank_currency=bank.currency,
+            amount=from_minor_units(account.amount_minor),
+            estimated_amount=estimated,
+        ))
+    first = accounts[0] if accounts else None
     return RecurringRuleRead(
         id=rule.id,
-        piggy_bank_id=rule.piggy_bank_id,
-        piggy_bank_name=pb.name if pb else None,
-        piggy_bank_currency=pb.currency if pb else None,
+        accounts=accounts,
+        is_covered=rule.is_covered,
+        piggy_bank_id=first.piggy_bank_id if first else None,
+        piggy_bank_name=first.piggy_bank_name if first else None,
+        piggy_bank_currency=first.piggy_bank_currency if first else None,
         amount=rule.amount,
-        currency=currency,
-        estimated_amount=estimated,
-        requires_confirmation=bool(rule.requires_confirmation or rule.flexible_date
-                                   or (pb is not None and currency != pb.currency)),
+        currency=rule.currency,
+        estimated_amount=first.estimated_amount if first else None,
+        requires_confirmation=rule_requires_confirmation(rule),
         flexible_date=bool(rule.flexible_date),
         type=rule.type,
         category=rule.category,
@@ -85,6 +120,7 @@ def _serialize(
         interval=rule.interval,
         start_date=rule.start_date,
         next_run_date=rule.next_run_date,
+        anchor_day=rule.anchor_day,
         end_date=rule.end_date,
         status=rule.status,
         execution_count=execution_count,
@@ -105,20 +141,9 @@ def list_recurring_rules(
         .order_by(RecurringRule.id.desc())
         .all()
     )
-    banks = {
-        pb.id: pb
-        for pb in db.query(PiggyBank).filter(PiggyBank.user_id == current_user.id).all()
-    }
-    count_rows = (
-        db.query(RecurringExecution.rule_id, func.count(RecurringExecution.id))
-        .join(RecurringRule)
-        .filter(RecurringRule.user_id == current_user.id)
-        .group_by(RecurringExecution.rule_id)
-        .all()
-    )
-    counts = {rule_id: count for rule_id, count in count_rows}
+    counts = execution_counts(db, current_user.id)
     rates = rates_to_ntd(db, current_user.id)
-    return [_serialize(rule, banks.get(rule.piggy_bank_id), counts.get(rule.id, 0), rates) for rule in rules]
+    return [serialize_rule(rule, counts.get(rule.id, 0), rates) for rule in rules]
 
 
 @router.post("", response_model=RecurringRuleRead)
@@ -128,12 +153,18 @@ def create_recurring_rule(
     current_user: User = Depends(get_current_user),
 ):
     """Create a recurring transaction schedule and process due occurrences if applicable."""
-    bank = _get_user_bank(db, payload.piggy_bank_id, current_user.id)
+    parts = (
+        [(a.piggy_bank_id, a.amount) for a in payload.accounts]
+        if payload.accounts else [(payload.piggy_bank_id, payload.amount)]
+    )
+    banks = [_get_user_bank(db, bank_id, current_user.id) for bank_id, _ in parts]
+    currency = payload.currency or banks[0].currency
     _validate_transfer_direction(payload.type, payload.amount)
     if payload.end_date and payload.end_date < payload.start_date:
         raise HTTPException(status_code=400, detail="End date must be on or after start date")
-    rule_currency = _rule_currency(payload.currency, bank)
-    if rule_currency and payload.initial_transaction_id is not None:
+    if payload.initial_transaction_id is not None and len(parts) > 1:
+        raise HTTPException(status_code=400, detail="An initial transaction needs a schedule paid from one PiggyBank")
+    if payload.initial_transaction_id is not None and currency != banks[0].currency:
         raise HTTPException(
             status_code=400,
             detail="A cross-currency schedule stages each run in the Pending Cart; create it without an initial transaction",
@@ -153,18 +184,18 @@ def create_recurring_rule(
         if initial_tx is None:
             raise HTTPException(status_code=404, detail="Initial transaction not found")
 
-    anchor_day = parse_iso_date(payload.start_date).day
+    first_run = period_start(payload.start_date, payload.frequency) if payload.flexible_date else payload.start_date
+    anchor_day = parse_iso_date(first_run).day
     next_run = (
-        advance_date(payload.start_date, payload.frequency, payload.interval, anchor_day=anchor_day)
+        advance_date(first_run, payload.frequency, payload.interval, anchor_day=anchor_day)
         if initial_tx is not None
-        else payload.start_date
+        else first_run
     )
     initial_status = "stopped" if (payload.end_date and next_run > payload.end_date) else "active"
 
     rule = RecurringRule(
         user_id=current_user.id,
-        piggy_bank_id=bank.id,
-        currency=rule_currency,
+        currency=currency,
         requires_confirmation=payload.requires_confirmation or payload.flexible_date,
         flexible_date=payload.flexible_date,
         type=payload.type,
@@ -174,10 +205,12 @@ def create_recurring_rule(
         interval=payload.interval,
         start_date=payload.start_date,
         next_run_date=next_run,
+        anchor_day=anchor_day,
         end_date=payload.end_date,
         status=initial_status,
     )
     rule.amount = payload.amount
+    _set_accounts(db, rule, parts, current_user.id)
     db.add(rule)
     db.flush()
 
@@ -194,8 +227,8 @@ def create_recurring_rule(
     db.commit()
     process_due_recurring_rules(db, current_user.id)
     db.refresh(rule)
-    exec_count = db.query(RecurringExecution).filter(RecurringExecution.rule_id == rule.id).count()
-    return _serialize(rule, bank, exec_count, rates_to_ntd(db, current_user.id))
+    counts = execution_counts(db, current_user.id)
+    return serialize_rule(rule, counts.get(rule.id, 0), rates_to_ntd(db, current_user.id))
 
 
 @router.put("/{rule_id}", response_model=RecurringRuleRead)
@@ -205,7 +238,7 @@ def update_recurring_rule(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Edit a recurring schedule, including pausing, resuming, or stopping future runs."""
+    """Edit a recurring schedule or its status. Only future runs change."""
     rule = _get_user_rule(db, rule_id, current_user.id)
     data = payload.model_dump(exclude_unset=True)
 
@@ -219,7 +252,11 @@ def update_recurring_rule(
     next_amount = data.get("amount", rule.amount)
     _validate_transfer_direction(next_type, next_amount)
 
-    if "amount" in data and data["amount"] is not None:
+    if data.get("amount") is not None:
+        if payload.accounts is None and to_minor_units(data["amount"]) != rule.amount_minor:
+            if len(rule.accounts) != 1:
+                raise HTTPException(status_code=400, detail="Say how much each PiggyBank pays of the new amount")
+            rule.accounts[0].amount_minor = to_minor_units(data["amount"])
         rule.amount = data["amount"]
     if "type" in data and data["type"] is not None:
         rule.type = data["type"]
@@ -232,28 +269,37 @@ def update_recurring_rule(
     if "interval" in data and data["interval"] is not None:
         rule.interval = data["interval"]
     if "next_run_date" in data and data["next_run_date"] is not None:
-        rule.next_run_date = data["next_run_date"]
+        if data["next_run_date"] != rule.next_run_date:
+            rule.next_run_date = data["next_run_date"]
+            rule.anchor_day = parse_iso_date(rule.next_run_date).day
     if "end_date" in data:
         rule.end_date = data["end_date"]
     if "status" in data and data["status"] is not None:
         rule.status = data["status"]
-    if "currency" in data:
-        rule.currency = _rule_currency(data["currency"], _get_user_bank(db, rule.piggy_bank_id, current_user.id))
+    if data.get("currency"):
+        rule.currency = data["currency"]
+    if payload.accounts is not None:
+        _set_accounts(
+            db, rule, [(a.piggy_bank_id, a.amount) for a in payload.accounts], current_user.id
+        )
+    if status == "active" and not rule.is_covered:
+        raise HTTPException(status_code=409, detail="Choose PiggyBanks that pay the whole amount before resuming.")
     if data.get("flexible_date") is not None:
         rule.flexible_date = data["flexible_date"]
     if data.get("requires_confirmation") is not None:
         rule.requires_confirmation = data["requires_confirmation"]
     if rule.flexible_date:
         rule.requires_confirmation = True
+        rule.next_run_date = period_start(rule.next_run_date, rule.frequency)
+        rule.anchor_day = parse_iso_date(rule.next_run_date).day
 
     if rule.end_date and rule.end_date < rule.start_date:
         raise HTTPException(status_code=400, detail="End date must be on or after start date")
 
     db.commit()
     db.refresh(rule)
-    bank = _get_user_bank(db, rule.piggy_bank_id, current_user.id)
-    exec_count = db.query(RecurringExecution).filter(RecurringExecution.rule_id == rule.id).count()
-    return _serialize(rule, bank, exec_count, rates_to_ntd(db, current_user.id))
+    counts = execution_counts(db, current_user.id)
+    return serialize_rule(rule, counts.get(rule.id, 0), rates_to_ntd(db, current_user.id))
 
 
 @router.post("/run-due")

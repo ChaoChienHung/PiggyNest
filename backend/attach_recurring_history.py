@@ -22,7 +22,7 @@ def main():
     parser.add_argument("--currency", help="Charge currency when it differs from the PiggyBank's")
     parser.add_argument("--requires-confirmation", action="store_true", help="Stage each future run in the Pending Cart")
     parser.add_argument("--flexible-date", action="store_true",
-                        help="Charge date varies: stage runs on the start date's day with the date left open")
+                        help="Real date varies: stage runs on the first day of each period with the date left open")
     parser.add_argument("--type", default="expense")
     parser.add_argument("--category")
     parser.add_argument("--description")

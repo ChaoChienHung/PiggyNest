@@ -11,7 +11,11 @@ from app.db.base import Base
 
 class RecurringRule(Base):
     """
-    Stateful recurrence schedule attached to a PiggyBank.
+    Recurring plan: what repeats, when, and which PiggyBanks pay it (`accounts`).
+
+    `amount_minor` is the whole amount in the rule's own `currency`; the accounts' amounts add up
+    to it. A rule loses an account when that PiggyBank is deleted; it then stays, paused, until
+    its accounts cover the amount again.
 
     Calendar dates (`start_date`, `next_run_date`, `end_date`) are stored as ISO
     `YYYY-MM-DD` strings so timezone offsets never shift scheduled occurrences.
@@ -21,16 +25,14 @@ class RecurringRule(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    piggy_bank_id: Mapped[int] = mapped_column(Integer, ForeignKey("piggy_banks.id", ondelete="CASCADE"), nullable=False, index=True)
 
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     type: Mapped[str] = mapped_column(String(50), nullable=False, default="expense")
     category: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    # The schedule's own currency for `amount_minor`; NULL means the PiggyBank's currency.
-    # A different currency posts each occurrence to the Pending Cart for the owner to confirm
-    # the final PiggyBank-currency amount.
-    currency: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    # Currency of `amount_minor` and of every account's amount. When a paying PiggyBank uses a
+    # different one, runs go to the Pending Cart for the owner to confirm the charged amount.
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
     # Stage every run in the Pending Cart for the owner to confirm (forced for cross-currency).
     requires_confirmation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
     # No fixed charge date: the rule's day is only when a run is staged, the expected date stays
@@ -43,6 +45,8 @@ class RecurringRule(Base):
     start_date: Mapped[str] = mapped_column(String(10), nullable=False)
     next_run_date: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
     end_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    # Day of month that monthly and yearly runs return to after a shorter month.
+    anchor_day: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
 
     # 'active' | 'paused' | 'stopped' | 'archived'
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active", server_default="active", index=True)
@@ -50,7 +54,12 @@ class RecurringRule(Base):
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
-    piggy_bank = relationship("PiggyBank")
+    accounts = relationship(
+        "RecurringRuleAccount",
+        back_populates="rule",
+        cascade="all, delete-orphan",
+        order_by="RecurringRuleAccount.sort_order, RecurringRuleAccount.id",
+    )
     executions = relationship("RecurringExecution", back_populates="rule", cascade="all, delete-orphan")
 
     @property
@@ -61,10 +70,34 @@ class RecurringRule(Base):
     def amount(self, value: float) -> None:
         self.amount_minor = to_minor_units(value)
 
+    @property
+    def is_covered(self) -> bool:
+        """Whether the accounts pay exactly the whole amount, so the rule can run."""
+        return bool(self.accounts) and sum(a.amount_minor for a in self.accounts) == self.amount_minor
+
+
+class RecurringRuleAccount(Base):
+    """The part of a rule that one PiggyBank pays (or receives), in the rule's currency."""
+
+    __tablename__ = "recurring_rule_accounts"
+    __table_args__ = (UniqueConstraint("rule_id", "piggy_bank_id", name="uq_recurring_rule_account"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rule_id: Mapped[int] = mapped_column(Integer, ForeignKey("recurring_rules.id", ondelete="CASCADE"), nullable=False, index=True)
+    piggy_bank_id: Mapped[int] = mapped_column(Integer, ForeignKey("piggy_banks.id", ondelete="CASCADE"), nullable=False, index=True)
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+
+    rule = relationship("RecurringRule", back_populates="accounts")
+    piggy_bank = relationship("PiggyBank")
+
 
 class RecurringExecution(Base):
     """
     Idempotency ledger recording each executed occurrence of a RecurringRule.
+
+    A run paid from several PiggyBanks has one row per account, numbered by `leg`. Leg 0 always
+    exists, so the unique key stops a date from running twice.
     """
 
     __tablename__ = "recurring_executions"
@@ -72,10 +105,11 @@ class RecurringExecution(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     rule_id: Mapped[int] = mapped_column(Integer, ForeignKey("recurring_rules.id", ondelete="CASCADE"), nullable=False, index=True)
     scheduled_date: Mapped[str] = mapped_column(String(10), nullable=False)
+    leg: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     transaction_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
     )
-    # Set when a cross-currency occurrence was staged in the Pending Cart instead of posted.
+    # Set when the occurrence was staged in the Pending Cart instead of posted.
     pending_transaction_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("pending_transactions.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -84,5 +118,5 @@ class RecurringExecution(Base):
     rule = relationship("RecurringRule", back_populates="executions")
 
     __table_args__ = (
-        UniqueConstraint("rule_id", "scheduled_date", name="uq_recurring_rule_date"),
+        UniqueConstraint("rule_id", "scheduled_date", "leg", name="uq_recurring_rule_date_leg"),
     )

@@ -1,45 +1,40 @@
 import { apiClient } from './client';
 import type { RecurrenceFrequency, RecurrenceStatus, RecurringRule } from '../types';
 
+export interface RecurringPlanPayload {
+    /** The whole signed amount, in `currency`. */
+    amount: number;
+    /** Omitted means the first PiggyBank's currency; a different one stages runs in the Pending Cart. */
+    currency?: string;
+    accounts?: { piggy_bank_id: number; amount: number }[];
+    type: string;
+    category?: string | null;
+    description?: string | null;
+    frequency: RecurrenceFrequency;
+    interval: number;
+    end_date?: string | null;
+    requires_confirmation?: boolean;
+    flexible_date?: boolean;
+}
+
 export const recurringApi = {
     list: async (): Promise<RecurringRule[]> => {
         const res = await apiClient.get('/recurring');
         return res.data;
     },
-    create: async (payload: {
-        piggy_bank_id: number;
-        amount: number;
-        type: string;
-        category?: string | null;
-        description?: string | null;
-        frequency: RecurrenceFrequency;
-        interval: number;
+    /** Name either one `piggy_bank_id` for the whole amount or `accounts` that split it. */
+    create: async (payload: RecurringPlanPayload & {
+        piggy_bank_id?: number;
         start_date: string;
-        end_date?: string | null;
-        /** The schedule's own currency; a different one stages each run in the Pending Cart. */
-        currency?: string | null;
-        requires_confirmation?: boolean;
-        flexible_date?: boolean;
         initial_transaction_id?: number;
     }): Promise<RecurringRule> => {
         const res = await apiClient.post('/recurring', payload);
         return res.data;
     },
+    /** Changes future runs only. */
     update: async (
         id: number,
-        payload: {
-            amount?: number;
-            type?: string;
-            category?: string | null;
-            description?: string | null;
-            frequency?: RecurrenceFrequency;
-            interval?: number;
-            next_run_date?: string;
-            end_date?: string | null;
-            status?: RecurrenceStatus;
-            requires_confirmation?: boolean;
-            flexible_date?: boolean;
-        },
+        payload: Partial<RecurringPlanPayload> & { next_run_date?: string; status?: RecurrenceStatus },
     ): Promise<RecurringRule> => {
         const res = await apiClient.put(`/recurring/${id}`, payload);
         return res.data;

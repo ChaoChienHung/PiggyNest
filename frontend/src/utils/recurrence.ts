@@ -44,3 +44,39 @@ export const anchorInPeriod = (iso: string, frequency: RecurrenceFrequency, pick
     }
     return iso.slice(0, 10);
 };
+
+/** First day of the month, Monday-to-Sunday week, or year containing `iso`; mirrors the backend. */
+export const periodStart = (iso: string, frequency: RecurrenceFrequency): string =>
+    anchorInPeriod(iso, frequency, { monthDay: 1, weekday: 0, month: 1 });
+
+/** The same day `interval` periods later. Only for picked days, which exist in every period. */
+const addPeriods = (iso: string, frequency: RecurrenceFrequency, interval: number): string => {
+    const [y, m, d] = parts(iso);
+    const date = frequency === 'monthly' ? new Date(Date.UTC(y, m - 1 + interval, d))
+        : frequency === 'yearly' ? new Date(Date.UTC(y + interval, m - 1, d))
+        : new Date(Date.UTC(y, m - 1, d + interval * (frequency === 'weekly' ? 7 : 1)));
+    return date.toISOString().slice(0, 10);
+};
+
+/**
+ * The next run after the owner picks a day, never in the past. `currentRun` is an existing
+ * schedule's next run, whose period is kept; a new schedule starts from `today`'s period. A
+ * varying date runs on the period's first day; an existing schedule still due this period
+ * keeps this period's run, so the bill is not skipped.
+ */
+export const nextRunOn = (
+    { today, currentRun, frequency, interval, pick, flexible }: {
+        today: string; currentRun: string | null; frequency: RecurrenceFrequency;
+        interval: number; pick: RepeatDay; flexible: boolean;
+    },
+): string => {
+    const inPeriod = (iso: string) => flexible ? periodStart(iso, frequency) : anchorInPeriod(iso, frequency, pick);
+    const earliest = flexible && currentRun ? periodStart(today, frequency) : today;
+    let run = inPeriod(currentRun ?? today);
+    // A monthly day of 29-31 (older schedules) must not roll into the following month.
+    for (let base = periodStart(run, frequency); run < earliest;) {
+        base = addPeriods(base, frequency, currentRun ? interval : 1);
+        run = inPeriod(base);
+    }
+    return run;
+};

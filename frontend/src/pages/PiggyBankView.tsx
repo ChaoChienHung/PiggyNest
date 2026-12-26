@@ -18,7 +18,7 @@ import { formatMoney, impliedRateLabel } from '../utils/money';
 import { useAuth } from '../context/useAuth';
 import { useRates } from '../context/useRates';
 import { convertAmount, displayCurrencyOptions } from '../utils/currency';
-import { MONTH_DAYS, MONTH_NAMES, WEEKDAYS, anchorInPeriod, daysInMonthNoLeap, repeatDayFrom, type RepeatDay } from '../utils/recurrence';
+import { MONTH_DAYS, MONTH_NAMES, WEEKDAYS, anchorInPeriod, daysInMonthNoLeap, periodStart, repeatDayFrom, type RepeatDay } from '../utils/recurrence';
 import { asDateFormat, formatDate, isoDatePart, parseDate, todayIsoDate } from '../utils/dates';
 
 const transferNote = (description?: string) => {
@@ -303,7 +303,9 @@ export const PiggyBankView = () => {
                     finalDate = `${isoDate}T00:00:00`;
                 }
                 const crossCurrency = addMode === 'recurring' && !!recCurrency && recCurrency !== bank?.currency;
-                const ruleStart = isoDate ? anchorInPeriod(isoDate, recFrequency, recDay ?? repeatDayFrom(isoDate)) : null;
+                const ruleStart = !isoDate ? null
+                    : recFlexible ? periodStart(isoDate, recFrequency)
+                    : anchorInPeriod(isoDate, recFrequency, recDay ?? repeatDayFrom(isoDate));
                 const ruleFlags = {
                     requires_confirmation: crossCurrency || recFlexible || recConfirm,
                     flexible_date: recFlexible,
@@ -830,7 +832,7 @@ export const PiggyBankView = () => {
                                 />
                             </div>
                         </div>
-                        {newRecurring && recFrequency === 'yearly' && (
+                        {newRecurring && !recFlexible && recFrequency === 'yearly' && (
                             <div className="tx-recurring-field">
                                 <label className="block font-medium text-text-secondary mb-1">Month</label>
                                 <ThemedSelect
@@ -844,10 +846,10 @@ export const PiggyBankView = () => {
                                 />
                             </div>
                         )}
-                        {newRecurring && recFrequency !== 'daily' && (
+                        {newRecurring && !recFlexible && recFrequency !== 'daily' && (
                             <div className="tx-recurring-field">
                                 <label className="block font-medium text-text-secondary mb-1">
-                                    {recFlexible ? 'Add to Pending on' : 'Repeats on'}
+                                    Repeats on
                                 </label>
                                 {recFrequency === 'weekly' ? (
                                     <ThemedSelect
@@ -895,7 +897,7 @@ export const PiggyBankView = () => {
                                     checked={recFlexible}
                                     onChange={e => setRecFlexible(e.target.checked)}
                                 />
-                                <span>Charge date varies (enter the real date when confirming)</span>
+                                <span>The real date varies (added to Pending on the first day of each period)</span>
                             </label>
                             <label className="planning-activate-checkbox">
                                 <input
@@ -933,6 +935,7 @@ export const PiggyBankView = () => {
                                 </button>
                             </>
                         )}
+                        <Link to="/planning?section=recurring" className="btn btn-secondary text-xs">Edit Schedule</Link>
                         {ruleActionMsg && <span className="text-xs text-success" role="status">{ruleActionMsg}</span>}
                     </div>
                 </div>

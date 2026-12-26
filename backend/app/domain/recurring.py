@@ -4,12 +4,13 @@ from typing import List, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core.money import from_minor_units
 from app.domain.category_names import canonical_category
 from app.domain.fx import estimate_minor, rates_to_ntd
 from app.models.pending_transaction import PendingTransaction
 from app.domain.notifications import create_notification
 from app.models.piggy_bank import PiggyBank
-from app.models.recurring_rule import RecurringExecution, RecurringRule
+from app.models.recurring_rule import RecurringExecution, RecurringRule, RecurringRuleAccount
 from app.models.transaction import Transaction
 
 MAX_CATCHUP_OCCURRENCES = 366
@@ -47,11 +48,138 @@ def advance_date(
     raise ValueError(f"Unsupported recurrence frequency: {frequency}")
 
 
+def period_start(value: str, frequency: str) -> str:
+    """First day of the month, week (Monday), or year containing `value`; a day is its own period.
+
+    A schedule whose real date varies is staged then, so it waits in Pending for the whole period.
+    """
+    d = parse_iso_date(value)
+    if frequency == "weekly":
+        d -= timedelta(days=d.weekday())
+    elif frequency == "monthly":
+        d = d.replace(day=1)
+    elif frequency == "yearly":
+        d = d.replace(month=1, day=1)
+    return d.isoformat()
+
+
 def rule_requires_confirmation(rule: RecurringRule) -> bool:
     """Runs wait in the Pending Cart when asked, when the date is flexible, or across currencies."""
-    bank_currency = rule.piggy_bank.currency if rule.piggy_bank is not None else None
-    foreign = bool(rule.currency) and rule.currency != bank_currency
+    foreign = any(account.piggy_bank.currency != rule.currency for account in rule.accounts)
     return bool(rule.requires_confirmation or rule.flexible_date or foreign)
+
+
+def release_deleted_bank(db: Session, user_id: int, bank: PiggyBank) -> None:
+    """Keep schedules when a PiggyBank they use is deleted; active ones pause until re-assigned."""
+    rules = (
+        db.query(RecurringRule)
+        .join(RecurringRuleAccount)
+        .filter(RecurringRule.user_id == user_id, RecurringRuleAccount.piggy_bank_id == bank.id)
+        .all()
+    )
+    for rule in rules:
+        rule.accounts = [account for account in rule.accounts if account.piggy_bank_id != bank.id]
+        if rule.status != "active":
+            continue
+        rule.status = "paused"
+        label = rule.description or rule.category or rule.type.title()
+        create_notification(
+            db,
+            user_id=user_id,
+            kind="recurring_paused",
+            title=f"Recurring schedule paused: {label}",
+            body=(
+                f"{bank.name} was deleted, so this schedule no longer covers its whole amount.\n\n"
+                f"Amount: {rule.amount:.2f} {rule.currency}\n"
+                f"Next run was: {rule.next_run_date}\n\n"
+                "Choose its PiggyBanks in Financial Planning > Recurring, then resume it."
+            ),
+            event_key=f"recurring_unassigned:{rule.id}:{bank.id}",
+        )
+
+
+def _stage_run(db: Session, rule: RecurringRule, scheduled: str, estimates: List[int]) -> None:
+    """Put one run in the Pending Cart, one item per account, for the owner to confirm."""
+    lines = []
+    for leg, (account, amount_minor) in enumerate(zip(rule.accounts, estimates)):
+        bank = account.piggy_bank
+        foreign = bank.currency != rule.currency
+        pending = PendingTransaction(
+            user_id=rule.user_id,
+            piggy_bank_id=bank.id,
+            amount_minor=amount_minor,
+            original_amount_minor=account.amount_minor if foreign else None,
+            original_currency=rule.currency if foreign else None,
+            type=rule.type,
+            category=canonical_category(rule.category),
+            description=rule.description,
+            expected_date=None if rule.flexible_date else scheduled,
+            status="pending",
+        )
+        db.add(pending)
+        db.flush()
+        db.add(RecurringExecution(
+            rule_id=rule.id, scheduled_date=scheduled, leg=leg, pending_transaction_id=pending.id,
+        ))
+        line = f"{bank.name}: {from_minor_units(account.amount_minor):.2f} {rule.currency}"
+        if foreign:
+            line += f" (estimate {from_minor_units(amount_minor):.2f} {bank.currency} at today's saved rate)"
+        lines.append(line)
+    label = rule.description or rule.category or rule.type.title()
+    date_line = (
+        f"Period starting: {scheduled} (enter the real date when you confirm)"
+        if rule.flexible_date else f"Date: {scheduled}"
+    )
+    create_notification(
+        db,
+        user_id=rule.user_id,
+        kind="recurring_pending",
+        title=f"Confirm recurring entry: {label}",
+        body=(
+            "A run of your recurring schedule is waiting in your Pending Cart.\n\n"
+            f"{date_line}\n" + "\n".join(lines) + "\n\n"
+            "Confirm it with the amount your bank actually recorded."
+        ),
+        event_key=f"recurring:{rule.id}:{scheduled}",
+    )
+
+
+def _post_run(db: Session, rule: RecurringRule, scheduled: str) -> List[Transaction]:
+    """Post one run to the ledger, one transaction per account."""
+    posted = []
+    for leg, account in enumerate(rule.accounts):
+        tx = Transaction(
+            piggy_bank_id=account.piggy_bank_id,
+            amount_minor=account.amount_minor,
+            type=rule.type,
+            category=canonical_category(rule.category),
+            description=rule.description,
+            date=datetime.fromisoformat(f"{scheduled}T00:00:00"),
+            recurring_rule_id=rule.id,
+        )
+        db.add(tx)
+        db.flush()
+        db.add(RecurringExecution(rule_id=rule.id, scheduled_date=scheduled, leg=leg, transaction_id=tx.id))
+        posted.append(tx)
+    label = rule.description or rule.category or rule.type.title()
+    lines = "\n".join(
+        f"{account.piggy_bank.name}: {from_minor_units(account.amount_minor):+.2f} {rule.currency}"
+        for account in rule.accounts
+    )
+    create_notification(
+        db,
+        user_id=rule.user_id,
+        kind="recurring_posted",
+        title=f"Recurring entry posted: {label}",
+        body=(
+            f"Your recurring schedule ({rule.frequency}, every {rule.interval}) was posted.\n\n"
+            f"Date: {scheduled}\n{lines}\n"
+            f"Category: {rule.category or 'Uncategorized'}\n"
+            f"Description: {rule.description or '-'}"
+        ),
+        event_key=f"recurring:{rule.id}:{scheduled}",
+    )
+    return posted
 
 
 def process_due_recurring_rules(
@@ -60,8 +188,8 @@ def process_due_recurring_rules(
     as_of: Optional[str] = None,
 ) -> List[Transaction]:
     """
-    Atomically and idempotently post all due recurring occurrences for `user_id`
-    up to `as_of` (defaults to today's local calendar date).
+    Atomically and idempotently run all due recurring occurrences for `user_id`
+    up to `as_of` (defaults to today's local calendar date). Returns the posted transactions.
     """
     cutoff = parse_iso_date(as_of).isoformat() if as_of else date.today().isoformat()
     rules = (
@@ -76,20 +204,14 @@ def process_due_recurring_rules(
     if not rules:
         return []
 
-    banks_by_id = {
-        pb.id: pb
-        for pb in db.query(PiggyBank).filter(PiggyBank.user_id == user_id).all()
-    }
     created: List[Transaction] = []
     rates = None
 
     for rule in rules:
-        bank = banks_by_id.get(rule.piggy_bank_id)
-        if bank is None:
-            rule.status = "stopped"
+        if not rule.is_covered:
+            rule.status = "paused"
             continue
-
-        anchor_day = parse_iso_date(rule.start_date).day
+        confirm = rule_requires_confirmation(rule)
         iterations = 0
         while (
             rule.status == "active"
@@ -101,113 +223,34 @@ def process_due_recurring_rules(
                 break
 
             scheduled = rule.next_run_date
-            existing = (
-                db.query(RecurringExecution)
+            ran = (
+                db.query(RecurringExecution.id)
                 .filter(
                     RecurringExecution.rule_id == rule.id,
                     RecurringExecution.scheduled_date == scheduled,
                 )
                 .first()
             )
-            rule_currency = rule.currency or bank.currency
-            foreign = rule_currency != bank.currency
-            if existing is None and (foreign or rule_requires_confirmation(rule)):
-                # Stage in the Pending Cart: a cross-currency run carries an estimate at today's
-                # saved rate; the owner confirms the amount (and, for a flexible-date rule, the
-                # real date) before anything reaches the ledger.
-                amount_minor = rule.amount_minor
-                if foreign:
-                    if rates is None:
-                        rates = rates_to_ntd(db, user_id)
-                    amount_minor = estimate_minor(rule.amount_minor, rule_currency, bank.currency, rates)
-                    if amount_minor is None:
-                        break  # No rate yet: leave this occurrence due until one is saved.
-                pending = PendingTransaction(
-                    user_id=user_id,
-                    piggy_bank_id=rule.piggy_bank_id,
-                    amount_minor=amount_minor,
-                    original_amount_minor=rule.amount_minor if foreign else None,
-                    original_currency=rule_currency if foreign else None,
-                    type=rule.type,
-                    category=canonical_category(rule.category),
-                    description=rule.description,
-                    expected_date=None if rule.flexible_date else scheduled,
-                    status="pending",
-                )
-                db.add(pending)
-                db.flush()
-                db.add(RecurringExecution(
-                    rule_id=rule.id,
-                    scheduled_date=scheduled,
-                    pending_transaction_id=pending.id,
-                ))
-                label = rule.description or rule.category or rule.type.title()
-                amount_lines = (
-                    f"Charged: {rule.amount:.2f} {rule_currency}\n"
-                    f"Estimate: {amount_minor / 100:.2f} {bank.currency} (today's saved rate)\n"
-                    if foreign else f"Amount: {rule.amount:.2f} {bank.currency}\n"
-                )
-                date_line = (
-                    f"Period starting: {scheduled} (enter the real charge date when you confirm)\n"
-                    if rule.flexible_date else f"Date: {scheduled}\n"
-                )
-                create_notification(
-                    db,
-                    user_id=user_id,
-                    kind="recurring_pending",
-                    title=f"Confirm recurring charge: {label}",
-                    body=(
-                        f"Your recurring schedule for {bank.name} is waiting in your Pending Cart.\n\n"
-                        f"{date_line}{amount_lines}\n"
-                        f"Confirm it with the {bank.currency} amount your bank actually charged."
-                    ),
-                    event_key=f"recurring:{rule.id}:{scheduled}",
-                )
-            elif existing is None:
-                tx = Transaction(
-                    piggy_bank_id=rule.piggy_bank_id,
-                    amount_minor=rule.amount_minor,
-                    type=rule.type,
-                    category=canonical_category(rule.category),
-                    description=rule.description,
-                    date=datetime.fromisoformat(f"{scheduled}T00:00:00"),
-                    recurring_rule_id=rule.id,
-                )
-                db.add(tx)
-                db.flush()
+            if ran is None and confirm:
+                if rates is None:
+                    rates = rates_to_ntd(db, user_id)
+                estimates = [
+                    account.amount_minor if account.piggy_bank.currency == rule.currency
+                    else estimate_minor(account.amount_minor, rule.currency, account.piggy_bank.currency, rates)
+                    for account in rule.accounts
+                ]
+                if None in estimates:
+                    break  # No rate yet: leave the whole run due until one is saved.
+                _stage_run(db, rule, scheduled, estimates)
+            elif ran is None:
+                created.extend(_post_run(db, rule, scheduled))
 
-                execution = RecurringExecution(
-                    rule_id=rule.id,
-                    scheduled_date=scheduled,
-                    transaction_id=tx.id,
-                )
-                db.add(execution)
-                created.append(tx)
-
-                sign = "+" if rule.amount >= 0 else "-"
-                label = rule.description or rule.category or rule.type.title()
-                create_notification(
-                    db,
-                    user_id=user_id,
-                    kind="recurring_posted",
-                    title=f"Recurring entry posted: {label}",
-                    body=(
-                        f"Your recurring schedule ({rule.frequency}, every {rule.interval}) "
-                        f"posted a transaction to {bank.name}.\n\n"
-                        f"Date: {scheduled}\n"
-                        f"Amount: {sign}{abs(rule.amount):.2f} {bank.currency}\n"
-                        f"Category: {tx.category or 'Uncategorized'}\n"
-                        f"Description: {tx.description or '-'}"
-                    ),
-                    event_key=f"recurring:{rule.id}:{scheduled}",
-                )
-
-            next_date = advance_date(scheduled, rule.frequency, rule.interval, anchor_day=anchor_day)
-            rule.next_run_date = next_date
+            rule.next_run_date = advance_date(
+                scheduled, rule.frequency, rule.interval, anchor_day=rule.anchor_day
+            )
             if rule.end_date and rule.next_run_date > rule.end_date:
                 rule.status = "stopped"
             iterations += 1
 
-    if created or rules:
-        db.commit()
+    db.commit()
     return created

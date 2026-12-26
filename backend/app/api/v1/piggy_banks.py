@@ -10,8 +10,8 @@ from app.models.user import User
 from app.models.transaction import Transaction
 from app.models.piggy_bank import PiggyBank
 from app.models.pending_transaction import PendingTransaction
-from app.models.recurring_rule import RecurringRule
-from app.domain.recurring import process_due_recurring_rules
+from app.models.recurring_rule import RecurringExecution
+from app.domain.recurring import process_due_recurring_rules, release_deleted_bank
 from app.domain.transfer_links import legacy_transfer_pairs
 
 router = APIRouter()
@@ -105,11 +105,15 @@ def delete_piggy_bank_api(
             counterpart = db.get(Transaction, pairs[tx.id])
             if counterpart is not None:
                 db.delete(counterpart)
+    # Schedules outlive the PiggyBank; clear run links explicitly (SQLite FK SET NULL may be off).
+    release_deleted_bank(db, current_user.id, pb)
+    for column, model in (
+        (RecurringExecution.transaction_id, Transaction),
+        (RecurringExecution.pending_transaction_id, PendingTransaction),
+    ):
+        db.query(RecurringExecution).filter(
+            column.in_(db.query(model.id).filter(model.piggy_bank_id == pb_id))
+        ).update({column: None}, synchronize_session=False)
     db.query(PendingTransaction).filter(PendingTransaction.piggy_bank_id == pb_id).delete()
-    for rule in db.query(RecurringRule).filter(RecurringRule.piggy_bank_id == pb_id).all():
-        db.query(Transaction).filter(Transaction.recurring_rule_id == rule.id).update(
-            {Transaction.recurring_rule_id: None}
-        )
-        db.delete(rule)
     repo.delete(pb)
     return {"success": True}

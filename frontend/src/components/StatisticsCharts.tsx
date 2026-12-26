@@ -503,7 +503,7 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                                                 {ruleLabel(row.ruleId)}
                                                 <span className="analytics-table-sub">
                                                     {[rule ? cadenceLabel(rule) : null,
-                                                        !isSingleBank ? rule?.piggy_bank_name : null,
+                                                        !isSingleBank ? rule?.accounts.map(account => account.piggy_bank_name).join(' + ') : null,
                                                         rule && rule.status !== 'active' ? rule.status : null,
                                                     ].filter(Boolean).join(' · ')}
                                                 </span>

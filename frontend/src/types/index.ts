@@ -81,19 +81,27 @@ export interface NotificationListResponse {
 export type RecurrenceFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
 export type RecurrenceStatus = 'active' | 'paused' | 'stopped' | 'archived';
 
+/** The signed part of a schedule that one PiggyBank pays, in the schedule's currency. */
+export interface RecurringAccount {
+  piggy_bank_id: number;
+  piggy_bank_name: string;
+  piggy_bank_currency: string;
+  amount: number;
+  /** Cross-currency only: `amount` in the PiggyBank's currency at today's saved rate. */
+  estimated_amount?: number | null;
+}
+
 export interface RecurringRule {
   id: number;
-  piggy_bank_id: number;
-  piggy_bank_name?: string | null;
-  piggy_bank_currency?: string | null;
+  accounts: RecurringAccount[];
+  /** False when a deleted PiggyBank left part of the amount without an account. */
+  is_covered: boolean;
+  /** The whole amount, in `currency`. */
   amount: number;
-  /** Currency of `amount`; differs from piggy_bank_currency for a cross-currency schedule. */
-  currency?: string | null;
-  /** Cross-currency only: `amount` in the PiggyBank's currency at today's saved rate (estimate). */
-  estimated_amount?: number | null;
+  currency: string;
   /** Runs wait in the Pending Cart (always true for cross-currency or flexible-date rules). */
   requires_confirmation?: boolean;
-  /** The charge date varies: runs are staged on the rule's day with the date left open. */
+  /** The real date varies: runs are staged on the first day of each period with the date left open. */
   flexible_date?: boolean;
   type: string;
   category?: string | null;
@@ -102,6 +110,8 @@ export interface RecurringRule {
   interval: number;
   start_date: string;
   next_run_date: string;
+  /** Day of month that monthly and yearly runs fall on. */
+  anchor_day: number;
   end_date?: string | null;
   status: RecurrenceStatus;
   execution_count: number;

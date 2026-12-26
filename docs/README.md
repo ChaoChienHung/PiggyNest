@@ -18,7 +18,7 @@ This page maps `docs/` by purpose and routes each feature to its starting docume
 | Historical transfer repair (`entry:<id>` classification) | `backend/` (`repair_transfer_ids.py`) | [workflows/transfer-repair-workflow.md](workflows/transfer-repair-workflow.md) |
 | Excel backup, multi-location shared backend, future offline sync | `backend/`, `frontend/`, `cli.py` | [specs/data-sync-spec.md](specs/data-sync-spec.md) |
 | Account recovery (email reset codes, attempt limits, token invalidation) | `backend/`, `frontend/` | [specs/account-recovery-spec.md](specs/account-recovery-spec.md) |
-| Pending cart, notifications, recurring schedules, dark mode | `backend/app/`, `frontend/src/` | [specs/pending-notifications-recurring-theme-spec.md](specs/pending-notifications-recurring-theme-spec.md) |
+| Pending cart, notifications, recurring schedules (accounts, editing, merging), dark mode | `backend/app/`, `frontend/src/` | [specs/pending-notifications-recurring-theme-spec.md](specs/pending-notifications-recurring-theme-spec.md) |
 | Financial planning (cycles from a start date, caps, rollover, planned-share pie) | `backend/app/`, `frontend/src/` | [specs/planning-spec.md](specs/planning-spec.md) |
 | Technology stack, configuration, engineering upgrades and measured results | `backend/`, `frontend/` | [tech/tech-stack.md](tech/tech-stack.md), [tech/engineering-optimizations.md](tech/engineering-optimizations.md) |
 | Agent handoff, task tracking, and automation guardrails | repo root, `docs/agents/` | Root file responsibilities in [README.md](../README.md#documentation-ownership); [agents/guardrails.md](agents/guardrails.md), [agents/provenance.md](agents/provenance.md), [agents/evals.md](agents/evals.md), [agents/workflows.md](agents/workflows.md) |
