@@ -69,6 +69,8 @@ Set `PIGGYNEST_API_URL` to use a shared backend. When pointing to a remote API, 
    printf ".DS_Store\n*.db-shm\n*.db-wal\n*.db-journal\n" > ../PiggyBank/.gitignore
    ```
 
+   Keep the real handoff in the vault's own `HANDOFF.md`; copy this repo's blank template to start.
+
 3. Move your existing ledger into the vault (or skip this step to let `PiggyNest` create a fresh `piggynest.db` inside `../PiggyBank` on first startup):
 
    ```bash
