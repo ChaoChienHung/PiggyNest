@@ -118,7 +118,7 @@ export const Goals = ({ goals, pool, displayCurrency, heldCurrencies, hidden, on
                     <dd>{pool ? money(pool.total, displayCurrency) : 'Rate needed'}</dd>
                 </div>
                 <div>
-                    <dt>Set aside</dt>
+                    <dt>Reserved</dt>
                     <dd>{pool ? money(pool.setAside, displayCurrency) : 'Rate needed'}</dd>
                 </div>
                 <div>

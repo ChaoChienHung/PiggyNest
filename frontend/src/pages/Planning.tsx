@@ -748,7 +748,7 @@ export const Planning = () => {
                     {pool && pool.unassigned < 0 && goals.length > 0 && (
                         <div className="glass-panel planning-status-banner is-alert mb-6" role="alert">
                             <p className="text-sm">
-                                Your PiggyBanks hold {money(-pool.unassigned)} less than your goals, so set-aside money has been used.
+                                Your PiggyBanks hold {money(-pool.unassigned)} less than your goals, so reserved money has been used.
                                 {' '}Lower a goal's saved amount, or top your PiggyBanks up.
                             </p>
                         </div>

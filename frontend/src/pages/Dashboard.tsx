@@ -199,7 +199,7 @@ export const Dashboard = () => {
                                     </h2>
                                 </div>
                                 {!ratesLoading && goals.length > 0 && pool && <p className="networth-goals">
-                                    <span>Goals: {hidden ? '****' : formatMoney(pool.setAside, displayCurrency)}</span>
+                                    <span>Reserved: {hidden ? '****' : formatMoney(pool.setAside, displayCurrency)}</span>
                                     <span>Unassigned: {hidden ? '****' : formatMoney(pool.unassigned, displayCurrency)}</span>
                                 </p>}
                                 {!ratesLoading && currencyRows.length > 0 && <div className="networth-breakdown">

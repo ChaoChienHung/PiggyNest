@@ -2,6 +2,11 @@
 
 ## Awaiting review
 
+- [ ] "Reserved" for goal money
+  - **Delivered:** The Dashboard line "Goals" and the Goals section's "Set aside" are now both "Reserved". The figure is unchanged: it was already the money saved, not the amount to reach. "Set aside" remains in plan reports for what a cycle added.
+  - **Evidence:** Node tests that the amount to reach never changes the figure; backend tests, frontend lint and build; browser checks on a throwaway database at 1440px and 375px.
+  - **Review focus:** Whether the wording is clear at a glance.
+
 - [ ] Amounts as a percentage of the balance
   - **Delivered:** `% of balance` is a unit in Add New Transaction (one-time, recurring, pending, transfers), New Recurring, and the CLI (`1.5%`). Recurring schedules work it out from the balance at each run (`0016`).
   - **Evidence:** 179 backend tests, frontend lint, build, and node tests; browser checks on a throwaway database at 1440px and 375px.

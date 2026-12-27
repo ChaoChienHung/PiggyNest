@@ -63,14 +63,15 @@ A PiggyBank records **where** money is; a goal records **what it is for** ("12,0
 Financial Planning has two sections, **Plans** (opens first) and **Goals**. Goals are managed only there.
 
 - Goals never create or change transactions, and no entry form asks about them, so a PiggyBank always matches the real account.
-- **Unassigned** = all PiggyBanks − all goals' saved amounts, in the display currency at the current rate, always calculated. The Goals section and the Dashboard show it (hidden with net worth; left out while a rate is missing). Below zero, the page warns that set-aside money has been used, and the user decides which goal to lower. The app does not know which PiggyBank holds a goal's money, so it cannot warn about a single account.
+- **Reserved** = all goals' saved amounts, including goals already reached, because that money is still kept for them. It is part of the PiggyBank balances, not extra money. The Dashboard never shows amounts to reach or progress; those stay in the Goals section.
+- **Unassigned** = all PiggyBanks − reserved. Both are always calculated, in the display currency at the current rate. The Goals section and the Dashboard show them (hidden with net worth; left out while a rate is missing). Below zero, the page warns that reserved money has been used, and the user decides which goal to lower. The app does not know which PiggyBank holds a goal's money, so it cannot warn about a single account.
 - The user edits the saved amount; the API stores the difference on the user's local day. The amount given at creation is money already there, so it is not a change.
 
 ### Goal items in a plan
 
 A PiggyBank target and a goal item are always separate entries, and neither changes the other. The same money may show in both (it sits in an account *and* has a purpose), so their shares are totalled separately and goal items are left out of the pie.
 
-- **Set aside** is what was added to the item's goals during the cycle, converted at the current rate. Changes on one day are netted first; a day that took money out counts as 0, because using the money for its purpose is not un-saving.
+- **Set aside** is what was added to the item's goals during the cycle (unlike **Reserved**, everything they hold), converted at the current rate. Changes on one day are netted first; a day that took money out counts as 0, because using the money for its purpose is not un-saving.
 - **Need** is never more than the goals still lack. Once all are full the item is **Full** and asks for nothing. After the money is used it asks for its normal amount again, without a debt for full cycles or for what was used; ordinary shortfalls still carry, up to what is lacking. A goal without an amount to reach has no upper limit.
 - Spending a goal's money lowers its PiggyBank, so a target on that PiggyBank shows it as less saved, like any other spending.
 

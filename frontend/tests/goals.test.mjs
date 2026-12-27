@@ -9,6 +9,17 @@ const goal = (id, amount, changes = [], target = null, currency = 'SGD') =>
 const holdings = [{ currency: 'SGD', amount: 12000 }, { currency: 'SGD', amount: 5499.8 }];
 assert.deepEqual(savingsPool(holdings, [goal(1, 13000), goal(2, 1000.1)], 'SGD', []), { total: 17499.8, setAside: 14000.1, unassigned: 3499.7 });
 assert.equal(savingsPool([{ currency: 'SGD', amount: 14500 }], [goal(1, 15000)], 'SGD', []).unassigned, -500);
+// "Set aside" is the money saved, never the amount to reach; a reached goal still holds its money
+const setAside = (...goals) => savingsPool(holdings, goals, 'SGD', []).setAside;
+assert.equal(setAside(goal(1, 1200, [], 15000)), 1200);
+assert.equal(setAside(goal(1, 1200, [], 99999)), 1200);
+assert.equal(setAside(goal(1, 0, [], 15000)), 0);
+assert.equal(setAside(goal(1, 1200, [], 15000), goal(2, 500, [], 500)), 1700);
+// Goals in other currencies are converted before they are added
+const rates = [['SGD', 25], ['USD', 30]].map(([currency, rate_to_ntd]) =>
+    ({ currency, rate_to_ntd, source: 'manual', updated_at: '2027-01-01', web_rate_to_ntd: null }));
+assert.deepEqual(savingsPool([{ currency: 'SGD', amount: 2000 }], [goal(1, 100, [], 900), goal(2, 500, [], 9000, 'USD')], 'SGD', rates),
+    { total: 2000, setAside: 700, unassigned: 1300 });
 // A missing rate gives no figure rather than a wrong one
 assert.equal(savingsPool(holdings, [goal(1, 10, [], null, 'EUR')], 'SGD', []), null);
 assert.equal(savingsPool([...holdings, { currency: 'EUR', amount: 1 }], [], 'SGD', []), null);
