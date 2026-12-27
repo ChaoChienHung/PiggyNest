@@ -1,3 +1,7 @@
+import re
+from pathlib import Path
+
+
 def test_register_user(client):
     response = client.post(
         "/api/v1/auth/register",
@@ -178,3 +182,15 @@ def test_default_rate_backfill_only_adds_missing_rows(client, db):
     assert db.query(CurrencyRate).filter(CurrencyRate.user_id == first.id).one().rate_to_ntd == 24
     assert db.query(CurrencyRate).filter(CurrencyRate.user_id == second.id).one().rate_to_ntd == 25
     assert add_missing_default_rates(db) == 0
+
+
+def test_documented_development_account_can_register(client):
+    readme = (Path(__file__).resolve().parents[2] / "README.md").read_text(encoding="utf-8")
+    section = readme.split("## Development test account", 1)[1].split("\n## ", 1)[0]
+    username, email, password = (
+        re.search(rf"- {field}: `([^`]+)`", section).group(1) for field in ("Username", "Email", "Password")
+    )
+    response = client.post(
+        "/api/v1/auth/register", json={"username": username, "email": email, "password": password}
+    )
+    assert response.status_code == 200, response.text

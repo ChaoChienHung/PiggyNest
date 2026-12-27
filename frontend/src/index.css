@@ -2840,6 +2840,32 @@ table tr:last-child td:last-child {
   border: 1px solid var(--glass-border);
 }
 
+/* The tabs move below the title when both do not fit on one line. */
+.tx-form-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.tx-mode-tab {
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .tx-form-header .tx-mode-tabs {
+    width: 100%;
+    gap: 0;
+  }
+  .tx-form-header .tx-mode-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding-inline: 0.4rem;
+  }
+}
+
 .utility-tabs {
   margin-top: 0.9rem;
   align-self: flex-start;

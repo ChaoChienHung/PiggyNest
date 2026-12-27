@@ -575,7 +575,7 @@ export const PiggyBankView = () => {
             onSubmit={handleAddTx}
             className="glass-panel p-6 mb-8 animate-fade-in flex flex-col gap-4 transaction-form"
         >
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+            <div className="tx-form-header">
                 <h3 className="text-lg font-semibold" style={{ marginBottom: 0 }}>{editingTxId ? 'Edit Transaction' : 'Add New Transaction'}</h3>
                 {(editingTxId === null || editingTransaction?.type !== 'transfer') && (
                     <div className="tx-mode-tabs" role="tablist" aria-label="Transaction entry mode">

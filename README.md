@@ -104,7 +104,7 @@ For single-writer commit/pull rules when using a Git-backed SQLite vault across 
 For local manual testing, register this disposable account in a fresh database if it is not already present:
 
 - Username: `Bob`
-- Email: `bob@piggynest.test`
+- Email: `bob@example.com`
 - Password: `BobTest2026!`
 
 Keep manual test data under Bob. Automated tests use a separate database; these credentials are for local development only.
