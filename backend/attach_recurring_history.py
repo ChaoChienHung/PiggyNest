@@ -17,8 +17,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--user-id", type=int, required=True)
     parser.add_argument("--bank-id", type=int, required=True)
-    parser.add_argument("--amount", type=float, required=True,
-                        help="Signed amount in --currency (default: the PiggyBank's currency)")
+    size = parser.add_mutually_exclusive_group(required=True)
+    size.add_argument("--amount", type=float,
+                      help="Signed amount in --currency (default: the PiggyBank's currency)")
+    size.add_argument("--balance-percent", type=float,
+                      help="Signed percentage of the PiggyBank's balance, worked out at each run")
     parser.add_argument("--currency", help="Charge currency when it differs from the PiggyBank's")
     parser.add_argument("--requires-confirmation", action="store_true", help="Stage each future run in the Pending Cart")
     parser.add_argument("--flexible-date", action="store_true",
@@ -27,6 +30,7 @@ def main():
     parser.add_argument("--category")
     parser.add_argument("--description")
     parser.add_argument("--frequency", default="monthly", choices=["daily", "weekly", "monthly", "yearly"])
+    parser.add_argument("--interval", type=int, default=1, help="Repeat every N periods")
     parser.add_argument("--start-date", required=True, help="Sets the anchor day, YYYY-MM-DD")
     parser.add_argument("--next-run-date", required=True)
     parser.add_argument("--status", default="active", choices=["active", "paused", "stopped"])
@@ -39,12 +43,15 @@ def main():
         try:
             rule = attach_history(
                 db, user_id=args.user_id, piggy_bank_id=args.bank_id, amount=args.amount,
+                balance_percent=args.balance_percent, interval=args.interval,
                 tx_type=args.type, category=args.category, description=args.description,
                 frequency=args.frequency, start_date=args.start_date, next_run_date=args.next_run_date,
                 transaction_ids=args.tx, status=args.status, currency=args.currency,
                 requires_confirmation=args.requires_confirmation, flexible_date=args.flexible_date,
             )
-            summary = (f"Schedule '{args.description}' on bank {args.bank_id}: {args.amount} {args.currency or ''} {args.frequency}, "
+            size = (f"{args.amount} {args.currency or ''}" if args.balance_percent is None
+                    else f"{args.balance_percent}% of the balance")
+            summary = (f"Schedule '{args.description}' on bank {args.bank_id}: {size} {args.frequency} (every {args.interval}), "
                        f"confirm each run {rule.requires_confirmation}, flexible date {rule.flexible_date}, "
                        f"status {args.status}, next run {args.next_run_date}, {len(args.tx)} past entries linked")
             if args.apply:

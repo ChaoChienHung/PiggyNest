@@ -1,7 +1,8 @@
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from datetime import date as _date, datetime
 from typing import List, Optional, Literal
 from app.core.money import to_minor_units
+from app.domain.balance_share import percent_to_micros
 
 EntryType = Literal['expense', 'income', 'withdrawal', 'deposit', 'transfer_out', 'transfer_in']
 
@@ -12,11 +13,25 @@ def _validate_iso_date_optional(value: Optional[str]) -> Optional[str]:
     _date.fromisoformat(value[:10])
     return value[:10]
 
+
+def check_one_size(amount: Optional[float], balance_percent: Optional[float]) -> None:
+    if (amount is None) == (balance_percent is None):
+        raise ValueError("Give either amount or balance_percent")
+
+
+def valid_percent(value: Optional[float]) -> Optional[float]:
+    if value is not None:
+        percent_to_micros(value)
+    return value
+
+
 class TransactionCreate(BaseModel):
     """
     Schema for validating incoming data when creating a generic transaction.
     """
-    amount: float = Field(allow_inf_nan=False)
+    amount: Optional[float] = Field(default=None, allow_inf_nan=False)
+    # Signed share of the PiggyBank's settled balance at the end of the entry's date, instead of `amount`.
+    balance_percent: Optional[float] = Field(default=None, allow_inf_nan=False)
     type: EntryType = 'expense'
     category: Optional[str] = None
     description: Optional[str] = None
@@ -25,8 +40,16 @@ class TransactionCreate(BaseModel):
     @field_validator("amount")
     @classmethod
     def valid_amount(cls, value):
-        to_minor_units(value)
+        if value is not None:
+            to_minor_units(value)
         return value
+
+    _valid_percent = field_validator("balance_percent")(valid_percent)
+
+    @model_validator(mode="after")
+    def one_size(self):
+        check_one_size(self.amount, self.balance_percent)
+        return self
 
 class TransactionRead(BaseModel):
     """
@@ -55,7 +78,9 @@ class TransferCreate(BaseModel):
     """
     source_piggy_bank_id: int
     target_piggy_bank_id: int
-    amount: float = Field(gt=0, allow_inf_nan=False)
+    amount: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
+    # Share of the source PiggyBank's settled balance at the end of the date, instead of `amount`.
+    balance_percent: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
     received_amount: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
     description: Optional[str] = "Transfer"
     date: Optional[datetime] = None
@@ -66,6 +91,13 @@ class TransferCreate(BaseModel):
         if value is not None:
             to_minor_units(value)
         return value
+
+    _valid_percent = field_validator("balance_percent")(valid_percent)
+
+    @model_validator(mode="after")
+    def one_size(self):
+        check_one_size(self.amount, self.balance_percent)
+        return self
 
 class TransactionUpdate(BaseModel):
     """

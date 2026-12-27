@@ -20,7 +20,7 @@ from app.schemas.transaction import (
     TransactionRead,
     TransactionUpdate,
 )
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, resolve_amount
 from app.api.v1.recurring import execution_counts, serialize_rule
 from app.models.user import User
 from app.domain.notifications import create_notification
@@ -58,16 +58,19 @@ def add_transaction(
     Add a new localized financial transaction (expense, deposit, income) 
     to a specific PiggyBank owned by the user.
     """
-    get_user_piggy_bank(db, pb_id, current_user.id)
+    bank = get_user_piggy_bank(db, pb_id, current_user.id)
     if payload.type == "transfer":
         raise HTTPException(status_code=400, detail="Use /transfers to create both transfer entries")
-    if ((payload.type == "transfer_out" and payload.amount >= 0)
-            or (payload.type == "transfer_in" and payload.amount <= 0)):
+    amount = resolve_amount(
+        db, bank, payload.amount, payload.balance_percent, payload.date and payload.date.date().isoformat()
+    )
+    if ((payload.type == "transfer_out" and amount >= 0)
+            or (payload.type == "transfer_in" and amount <= 0)):
         raise HTTPException(status_code=400, detail="External transfer direction must match the signed amount")
     
     transaction = Transaction(
         piggy_bank_id=pb_id,
-        amount=payload.amount,
+        amount=amount,
         type=payload.type,
         category=canonical_category(payload.category),
         description=payload.description,
@@ -531,4 +534,4 @@ def convert_transaction_to_recurring(
     db.commit()
     process_due_recurring_rules(db, current_user.id)
     db.refresh(rule)
-    return serialize_rule(rule, execution_counts(db, current_user.id).get(rule.id, 0))
+    return serialize_rule(db, rule, execution_counts(db, current_user.id).get(rule.id, 0))

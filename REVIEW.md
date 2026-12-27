@@ -2,6 +2,11 @@
 
 ## Awaiting review
 
+- [ ] Amounts as a percentage of the balance
+  - **Delivered:** `% of balance` is a unit in Add New Transaction (one-time, recurring, pending, transfers), New Recurring, and the CLI (`1.5%`). Recurring schedules work it out from the balance at each run (`0016`).
+  - **Evidence:** 179 backend tests, frontend lint, build, and node tests; browser checks on a throwaway database at 1440px and 375px.
+  - **Review focus:** An entry dated in the past uses the balance of that day, not today's; runs with a zero or negative balance are skipped with a notification.
+
 - [ ] Recurring schedules as editable plans with split PiggyBanks
   - **Delivered:** Ledger Queue > Recurring edits everything about a schedule, including posting automatically or waiting in Pending and fixed amounts split between PiggyBanks (`0015`). Varying dates are staged on the first day of the period. Pending items can be confirmed from another PiggyBank. Deleting a PiggyBank pauses its schedules instead of deleting them. `merge_recurring_schedules.py` joins two schedules' history.
   - **Evidence:** 148 backend tests, frontend lint, build, and node tests; vault changes rehearsed on a copy with every transaction identical; browser checks on a throwaway database at 1440px and 375px.

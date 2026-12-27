@@ -4,7 +4,7 @@ from typing import List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.money import to_minor_units
-from app.schemas.transaction import EntryType
+from app.schemas.transaction import EntryType, check_one_size, valid_percent
 from app.schemas.user import Currency
 
 RecurrenceFrequency = Literal["daily", "weekly", "monthly", "yearly"]
@@ -22,10 +22,13 @@ def _check_accounts(accounts: Optional[List["RecurringAccountInput"]]) -> None:
 
 
 class RecurringAccountInput(BaseModel):
-    """One PiggyBank's signed part of the schedule's amount, in the schedule's currency."""
+    """One PiggyBank's signed part of the schedule's amount, in the schedule's currency.
+
+    A schedule sized by `balance_percent` names its one PiggyBank without an amount.
+    """
 
     piggy_bank_id: int
-    amount: float = Field(allow_inf_nan=False)
+    amount: float = Field(default=0, allow_inf_nan=False)
 
     @field_validator("amount")
     @classmethod
@@ -38,7 +41,9 @@ class RecurringRuleCreate(BaseModel):
     # Either one PiggyBank for the whole amount, or `accounts` splitting it.
     piggy_bank_id: Optional[int] = None
     accounts: Optional[List[RecurringAccountInput]] = Field(default=None, min_length=1)
-    amount: float = Field(allow_inf_nan=False)
+    amount: Optional[float] = Field(default=None, allow_inf_nan=False)
+    # Signed share of the PiggyBank's settled balance, worked out again at each run, instead of `amount`.
+    balance_percent: Optional[float] = Field(default=None, allow_inf_nan=False)
     type: EntryType = "expense"
     category: Optional[str] = None
     description: Optional[str] = None
@@ -59,12 +64,16 @@ class RecurringRuleCreate(BaseModel):
         if (self.piggy_bank_id is None) == (self.accounts is None):
             raise ValueError("Give either piggy_bank_id or accounts")
         _check_accounts(self.accounts)
+        check_one_size(self.amount, self.balance_percent)
         return self
+
+    _valid_percent = field_validator("balance_percent")(valid_percent)
 
     @field_validator("amount")
     @classmethod
-    def valid_amount(cls, value: float) -> float:
-        to_minor_units(value)
+    def valid_amount(cls, value: Optional[float]) -> Optional[float]:
+        if value is not None:
+            to_minor_units(value)
         return value
 
     @field_validator("start_date")
@@ -81,7 +90,10 @@ class RecurringRuleCreate(BaseModel):
 
 
 class RecurringRuleUpdate(BaseModel):
+    # Either one sets how the schedule is sized; the other is cleared.
     amount: Optional[float] = Field(default=None, allow_inf_nan=False)
+    # Signed share of the PiggyBank's settled balance, worked out again at each run, instead of `amount`.
+    balance_percent: Optional[float] = Field(default=None, allow_inf_nan=False)
     type: Optional[EntryType] = None
     category: Optional[str] = None
     description: Optional[str] = None
@@ -99,7 +111,11 @@ class RecurringRuleUpdate(BaseModel):
     @model_validator(mode="after")
     def distinct_accounts(self) -> "RecurringRuleUpdate":
         _check_accounts(self.accounts)
+        if self.amount is not None and self.balance_percent is not None:
+            raise ValueError("Give either amount or balance_percent")
         return self
+
+    _valid_percent = field_validator("balance_percent")(valid_percent)
 
     @field_validator("amount")
     @classmethod
@@ -146,7 +162,9 @@ class RecurringRuleRead(BaseModel):
     piggy_bank_id: Optional[int] = None
     piggy_bank_name: Optional[str] = None
     piggy_bank_currency: Optional[str] = None
+    # With `balance_percent`, an estimate from today's balance; each run works out its own.
     amount: float
+    balance_percent: Optional[float] = None
     # Currency of `amount`; differs from piggy_bank_currency for cross-currency schedules.
     currency: str
     # The first account's estimate (see RecurringAccountRead).

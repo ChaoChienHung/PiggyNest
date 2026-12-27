@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import type { EntrySize } from './recurring';
 import type { PendingTransaction, Transaction } from '../types';
 
 export const pendingApi = {
@@ -6,9 +7,8 @@ export const pendingApi = {
         const res = await apiClient.get('/pending-transactions', { params: { status } });
         return res.data;
     },
-    create: async (payload: {
+    create: async (payload: EntrySize & {
         piggy_bank_id: number;
-        amount: number;
         type: string;
         category?: string | null;
         description?: string | null;

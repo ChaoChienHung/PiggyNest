@@ -4,6 +4,7 @@ import { piggybanksApi } from '../api/piggybanks';
 import { transactionsApi } from '../api/transactions';
 import { categoriesApi } from '../api/categories';
 import { pendingApi } from '../api/pending';
+import { getApiError } from '../api/client';
 import { recurringApi } from '../api/recurring';
 import type { Transaction, PiggyBank, Balance, Category, RecurrenceStatus, RecurrenceFrequency } from '../types';
 import { ArrowLeft, ArrowUpRight, ArrowDownRight, ArrowRight, Plus, Pencil, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
@@ -17,6 +18,7 @@ import { FilterPicker } from '../components/FilterPicker';
 import { formatMoney, impliedRateLabel } from '../utils/money';
 import { useAuth } from '../context/useAuth';
 import { useRates } from '../context/useRates';
+import { BALANCE_PERCENT, BALANCE_PERCENT_LABEL, balanceOn, percentToMicros, shareOfBalance } from '../utils/balanceShare';
 import { convertAmount, displayCurrencyOptions } from '../utils/currency';
 import { MONTH_DAYS, MONTH_NAMES, WEEKDAYS, anchorInPeriod, daysInMonthNoLeap, periodStart, repeatDayFrom, type RepeatDay } from '../utils/recurrence';
 import { asDateFormat, formatDate, isoDatePart, parseDate, todayIsoDate } from '../utils/dates';
@@ -85,6 +87,8 @@ export const PiggyBankView = () => {
     const [appliedTo, setAppliedTo] = useState<string | null>(null);
     const editingTransaction = transactions.find(tx => tx.id === editingTxId);
     const [amount, setAmount] = useState('');
+    // New entries only: the amount field holds a percentage of this PiggyBank's balance.
+    const [asPercent, setAsPercent] = useState(false);
     const [type, setType] = useState('expense');
     const [desc, setDesc] = useState('');
     // Holds the date as typed, in the user's chosen format.
@@ -200,6 +204,8 @@ export const PiggyBankView = () => {
      * Evaluates whether it's an Income/Expense/Transfer, processes category creation,
      * and finally uploads everything via the `transactionsApi`.
      */
+    const usesPercent = asPercent && editingTxId === null;
+
     const handleAddTx = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!id) return;
@@ -225,6 +231,7 @@ export const PiggyBankView = () => {
         }
 
         try {
+            const size = usesPercent ? { balance_percent: finalAmount } : { amount: finalAmount };
             // First resolve category
             let finalCategoryName = '';
             if (type !== 'transfer' && isCreatingCat && newCatName.trim() !== '') {
@@ -283,14 +290,14 @@ export const PiggyBankView = () => {
                 }
                 const amt = Math.abs(parseFloat(amount));
                 await transactionsApi.transfer(
-                    parseInt(id), parseInt(targetBankId), amt, desc,
+                    parseInt(id), parseInt(targetBankId), usesPercent ? { balance_percent: amt } : { amount: amt }, desc,
                     isCrossCurrencyCreate ? parseFloat(otherAmount) : undefined,
                     `${isoDate}T00:00:00`,
                 );
             } else if (addMode === 'pending') {
                 await pendingApi.create({
                     piggy_bank_id: parseInt(id),
-                    amount: finalAmount,
+                    ...size,
                     type,
                     category: finalCategoryName || null,
                     description: desc || null,
@@ -302,7 +309,7 @@ export const PiggyBankView = () => {
                 if (isoDate) {
                     finalDate = `${isoDate}T00:00:00`;
                 }
-                const crossCurrency = addMode === 'recurring' && !!recCurrency && recCurrency !== bank?.currency;
+                const crossCurrency = addMode === 'recurring' && !usesPercent && !!recCurrency && recCurrency !== bank?.currency;
                 const ruleStart = !isoDate ? null
                     : recFlexible ? periodStart(isoDate, recFrequency)
                     : anchorInPeriod(isoDate, recFrequency, recDay ?? repeatDayFrom(isoDate));
@@ -327,12 +334,12 @@ export const PiggyBankView = () => {
                     });
                     setQuickToolsRefresh(v => v + 1);
                 } else {
-                    const created = await transactionsApi.create(parseInt(id), finalAmount, type, desc, finalCategoryName, finalDate);
+                    const created = await transactionsApi.create(parseInt(id), size, type, desc, finalCategoryName, finalDate);
                     if (addMode === 'recurring' && ruleStart) {
                         // This entry is the schedule's run for the current period.
                         await recurringApi.create({
                             piggy_bank_id: parseInt(id),
-                            amount: finalAmount,
+                            ...size,
                             type,
                             category: finalCategoryName || null,
                             description: desc || null,
@@ -350,6 +357,7 @@ export const PiggyBankView = () => {
 
             setShowAdd(false);
             setAmount('');
+            setAsPercent(false);
             setOtherAmount('');
             setTransferPair(null);
             setDesc('');
@@ -371,14 +379,14 @@ export const PiggyBankView = () => {
             await loadData({ silent: true });
         } catch (err) {
             console.error("Failed to save transaction", err);
-            showModal({ title: 'Oops!', message: 'Failed to save transaction. Please try again.', variant: 'danger', alertOnly: true, onConfirm: closeModal });
+            showModal({ title: 'Oops!', message: getApiError(err, 'Failed to save transaction. Please try again.'), variant: 'danger', alertOnly: true, onConfirm: closeModal });
         }
     };
 
     if (isLoading) return <div className="p-8 text-center text-muted animate-fade-in">Loading...</div>;
     if (!bank) return <div className="p-8 text-center text-danger animate-fade-in">PiggyBank not found.</div>;
 
-    const recurringForeign = addMode === 'recurring' && editingTxId === null && type !== 'transfer'
+    const recurringForeign = !usesPercent && addMode === 'recurring' && editingTxId === null && type !== 'transfer'
         && !!recCurrency && recCurrency !== bank.currency;
     const newRecurring = addMode === 'recurring' && editingTxId === null && type !== 'transfer';
     const recBaseIso = (txDate.trim() ? parseDate(txDate, dateFormat) : null) ?? todayIsoDate();
@@ -388,6 +396,10 @@ export const PiggyBankView = () => {
     const recurringEstimate = recurringForeign && Number(amount) > 0
         ? convertAmount(Number(amount), recCurrency, bank.currency, rates)
         : null;
+
+    const percentMicros = usesPercent ? percentToMicros(amount) : null;
+    const percentBalance = usesPercent ? balanceOn(transactions, recBaseIso) : 0;
+    const percentShare = percentMicros === null ? 0 : shareOfBalance(percentBalance, percentMicros);
 
     const parsedFrom = dateFromText.trim() ? parseDate(dateFromText, dateFormat) : null;
     const parsedTo = dateToText.trim() ? parseDate(dateToText, dateFormat) : null;
@@ -662,16 +674,31 @@ export const PiggyBankView = () => {
                             ? `${editingTransaction?.amount && editingTransaction.amount > 0 ? 'Amount Received' : 'Amount Sent'} (${bank.currency})`
                             : recurringForeign ? `Amount (${recCurrency})` : 'Amount'}
                     </label>
-                    <input
-                        type="number"
-                        step="0.01"
-                        required
-                        min="0.01"
-                        className="input-field"
-                        value={amount}
-                        onChange={(e) => setAmount(e.target.value)}
-                        placeholder="0.00"
-                    />
+                    <div className={editingTxId === null ? `amount-with-unit${usesPercent ? ' is-percent' : ''}` : undefined}>
+                        <input
+                            type="number"
+                            step={usesPercent ? 'any' : '0.01'}
+                            required
+                            min={usesPercent ? '0.000001' : '0.01'}
+                            max={usesPercent ? '100' : undefined}
+                            className="input-field"
+                            aria-label={usesPercent ? "Percentage of this PiggyBank's balance" : 'Amount'}
+                            value={amount}
+                            onChange={(e) => setAmount(e.target.value)}
+                            placeholder={usesPercent ? '0' : '0.00'}
+                        />
+                        {editingTxId === null && (
+                            <ThemedSelect
+                                ariaLabel="Amount unit"
+                                value={usesPercent ? BALANCE_PERCENT : ''}
+                                onChange={value => setAsPercent(value === BALANCE_PERCENT)}
+                                options={[
+                                    { value: '', label: recurringForeign ? recCurrency : bank.currency },
+                                    { value: BALANCE_PERCENT, label: BALANCE_PERCENT_LABEL },
+                                ]}
+                            />
+                        )}
+                    </div>
                 </div>
 
                 {hasOtherAmount && (
@@ -749,6 +776,16 @@ export const PiggyBankView = () => {
                 </div>
             </div>
 
+            {usesPercent && (
+                <p className="text-sm text-text-secondary" role="status">
+                    {percentBalance <= 0
+                        ? `The balance on ${formatDate(recBaseIso, dateFormat)} is ${formatMoney(percentBalance / 100, bank.currency)}, so there is nothing to take a percentage of.`
+                        : `${percentMicros === null ? 'From' : `= ${formatMoney(percentShare / 100, bank.currency)}, from`} the balance on ${formatDate(recBaseIso, dateFormat)}: ${formatMoney(percentBalance / 100, bank.currency)}.`}
+                    {newRecurring && ' Each later run uses the balance on its own date.'}
+                    {addMode === 'pending' && ' You can change the amount when you confirm it.'}
+                </p>
+            )}
+
             {addMode === 'pending' && type !== 'transfer' && (
                 <div className="tx-extra-options text-sm text-text-secondary">
                     {editingTxId !== null ? (
@@ -771,7 +808,7 @@ export const PiggyBankView = () => {
                         </p>
                     )}
                     <div className="tx-recurring-schedule">
-                        {editingTxId === null && (
+                        {editingTxId === null && !usesPercent && (
                             <div className="tx-recurring-field-currency">
                                 <label className="block font-medium text-text-secondary mb-1">Charged in</label>
                                 <ThemedSelect
@@ -947,6 +984,7 @@ export const PiggyBankView = () => {
                     onClick={() => {
                         setShowAdd(false);
                         setAmount('');
+                        setAsPercent(false);
                         setOtherAmount('');
                         setTransferPair(null);
                         setDesc('');

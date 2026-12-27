@@ -1,12 +1,14 @@
 import { apiClient } from './client';
 import type { RecurrenceFrequency, RecurrenceStatus, RecurringRule } from '../types';
 
-export interface RecurringPlanPayload {
-    /** The whole signed amount, in `currency`. */
-    amount: number;
+/** Either a signed amount or a signed percentage of the PiggyBank's settled balance. */
+export type EntrySize = { amount: number } | { balance_percent: number };
+
+export type RecurringPlanPayload = EntrySize & {
     /** Omitted means the first PiggyBank's currency; a different one stages runs in the Pending Cart. */
     currency?: string;
-    accounts?: { piggy_bank_id: number; amount: number }[];
+    /** A percentage schedule names its one PiggyBank without an amount. */
+    accounts?: { piggy_bank_id: number; amount?: number }[];
     type: string;
     category?: string | null;
     description?: string | null;
@@ -15,7 +17,7 @@ export interface RecurringPlanPayload {
     end_date?: string | null;
     requires_confirmation?: boolean;
     flexible_date?: boolean;
-}
+};
 
 export const recurringApi = {
     list: async (): Promise<RecurringRule[]> => {

@@ -4670,6 +4670,22 @@ table tr:last-child td:last-child {
   margin-bottom: 0.75rem;
 }
 
+/* An amount and the unit it is in. */
+.amount-with-unit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem;
+  gap: 0.5rem;
+}
+
+.amount-with-unit.is-percent {
+  grid-template-columns: minmax(0, 1fr) 9.5rem;
+}
+
+.amount-with-unit .input-field,
+.amount-with-unit .themed-select {
+  padding-inline: 0.75rem;
+}
+
 .tx-recurring-schedule {
   display: flex;
   flex-wrap: wrap;

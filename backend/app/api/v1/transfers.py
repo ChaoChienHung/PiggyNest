@@ -7,7 +7,7 @@ from app.db.session import get_db
 from app.models.transaction import Transaction
 from app.models.piggy_bank import PiggyBank
 from app.schemas.transaction import TransferCreate, TransactionRead
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, resolve_amount
 from app.models.user import User
 
 router = APIRouter()
@@ -19,8 +19,6 @@ def transfer_funds(
     current_user: User = Depends(get_current_user),
 ):
     """Transfer funds between two piggy banks"""
-    if payload.amount <= 0:
-        raise HTTPException(status_code=400, detail="Transfer amount must be positive")
     if payload.source_piggy_bank_id == payload.target_piggy_bank_id:
         raise HTTPException(status_code=400, detail="Cannot transfer to the same piggy bank")
 
@@ -40,6 +38,10 @@ def transfer_funds(
     if not cross_currency and payload.received_amount is not None:
         raise HTTPException(status_code=400, detail="Received amount is only for different currencies")
 
+    amount = resolve_amount(
+        db, source_pb, payload.amount, payload.balance_percent, payload.date and payload.date.date().isoformat()
+    )
+
     # Perform atomic transfer
     try:
         transfer_date = payload.date or datetime.utcnow()
@@ -47,7 +49,7 @@ def transfer_funds(
         # Debit source
         debit_tx = Transaction(
             piggy_bank_id=source_pb.id,
-            amount=-payload.amount,
+            amount=-amount,
             type="transfer",
             category="Transfer Out",
             description=f"Transfer to {target_pb.name}: {payload.description}",
@@ -57,7 +59,7 @@ def transfer_funds(
         # Credit target
         credit_tx = Transaction(
             piggy_bank_id=target_pb.id,
-            amount=payload.received_amount if cross_currency else payload.amount,
+            amount=payload.received_amount if cross_currency else amount,
             type="transfer",
             category="Transfer In",
             description=f"Transfer from {source_pb.name}: {payload.description}",
@@ -73,7 +75,7 @@ def transfer_funds(
             "success": True, 
             "transaction_id": transfer_group_id,
             "entry_ids": [debit_tx.id, credit_tx.id],
-            "message": f"Successfully transferred {payload.amount} from {source_pb.name} to {target_pb.name}"
+            "message": f"Successfully transferred {amount} from {source_pb.name} to {target_pb.name}"
         }
     except Exception as e:
         db.rollback()

@@ -12,7 +12,7 @@ Look in [`frontend/`](../../frontend/) for the screens and API calls, and [`back
 
 ## PiggyBanks and transactions
 
-Each PiggyBank has one currency and a balance calculated from its signed transactions. Users can create, view, edit, and delete a transaction by its numeric ID. The root `cli.py` offers the same ID-based edit through the API.
+Each PiggyBank has one currency and a balance calculated from its signed transactions. Users can create, view, edit, and delete a transaction by its numeric ID. The unit beside a new entry's amount can be `% of balance` ([rules](architecture-spec.md#percentage-of-the-balance)). The root `cli.py` offers the same ID-based edit through the API.
 
 Look in [`frontend/`](../../frontend/) for the ledger and edit form, and [`backend/`](../../backend/) for the transaction routes, data model, and tests. See [transaction identity](architecture-spec.md#transaction-identity-and-transfers) for the shared logical ID used by PiggyBank transfers.
 
@@ -40,7 +40,7 @@ Look in [`frontend/`](../../frontend/) for charts and report views, and [`backen
 
 - **Pending Cart:** Users can stage delayed payments (such as credit-card authorizations with undecided settlement dates) without affecting PiggyBank balances, then confirm them with a final date and amount to post atomically to the ledger.
 - **In-App Notifications:** Pending actions and recurring postings deliver idempotent in-app notifications accessible from the header bell; clicking any notification opens a formatted popup letter.
-- **Recurring Schedules:** Users can attach daily, weekly, monthly, or yearly schedules (with custom intervals and optional end dates) when adding transactions or in Ledger Queue > Recurring. There each schedule can be edited at any time: amount, timing, whether it posts automatically or waits in Pending, and which PiggyBanks pay it, including fixed amounts split between several. Users can pause or stop future runs without deleting historical transactions, archive a stopped schedule, and restore it without restarting it.
+- **Recurring Schedules:** Users can attach daily, weekly, monthly, or yearly schedules (with custom intervals and optional end dates) when adding transactions or in Ledger Queue > Recurring. There each schedule can be edited at any time: amount, timing, whether it posts automatically or waits in Pending, and which PiggyBanks pay it, including fixed amounts split between several. A schedule can also be a percentage of its PiggyBank's balance, worked out at each run. Users can pause or stop future runs without deleting historical transactions, archive a stopped schedule, and restore it without restarting it.
 - **Dark Mode:** Users can toggle between Light (Soft Pastel) and Dark (Soft Dark-Plum) themes from the header, Login screen, or Settings → Display, persisted across reloads without flash.
 
 See [pending, notifications, recurring, and dark mode](pending-notifications-recurring-theme-spec.md) for the technical architecture, database contracts, and idempotency guarantees.

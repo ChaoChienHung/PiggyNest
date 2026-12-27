@@ -27,6 +27,9 @@ class RecurringRule(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
 
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # Signed share of the PiggyBank's balance, in millionths of one percent, worked out at each
+    # run. Such a rule has one account in its own currency, and its amounts stay 0.
+    balance_percent_micros: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     type: Mapped[str] = mapped_column(String(50), nullable=False, default="expense")
     category: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
@@ -69,6 +72,16 @@ class RecurringRule(Base):
     @amount.setter
     def amount(self, value: float) -> None:
         self.amount_minor = to_minor_units(value)
+
+    @property
+    def balance_percent(self) -> Optional[float]:
+        micros = self.balance_percent_micros
+        return None if micros is None else micros / 1_000_000
+
+    @property
+    def direction(self) -> int:
+        """Positive for money in, negative for money out."""
+        return self.amount_minor if self.balance_percent_micros is None else self.balance_percent_micros
 
     @property
     def is_covered(self) -> bool:

@@ -4,6 +4,7 @@ from typing import Optional, Sequence
 from sqlalchemy.orm import Session
 
 from app.core.money import to_minor_units
+from app.domain.balance_share import percent_to_micros
 from app.domain.category_names import canonical_category
 from app.domain.recurring import parse_iso_date, period_start
 from app.models.piggy_bank import PiggyBank
@@ -20,7 +21,8 @@ def attach_history(
     *,
     user_id: int,
     piggy_bank_id: int,
-    amount: float,
+    amount: Optional[float] = None,
+    balance_percent: Optional[float] = None,
     tx_type: str,
     category: Optional[str],
     description: Optional[str],
@@ -45,6 +47,10 @@ def attach_history(
         raise HistoryError(f"PiggyBank {piggy_bank_id} is not owned by user {user_id}")
     if status not in {"active", "paused", "stopped"}:
         raise HistoryError(f"Invalid status {status}")
+    if (amount is None) == (balance_percent is None):
+        raise HistoryError("Give either amount or balance_percent")
+    if balance_percent is not None and (currency or bank.currency) != bank.currency:
+        raise HistoryError("A percentage of the balance uses the PiggyBank's own currency")
     anchor_day = parse_iso_date(start_date).day
     if flexible_date:
         next_run_date = period_start(next_run_date, frequency)
@@ -77,7 +83,9 @@ def attach_history(
 
     rule = RecurringRule(
         user_id=user_id,
-        amount_minor=to_minor_units(amount),  # in `currency` when given, else the PiggyBank's
+        # In `currency` when given, else the PiggyBank's; 0 for a percentage (see RecurringRule).
+        amount_minor=0 if amount is None else to_minor_units(amount),
+        balance_percent_micros=None if balance_percent is None else percent_to_micros(balance_percent),
         type=tx_type,
         category=canonical_category(category),
         description=description,
@@ -119,7 +127,7 @@ def merge_schedules(db: Session, *, user_id: int, keep_id: int, merge_id: int) -
     keep, merged = rules[keep_id], rules[merge_id]
     if merged.status not in {"stopped", "archived"}:
         raise HistoryError(f"Stop schedule {merge_id} before merging it")
-    if (keep.amount_minor > 0) != (merged.amount_minor > 0):
+    if (keep.direction > 0) != (merged.direction > 0):
         raise HistoryError("One schedule is income and the other spending")
     shared = {e.scheduled_date for e in keep.executions} & {e.scheduled_date for e in merged.executions}
     if shared:

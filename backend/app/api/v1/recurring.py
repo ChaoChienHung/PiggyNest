@@ -8,8 +8,16 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.domain.category_names import canonical_category
 from app.core.money import from_minor_units, to_minor_units
+from app.domain.balance_share import percent_to_micros
 from app.domain.fx import estimate_minor, rates_to_ntd
-from app.domain.recurring import advance_date, parse_iso_date, period_start, process_due_recurring_rules, rule_requires_confirmation
+from app.domain.recurring import (
+    advance_date,
+    estimated_amounts,
+    parse_iso_date,
+    period_start,
+    process_due_recurring_rules,
+    rule_requires_confirmation,
+)
 from app.models.piggy_bank import PiggyBank
 from app.models.recurring_rule import RecurringExecution, RecurringRule, RecurringRuleAccount
 from app.models.transaction import Transaction
@@ -62,6 +70,16 @@ def _set_accounts(
     rule.accounts = accounts
 
 
+def _size_by_percent(rule: RecurringRule, balance_percent: float, parts: Sequence[int], currency: str) -> None:
+    """Make every run a share of its PiggyBank's balance; the stored amounts stay 0."""
+    if len(parts) != 1:
+        raise HTTPException(status_code=400, detail="A percentage of the balance needs exactly one PiggyBank")
+    if currency != rule.currency:
+        raise HTTPException(status_code=400, detail="A percentage of the balance uses the PiggyBank's own currency")
+    rule.balance_percent_micros = percent_to_micros(balance_percent)
+    rule.amount_minor = 0
+
+
 def _get_user_rule(db: Session, rule_id: int, user_id: int) -> RecurringRule:
     rule = (
         db.query(RecurringRule)
@@ -85,19 +103,20 @@ def execution_counts(db: Session, user_id: int) -> Dict[int, int]:
     return {rule_id: count for rule_id, count in rows}
 
 
-def serialize_rule(rule: RecurringRule, execution_count: int = 0, rates=None) -> RecurringRuleRead:
+def serialize_rule(db: Session, rule: RecurringRule, execution_count: int = 0, rates=None) -> RecurringRuleRead:
     accounts = []
-    for account in rule.accounts:
+    amounts = estimated_amounts(db, rule)
+    for account, amount_minor in zip(rule.accounts, amounts):
         bank = account.piggy_bank
         estimated = None
         if bank.currency != rule.currency and rates is not None:
-            minor = estimate_minor(account.amount_minor, rule.currency, bank.currency, rates)
+            minor = estimate_minor(amount_minor, rule.currency, bank.currency, rates)
             estimated = None if minor is None else from_minor_units(minor)
         accounts.append(RecurringAccountRead(
             piggy_bank_id=bank.id,
             piggy_bank_name=bank.name,
             piggy_bank_currency=bank.currency,
-            amount=from_minor_units(account.amount_minor),
+            amount=from_minor_units(amount_minor),
             estimated_amount=estimated,
         ))
     first = accounts[0] if accounts else None
@@ -108,7 +127,8 @@ def serialize_rule(rule: RecurringRule, execution_count: int = 0, rates=None) ->
         piggy_bank_id=first.piggy_bank_id if first else None,
         piggy_bank_name=first.piggy_bank_name if first else None,
         piggy_bank_currency=first.piggy_bank_currency if first else None,
-        amount=rule.amount,
+        amount=rule.amount if rule.balance_percent_micros is None else from_minor_units(sum(amounts)),
+        balance_percent=rule.balance_percent,
         currency=rule.currency,
         estimated_amount=first.estimated_amount if first else None,
         requires_confirmation=rule_requires_confirmation(rule),
@@ -143,7 +163,7 @@ def list_recurring_rules(
     )
     counts = execution_counts(db, current_user.id)
     rates = rates_to_ntd(db, current_user.id)
-    return [serialize_rule(rule, counts.get(rule.id, 0), rates) for rule in rules]
+    return [serialize_rule(db, rule, counts.get(rule.id, 0), rates) for rule in rules]
 
 
 @router.post("", response_model=RecurringRuleRead)
@@ -155,11 +175,13 @@ def create_recurring_rule(
     """Create a recurring transaction schedule and process due occurrences if applicable."""
     parts = (
         [(a.piggy_bank_id, a.amount) for a in payload.accounts]
-        if payload.accounts else [(payload.piggy_bank_id, payload.amount)]
+        if payload.accounts else [(payload.piggy_bank_id, payload.amount or 0)]
     )
     banks = [_get_user_bank(db, bank_id, current_user.id) for bank_id, _ in parts]
     currency = payload.currency or banks[0].currency
-    _validate_transfer_direction(payload.type, payload.amount)
+    _validate_transfer_direction(
+        payload.type, payload.amount if payload.balance_percent is None else payload.balance_percent
+    )
     if payload.end_date and payload.end_date < payload.start_date:
         raise HTTPException(status_code=400, detail="End date must be on or after start date")
     if payload.initial_transaction_id is not None and len(parts) > 1:
@@ -209,7 +231,10 @@ def create_recurring_rule(
         end_date=payload.end_date,
         status=initial_status,
     )
-    rule.amount = payload.amount
+    if payload.balance_percent is None:
+        rule.amount = payload.amount
+    else:
+        _size_by_percent(rule, payload.balance_percent, [bank.id for bank in banks], banks[0].currency)
     _set_accounts(db, rule, parts, current_user.id)
     db.add(rule)
     db.flush()
@@ -228,7 +253,7 @@ def create_recurring_rule(
     process_due_recurring_rules(db, current_user.id)
     db.refresh(rule)
     counts = execution_counts(db, current_user.id)
-    return serialize_rule(rule, counts.get(rule.id, 0), rates_to_ntd(db, current_user.id))
+    return serialize_rule(db, rule, counts.get(rule.id, 0), rates_to_ntd(db, current_user.id))
 
 
 @router.put("/{rule_id}", response_model=RecurringRuleRead)
@@ -249,8 +274,12 @@ def update_recurring_rule(
         raise HTTPException(status_code=409, detail="Archived schedules can only be restored to stopped.")
 
     next_type = data.get("type", rule.type)
-    next_amount = data.get("amount", rule.amount)
-    _validate_transfer_direction(next_type, next_amount)
+    percent = data.get("balance_percent")
+    if percent is None and data.get("amount") is None:
+        next_direction = rule.direction
+    else:
+        next_direction = data["amount"] if percent is None else percent
+    _validate_transfer_direction(next_type, next_direction)
 
     if data.get("amount") is not None:
         if payload.accounts is None and to_minor_units(data["amount"]) != rule.amount_minor:
@@ -258,6 +287,7 @@ def update_recurring_rule(
                 raise HTTPException(status_code=400, detail="Say how much each PiggyBank pays of the new amount")
             rule.accounts[0].amount_minor = to_minor_units(data["amount"])
         rule.amount = data["amount"]
+        rule.balance_percent_micros = None
     if "type" in data and data["type"] is not None:
         rule.type = data["type"]
     if "category" in data:
@@ -278,6 +308,17 @@ def update_recurring_rule(
         rule.status = data["status"]
     if data.get("currency"):
         rule.currency = data["currency"]
+    if percent is not None or (rule.balance_percent_micros is not None and (payload.accounts or data.get("currency"))):
+        bank_ids = [part.piggy_bank_id for part in payload.accounts or rule.accounts]
+        banks = [_get_user_bank(db, bank_id, current_user.id) for bank_id in bank_ids]
+        # The currency follows a newly chosen PiggyBank unless the request names one.
+        if banks and not data.get("currency"):
+            rule.currency = banks[0].currency
+        _size_by_percent(
+            rule, rule.balance_percent if percent is None else percent, bank_ids, banks[0].currency if banks else ""
+        )
+        for account in rule.accounts:
+            account.amount_minor = 0
     if payload.accounts is not None:
         _set_accounts(
             db, rule, [(a.piggy_bank_id, a.amount) for a in payload.accounts], current_user.id
@@ -299,7 +340,7 @@ def update_recurring_rule(
     db.commit()
     db.refresh(rule)
     counts = execution_counts(db, current_user.id)
-    return serialize_rule(rule, counts.get(rule.id, 0), rates_to_ntd(db, current_user.id))
+    return serialize_rule(db, rule, counts.get(rule.id, 0), rates_to_ntd(db, current_user.id))
 
 
 @router.post("/run-due")

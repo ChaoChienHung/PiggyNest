@@ -652,24 +652,30 @@ def _normalize_signed_amount(tx_type: str, amount: float) -> float:
     return amount
 
 
+def _read_size(prompt: str) -> tuple:
+    """Read `12.50` or `1.5%` (of the PiggyBank's balance) as an API field name and its value."""
+    text = input(prompt).strip()
+    field = "balance_percent" if text.endswith("%") else "amount"
+    value = float(text.rstrip("%"))
+    if not math.isfinite(value):
+        raise ValueError("Amount must be finite")
+    return field, value
+
+
 def add_transaction():
     """Create a new transaction entry with category selection and direction normalization."""
     print_header("Add New Transaction")
     try:
         pb_id = int(input("Target PiggyBank ID: "))
-        amount = float(input("Amount: "))
-        if not math.isfinite(amount):
-            raise ValueError("Amount must be finite")
+        size_field, size = _read_size("Amount (or a share of the balance, e.g. 1.5%): ")
         print("Available Types: [expense, income, transfer_out, transfer_in]")
         tx_type = (input("Type (Default 'expense'): ").strip() or "expense").lower()
         category = choose_category()
         desc = input("Description/Note: ")
         date_in = input(f"Date {date_format} (Enter for today): ").strip()
 
-        amount = _normalize_signed_amount(tx_type, amount)
-
         payload = {
-            "amount": amount,
+            size_field: _normalize_signed_amount(tx_type, size),
             "type": tx_type,
             "description": desc,
         }
@@ -885,14 +891,14 @@ def transfer_between_piggybanks():
             return
 
         src_bank, dst_bank = by_id[src_id], by_id[dst_id]
-        amount = float(input(f"Amount sent ({src_bank['currency']}): "))
-        if not math.isfinite(amount) or amount <= 0:
+        size_field, amount = _read_size(f"Amount sent ({src_bank['currency']}, or a share of the balance, e.g. 1.5%): ")
+        if amount <= 0:
             raise ValueError("Amount must be positive")
 
         payload = {
             "source_piggy_bank_id": src_id,
             "target_piggy_bank_id": dst_id,
-            "amount": amount,
+            size_field: amount,
         }
 
         if src_bank["currency"] != dst_bank["currency"]:
@@ -900,7 +906,8 @@ def transfer_between_piggybanks():
             if not math.isfinite(received) or received <= 0:
                 raise ValueError("Received amount must be positive")
             payload["received_amount"] = received
-            print(f"Implied rate: 1 {src_bank['currency']} = {received / amount:.4f} {dst_bank['currency']}")
+            if size_field == "amount":
+                print(f"Implied rate: 1 {src_bank['currency']} = {received / amount:.4f} {dst_bank['currency']}")
 
         desc = input("Description/Note (optional): ").strip()
         if desc:
@@ -1384,9 +1391,7 @@ def manage_pending_transactions():
     if choice == "1":
         try:
             pb_id = int(input("Target PiggyBank ID: "))
-            amount = float(input("Amount: "))
-            if not math.isfinite(amount):
-                raise ValueError("Amount must be finite")
+            size_field, size = _read_size("Amount (or a share of the balance, e.g. 1.5%): ")
             tx_type = (input("Type [expense/income/transfer_out/transfer_in] (Default 'expense'): ").strip() or "expense").lower()
             category = choose_category()
             desc = input("Description/Note: ")
@@ -1397,7 +1402,7 @@ def manage_pending_transactions():
                 "/pending-transactions",
                 json_data={
                     "piggy_bank_id": pb_id,
-                    "amount": _normalize_signed_amount(tx_type, amount),
+                    size_field: _normalize_signed_amount(tx_type, size),
                     "type": tx_type,
                     "category": category,
                     "description": desc or None,
@@ -1460,6 +1465,9 @@ def manage_recurring_rules():
     if isinstance(rules, list) and rules:
         for rule in rules:
             curr = rule["currency"]
+            percent = rule.get("balance_percent")
+            if percent is not None:
+                curr += f" today ({percent:+g}% of balance at each run)"
             accounts = rule["accounts"]
             bank_name = " + ".join(
                 a["piggy_bank_name"] if len(accounts) == 1 else f"{a['piggy_bank_name']} {a['amount']:+.2f}"
@@ -1498,9 +1506,7 @@ def manage_recurring_rules():
     if choice == "1":
         try:
             pb_id = int(input("Target PiggyBank ID: "))
-            amount = float(input("Amount: "))
-            if not math.isfinite(amount):
-                raise ValueError("Amount must be finite")
+            size_field, size = _read_size("Amount (or a share of the balance, e.g. 1.5%): ")
             currency = input("Currency of this amount (Enter for the PiggyBank's currency): ").strip().upper() or None
             tx_type = (input("Type [expense/income/transfer_out/transfer_in] (Default 'expense'): ").strip() or "expense").lower()
             category = choose_category()
@@ -1519,7 +1525,7 @@ def manage_recurring_rules():
                 "/recurring",
                 json_data={
                     "piggy_bank_id": pb_id,
-                    "amount": _normalize_signed_amount(tx_type, amount),
+                    size_field: _normalize_signed_amount(tx_type, size),
                     "type": tx_type,
                     "category": category,
                     "description": desc or None,
@@ -1588,7 +1594,7 @@ def manage_recurring_rules():
                 bank_id, amount = part.split(":")
                 if not math.isfinite(float(amount)):
                     raise ValueError("Amount must be finite")
-                parts.append((int(bank_id), abs(float(amount)) * (1 if rule["amount"] >= 0 else -1)))
+                parts.append((int(bank_id), abs(float(amount)) * (1 if (rule.get("balance_percent") or rule["amount"]) >= 0 else -1)))
         except ValueError:
             print("Input Error: Use PiggyBank ID:amount pairs separated by commas.")
             return

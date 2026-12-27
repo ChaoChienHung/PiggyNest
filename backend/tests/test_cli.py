@@ -740,3 +740,18 @@ def test_cli_pending_cart_and_recurring_management(monkeypatch, client, capsys):
     cli.manage_recurring_rules()
     assert "Recurring schedule deleted" in capsys.readouterr().out
     assert cli.api_get("/recurring") == []
+
+
+def test_cli_accepts_a_percentage_of_the_balance(monkeypatch):
+    cli = load_cli()
+    monkeypatch.setattr(cli, "choose_category", lambda: None)
+    sent = []
+    monkeypatch.setattr(cli, "api_post", lambda path, json_data=None, **_: sent.append((path, json_data)) or {"id": 1})
+    for size in ("2.5%", "2.5"):
+        answers = iter(["3", size, "expense", "", ""])
+        monkeypatch.setattr("builtins.input", lambda _: next(answers))
+        cli.add_transaction()
+    assert [payload for _, payload in sent] == [
+        {"balance_percent": -2.5, "type": "expense", "description": ""},
+        {"amount": -2.5, "type": "expense", "description": ""},
+    ]

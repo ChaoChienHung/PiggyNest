@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import type { EntrySize } from './recurring';
 import type { PendingTransaction, RecurrenceFrequency, RecurringRule, Transaction } from '../types';
 
 export interface TransactionChanges {
@@ -21,9 +22,9 @@ export const transactionsApi = {
     /**
      * Dispatches a unified payload to create a localized PiggyBank transaction.
      */
-    create: async (piggyBankId: number, amount: number, type: string, description: string, category: string, date?: string) => {
+    create: async (piggyBankId: number, size: EntrySize, type: string, description: string, category: string, date?: string) => {
         const { data } = await apiClient.post(`/piggy-banks/${piggyBankId}/transactions`, {
-            amount,
+            ...size,
             type,
             description,
             category,
@@ -34,11 +35,11 @@ export const transactionsApi = {
     /**
      * Instructs the backend to execute an inter-PiggyBank fund transfer.
      */
-    transfer: async (sourceId: number, targetId: number, amount: number, description: string, receivedAmount?: number, date?: string) => {
+    transfer: async (sourceId: number, targetId: number, size: EntrySize, description: string, receivedAmount?: number, date?: string) => {
         const { data } = await apiClient.post('/transfers', {
             source_piggy_bank_id: sourceId,
             target_piggy_bank_id: targetId,
-            amount,
+            ...size,
             received_amount: receivedAmount,
             description,
             date,

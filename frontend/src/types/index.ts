@@ -96,8 +96,10 @@ export interface RecurringRule {
   accounts: RecurringAccount[];
   /** False when a deleted PiggyBank left part of the amount without an account. */
   is_covered: boolean;
-  /** The whole amount, in `currency`. */
+  /** The whole amount, in `currency`; with `balance_percent`, what a run today would use. */
   amount: number;
+  /** Signed share of the PiggyBank's balance, worked out again at each run. */
+  balance_percent?: number | null;
   currency: string;
   /** Runs wait in the Pending Cart (always true for cross-currency or flexible-date rules). */
   requires_confirmation?: boolean;

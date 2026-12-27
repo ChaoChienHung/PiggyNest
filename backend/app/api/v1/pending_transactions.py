@@ -4,7 +4,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, resolve_amount
 from app.db.session import get_db
 from app.domain.category_names import canonical_category
 from app.domain.notifications import create_notification
@@ -116,7 +116,8 @@ def create_pending_transaction(
 ):
     """Stage a pending transaction in the user's confirmation cart."""
     bank = _get_user_bank(db, payload.piggy_bank_id, current_user.id)
-    _validate_transfer_direction(payload.type, payload.amount)
+    amount = resolve_amount(db, bank, payload.amount, payload.balance_percent, payload.expected_date)
+    _validate_transfer_direction(payload.type, amount)
 
     item = PendingTransaction(
         user_id=current_user.id,
@@ -127,7 +128,7 @@ def create_pending_transaction(
         expected_date=payload.expected_date,
         status="pending",
     )
-    item.amount = payload.amount
+    item.amount = amount
     db.add(item)
     db.flush()
 

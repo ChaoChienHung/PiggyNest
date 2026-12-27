@@ -4,6 +4,7 @@ import { Pause, Pencil, PiggyBank as PiggyBankIcon, Play, Plus, Square, X } from
 import { getApiError } from '../api/client';
 import { recurringApi } from '../api/recurring';
 import type { PiggyBank, RecurrenceFrequency, RecurrenceStatus, RecurringRule } from '../types';
+import { BALANCE_PERCENT, BALANCE_PERCENT_LABEL, percentToMicros } from '../utils/balanceShare';
 import { displayCurrencyOptions } from '../utils/currency';
 import { formatDate, parseDate, todayIsoDate, type DateFormat } from '../utils/dates';
 import { formatMoney } from '../utils/money';
@@ -32,6 +33,8 @@ interface Draft {
     name: string;
     type: string;
     amount: string;
+    /** `amount` is a percentage of the PiggyBank's balance, not money in `currency`. */
+    percent: boolean;
     currency: string;
     category: string;
     frequency: RecurrenceFrequency;
@@ -77,7 +80,7 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
     const startNew = () => {
         setError('');
         setDraft({
-            rule: null, name: '', type: 'expense', amount: '', currency: banks[0]?.currency ?? 'NTD', category: '',
+            rule: null, name: '', type: 'expense', amount: '', percent: false, currency: banks[0]?.currency ?? 'NTD', category: '',
             frequency: 'monthly', interval: '1', pick: repeatDayFrom(today), end: '', flexible: false, confirm: false,
             accounts: [{ bankId: banks[0] ? String(banks[0].id) : '', amount: '' }],
         });
@@ -89,7 +92,8 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
             rule,
             name: rule.description ?? '',
             type: rule.type,
-            amount: String(Math.abs(rule.amount)),
+            amount: String(Math.abs(rule.balance_percent ?? rule.amount)),
+            percent: rule.balance_percent != null,
             currency: rule.currency,
             category: rule.category ?? '',
             frequency: rule.frequency,
@@ -111,7 +115,7 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
         // A new schedule is charged in its PiggyBank's currency until another is chosen.
         const before = banks.find(bank => String(bank.id) === current.accounts[0].bankId)?.currency;
         const after = banks.find(bank => String(bank.id) === accounts[0].bankId)?.currency;
-        const follows = !current.rule && index === 0 && after && current.currency === before;
+        const follows = index === 0 && after && (current.percent || (!current.rule && current.currency === before));
         return { ...current, accounts, currency: follows ? after : current.currency };
     });
 
@@ -155,11 +159,15 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
             return setError("Enter an amount for every PiggyBank.");
         }
         if (unassigned !== 0) return setError("The PiggyBanks' amounts must add up to the whole amount.");
-        const signed = (value: string) => (minor(value) / 100) * (isIncoming(draft.type) ? 1 : -1);
+        if (draft.percent && percentToMicros(draft.amount) === null) {
+            return setError('Enter a percentage above 0 and up to 100, with at most six decimals.');
+        }
+        const sign = isIncoming(draft.type) ? 1 : -1;
+        const signed = (value: string) => (minor(value) / 100) * sign;
         const payload = {
             description: draft.name.trim(),
             type: draft.type,
-            amount: signed(draft.amount),
+            ...(draft.percent ? { balance_percent: Number(draft.amount) * sign } : { amount: signed(draft.amount) }),
             currency: draft.currency,
             category: draft.category || null,
             frequency: draft.frequency,
@@ -169,7 +177,7 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
             requires_confirmation: pending,
             accounts: draft.accounts.map(account => ({
                 piggy_bank_id: Number(account.bankId),
-                amount: signed(isSplit ? account.amount : draft.amount),
+                ...(draft.percent ? {} : { amount: signed(isSplit ? account.amount : draft.amount) }),
             })),
         };
         setBusy(true);
@@ -288,9 +296,16 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
                                     </div>
                                     <div className="utility-card-right">
                                         <span className="text-right">
-                                            <span className={`font-bold ${rule.amount >= 0 ? 'text-success' : 'text-danger'}`}>
-                                                {money(rule.amount, rule.currency, true)}
+                                            <span className={`font-bold ${(rule.balance_percent ?? rule.amount) >= 0 ? 'text-success' : 'text-danger'}`}>
+                                                {rule.balance_percent != null
+                                                    ? `${rule.balance_percent > 0 ? '+' : '-'}${Math.abs(rule.balance_percent)}% of balance`
+                                                    : money(rule.amount, rule.currency, true)}
                                             </span>
+                                            {rule.balance_percent != null && rule.is_covered && (
+                                                <span className="utility-estimate-note block">
+                                                    ≈ {money(rule.amount, rule.currency)} today (estimate)
+                                                </span>
+                                            )}
                                             {rule.accounts.filter(account => account.estimated_amount != null).map(account => (
                                                 <span key={account.piggy_bank_id} className="utility-estimate-note block">
                                                     ≈ {money(account.estimated_amount!, account.piggy_bank_currency)} (estimate)
@@ -381,8 +396,9 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
                             <input
                                 id="recurring-amount"
                                 type="number"
-                                min="0.01"
-                                step="0.01"
+                                min={draft.percent ? '0.000001' : '0.01'}
+                                max={draft.percent ? '100' : undefined}
+                                step={draft.percent ? 'any' : '0.01'}
                                 className="input-field"
                                 value={draft.amount}
                                 required
@@ -390,14 +406,27 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
                             />
                         </div>
                         <div className="planning-field">
-                            <label htmlFor="recurring-currency" className="text-sm">Currency</label>
+                            <label htmlFor="recurring-currency" className="text-sm">Amount unit</label>
                             <ThemedSelect
                                 id="recurring-currency"
-                                value={draft.currency}
-                                options={displayCurrencyOptions(banks.map(bank => bank.currency), draft.currency)}
-                                onChange={currency => patch({ currency })}
+                                value={draft.percent ? BALANCE_PERCENT : draft.currency}
+                                options={[
+                                    ...displayCurrencyOptions(banks.map(bank => bank.currency), draft.currency),
+                                    { value: BALANCE_PERCENT, label: BALANCE_PERCENT_LABEL, disabled: isSplit },
+                                ]}
+                                onChange={unit => patch(unit === BALANCE_PERCENT
+                                    ? {
+                                        percent: true,
+                                        currency: banks.find(bank => String(bank.id) === draft.accounts[0].bankId)?.currency ?? draft.currency,
+                                    }
+                                    : { percent: false, currency: unit })}
                             />
                         </div>
+                        {draft.percent && (
+                            <p className="text-sm text-text-secondary" role="note">
+                                Each run takes this share of the PiggyBank's balance on its own date. A run is skipped while the balance is zero or below.
+                            </p>
+                        )}
                         <div className="planning-field">
                             <label htmlFor="recurring-category" className="text-sm">Category</label>
                             <ThemedSelect
@@ -458,7 +487,7 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
                                     {formatMoney(Math.abs(unassigned) / 100, draft.currency)} {unassigned > 0 ? 'still to assign' : 'too much'}
                                 </p>
                             )}
-                            {draft.accounts.length < banks.length && (
+                            {!draft.percent && draft.accounts.length < banks.length && (
                                 <button
                                     type="button"
                                     className="btn btn-secondary recurring-split"

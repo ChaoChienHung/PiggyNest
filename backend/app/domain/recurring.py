@@ -5,6 +5,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from app.core.money import from_minor_units
+from app.domain.balance_share import balance_on, share_of_balance
 from app.domain.category_names import canonical_category
 from app.domain.fx import estimate_minor, rates_to_ntd
 from app.models.pending_transaction import PendingTransaction
@@ -98,17 +99,59 @@ def release_deleted_bank(db: Session, user_id: int, bank: PiggyBank) -> None:
         )
 
 
-def _stage_run(db: Session, rule: RecurringRule, scheduled: str, estimates: List[int]) -> None:
-    """Put one run in the Pending Cart, one item per account, for the owner to confirm."""
+def _run_amounts(db: Session, rule: RecurringRule, day: Optional[str] = None) -> List[int]:
+    """Each account's signed amount for a run on `day` (default today), in the rule's currency."""
+    if rule.balance_percent_micros is None:
+        return [account.amount_minor for account in rule.accounts]
+    return [
+        share_of_balance(balance_on(db, account.piggy_bank_id, day), rule.balance_percent_micros)
+        for account in rule.accounts
+    ]
+
+
+def estimated_amounts(db: Session, rule: RecurringRule) -> List[int]:
+    """What a run today would use; for a fixed rule, its amounts."""
+    return _run_amounts(db, rule)
+
+
+def _percent_note(rule: RecurringRule) -> str:
+    return "" if rule.balance_percent is None else f" ({abs(rule.balance_percent):g}% of the balance)"
+
+
+def _skip_run(db: Session, rule: RecurringRule, scheduled: str) -> None:
+    """Record a percentage run with nothing to take a share of, so it is not tried again."""
+    db.add(RecurringExecution(rule_id=rule.id, scheduled_date=scheduled, leg=0))
+    label = rule.description or rule.category or rule.type.title()
+    create_notification(
+        db,
+        user_id=rule.user_id,
+        kind="recurring_skipped",
+        title=f"Recurring entry skipped: {label}",
+        body=(
+            f"Date: {scheduled}\n"
+            f"{abs(rule.balance_percent):g}% of {rule.accounts[0].piggy_bank.name}'s balance came to 0.00, "
+            "so nothing was recorded. The schedule stays active."
+        ),
+        event_key=f"recurring:{rule.id}:{scheduled}",
+    )
+
+
+def _stage_run(
+    db: Session, rule: RecurringRule, scheduled: str, amounts: List[int], estimates: List[int]
+) -> None:
+    """Put one run in the Pending Cart, one item per account, for the owner to confirm.
+
+    `amounts` are in the rule's currency, `estimates` in each PiggyBank's.
+    """
     lines = []
-    for leg, (account, amount_minor) in enumerate(zip(rule.accounts, estimates)):
+    for leg, (account, charged_minor, amount_minor) in enumerate(zip(rule.accounts, amounts, estimates)):
         bank = account.piggy_bank
         foreign = bank.currency != rule.currency
         pending = PendingTransaction(
             user_id=rule.user_id,
             piggy_bank_id=bank.id,
             amount_minor=amount_minor,
-            original_amount_minor=account.amount_minor if foreign else None,
+            original_amount_minor=charged_minor if foreign else None,
             original_currency=rule.currency if foreign else None,
             type=rule.type,
             category=canonical_category(rule.category),
@@ -121,7 +164,7 @@ def _stage_run(db: Session, rule: RecurringRule, scheduled: str, estimates: List
         db.add(RecurringExecution(
             rule_id=rule.id, scheduled_date=scheduled, leg=leg, pending_transaction_id=pending.id,
         ))
-        line = f"{bank.name}: {from_minor_units(account.amount_minor):.2f} {rule.currency}"
+        line = f"{bank.name}: {from_minor_units(charged_minor):.2f} {rule.currency}{_percent_note(rule)}"
         if foreign:
             line += f" (estimate {from_minor_units(amount_minor):.2f} {bank.currency} at today's saved rate)"
         lines.append(line)
@@ -144,13 +187,13 @@ def _stage_run(db: Session, rule: RecurringRule, scheduled: str, estimates: List
     )
 
 
-def _post_run(db: Session, rule: RecurringRule, scheduled: str) -> List[Transaction]:
+def _post_run(db: Session, rule: RecurringRule, scheduled: str, amounts: List[int]) -> List[Transaction]:
     """Post one run to the ledger, one transaction per account."""
     posted = []
-    for leg, account in enumerate(rule.accounts):
+    for leg, (account, amount_minor) in enumerate(zip(rule.accounts, amounts)):
         tx = Transaction(
             piggy_bank_id=account.piggy_bank_id,
-            amount_minor=account.amount_minor,
+            amount_minor=amount_minor,
             type=rule.type,
             category=canonical_category(rule.category),
             description=rule.description,
@@ -163,8 +206,8 @@ def _post_run(db: Session, rule: RecurringRule, scheduled: str) -> List[Transact
         posted.append(tx)
     label = rule.description or rule.category or rule.type.title()
     lines = "\n".join(
-        f"{account.piggy_bank.name}: {from_minor_units(account.amount_minor):+.2f} {rule.currency}"
-        for account in rule.accounts
+        f"{account.piggy_bank.name}: {from_minor_units(amount_minor):+.2f} {rule.currency}{_percent_note(rule)}"
+        for account, amount_minor in zip(rule.accounts, amounts)
     )
     create_notification(
         db,
@@ -206,51 +249,58 @@ def process_due_recurring_rules(
 
     created: List[Transaction] = []
     rates = None
-
+    remaining = {}
     for rule in rules:
-        if not rule.is_covered:
+        if rule.is_covered:
+            remaining[rule] = MAX_CATCHUP_OCCURRENCES
+        else:
             rule.status = "paused"
-            continue
-        confirm = rule_requires_confirmation(rule)
-        iterations = 0
-        while (
-            rule.status == "active"
-            and rule.next_run_date <= cutoff
-            and iterations < MAX_CATCHUP_OCCURRENCES
-        ):
-            if rule.end_date and rule.next_run_date > rule.end_date:
-                rule.status = "stopped"
-                break
 
-            scheduled = rule.next_run_date
-            ran = (
-                db.query(RecurringExecution.id)
-                .filter(
-                    RecurringExecution.rule_id == rule.id,
-                    RecurringExecution.scheduled_date == scheduled,
-                )
-                .first()
+    while remaining:
+        # Oldest date first and fixed amounts before percentages, so a share of the balance
+        # counts everything that was due by its date.
+        rule = min(remaining, key=lambda r: (r.next_run_date, r.balance_percent_micros is not None, r.id))
+        scheduled = rule.next_run_date
+        if rule.end_date and scheduled > rule.end_date:
+            rule.status = "stopped"
+            del remaining[rule]
+            continue
+
+        ran = (
+            db.query(RecurringExecution.id)
+            .filter(
+                RecurringExecution.rule_id == rule.id,
+                RecurringExecution.scheduled_date == scheduled,
             )
-            if ran is None and confirm:
+            .first()
+        )
+        if ran is None:
+            amounts = _run_amounts(db, rule, scheduled)
+            if rule.balance_percent_micros is not None and not any(amounts):
+                _skip_run(db, rule, scheduled)
+            elif rule_requires_confirmation(rule):
                 if rates is None:
                     rates = rates_to_ntd(db, user_id)
                 estimates = [
-                    account.amount_minor if account.piggy_bank.currency == rule.currency
-                    else estimate_minor(account.amount_minor, rule.currency, account.piggy_bank.currency, rates)
-                    for account in rule.accounts
+                    amount if account.piggy_bank.currency == rule.currency
+                    else estimate_minor(amount, rule.currency, account.piggy_bank.currency, rates)
+                    for account, amount in zip(rule.accounts, amounts)
                 ]
                 if None in estimates:
-                    break  # No rate yet: leave the whole run due until one is saved.
-                _stage_run(db, rule, scheduled, estimates)
-            elif ran is None:
-                created.extend(_post_run(db, rule, scheduled))
+                    del remaining[rule]  # No rate yet: leave the whole run due until one is saved.
+                    continue
+                _stage_run(db, rule, scheduled, amounts, estimates)
+            else:
+                created.extend(_post_run(db, rule, scheduled, amounts))
 
-            rule.next_run_date = advance_date(
-                scheduled, rule.frequency, rule.interval, anchor_day=rule.anchor_day
-            )
-            if rule.end_date and rule.next_run_date > rule.end_date:
-                rule.status = "stopped"
-            iterations += 1
+        rule.next_run_date = advance_date(
+            scheduled, rule.frequency, rule.interval, anchor_day=rule.anchor_day
+        )
+        if rule.end_date and rule.next_run_date > rule.end_date:
+            rule.status = "stopped"
+        remaining[rule] -= 1
+        if rule.status != "active" or rule.next_run_date > cutoff or remaining[rule] <= 0:
+            del remaining[rule]
 
     db.commit()
     return created
