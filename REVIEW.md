@@ -2,6 +2,11 @@
 
 ## Awaiting review
 
+- [ ] Limits in plans, and goals linked to the enabled plan
+  - **Delivered:** Caps take an optional limit (`0017`); budget above it is shown as free to save. All items share one 100% total. Enabling a plan creates or links its goals, and each cycle offers the planned amount to confirm.
+  - **Evidence:** Backend and node tests, lint, build; browser checks on a throwaway database at 1440px and 375px.
+  - **Review focus:** Whether confirming once per cycle is easy enough.
+
 - [ ] "Reserved" for goal money
   - **Delivered:** The Dashboard line "Goals" and the Goals section's "Set aside" are now both "Reserved". The figure is unchanged: it was already the money saved, not the amount to reach. "Set aside" remains in plan reports for what a cycle added.
   - **Evidence:** Node tests that the amount to reach never changes the figure; backend tests, frontend lint and build; browser checks on a throwaway database at 1440px and 375px.

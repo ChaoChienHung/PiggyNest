@@ -52,9 +52,12 @@ PLAN_ITEM_HEADERS = (
     "categories_json",
     "piggy_bank_ids_json",
     "goal_ids_json",
+    "limit",
 )
+# Before revision 0017 items had no limit.
+PRE_LIMIT_PLAN_ITEM_HEADERS = PLAN_ITEM_HEADERS[:-1]
 # Before goals (revision 0013) the last column was named after pockets.
-PRE_GOAL_PLAN_ITEM_HEADERS = PLAN_ITEM_HEADERS[:-1] + ("pocket_ids_json",)
+PRE_GOAL_PLAN_ITEM_HEADERS = PRE_LIMIT_PLAN_ITEM_HEADERS[:-1] + ("pocket_ids_json",)
 GOAL_HEADERS = ("goal_id", "name", "currency", "starting_amount", "target")
 GOAL_CHANGE_HEADERS = ("goal_id", "day", "amount")
 # Goals used to be pockets inside one PiggyBank; their sheets still import.
@@ -205,6 +208,8 @@ def export_account(
                 goal_id for goal_id in json.loads(item.goal_ids_json or "[]") if goal_id in goal_id_set
             ]
             _text_cell(plan_item_sheet, row, 10, json.dumps(goal_ids))
+            if item.limit_minor is not None:
+                plan_item_sheet.cell(row, 11, from_minor_units(item.limit_minor))
 
     note_sheet = workbook.create_sheet("Finance Notes")
     note_sheet.append(NOTE_HEADERS)
@@ -327,10 +332,10 @@ def _amount_minor(value, label, *, minimum=None):
         _fail(f"{label} must have at most two decimal places")
 
 
-def _known_headers(workbook, sheet, current, older):
+def _known_headers(workbook, sheet, current, *older):
     """Pick the older header row when a backup uses it; ``_rows`` rejects anything else."""
     found = tuple(cell.value for cell in next(workbook[sheet].iter_rows(max_row=1), ()))
-    return older if found == older else current
+    return found if found in older else current
 
 
 def _parse_goals(workbook, banks):
@@ -446,7 +451,9 @@ def _parse_plans(workbook, banks, goals):
         }
 
     if "Plan Items" in workbook:
-        item_headers = _known_headers(workbook, "Plan Items", PLAN_ITEM_HEADERS, PRE_GOAL_PLAN_ITEM_HEADERS)
+        item_headers = _known_headers(
+            workbook, "Plan Items", PLAN_ITEM_HEADERS, PRE_LIMIT_PLAN_ITEM_HEADERS, PRE_GOAL_PLAN_ITEM_HEADERS
+        )
         for row, values in _rows(workbook, "Plan Items", item_headers):
             plan_id = _id(values[0], f"Plan Items row {row} plan_id")
             if plan_id not in plans:
@@ -511,7 +518,16 @@ def _parse_plans(workbook, banks, goals):
             if item_headers == PRE_GOAL_PLAN_ITEM_HEADERS and kind == "target" and goal_ids and not piggy_bank_ids:
                 kind = "goal"  # A target that followed pockets.
             links = {"cap": categories, "target": piggy_bank_ids, "goal": goal_ids}
-            if kind != "cap" and not links[kind]:
+            limit = _decimal_number(values[10], f"Plan Items row {row} limit") if len(values) > 10 else None
+            limit_minor = None
+            if limit is not None:
+                if limit <= Decimal("0") or kind == "target" or goal_ids:
+                    _fail(f"Invalid limit in Plan Items row {row}")
+                try:
+                    limit_minor = to_minor_units(limit)
+                except ValueError:
+                    _fail(f"Limit in Plan Items row {row} must have at most two decimal places")
+            if kind != "cap" and not links[kind] and limit_minor is None:
                 _fail(f"Item in Plan Items row {row} needs at least one {'goal' if kind == 'goal' else 'PiggyBank'}")
             if any(values for other, values in links.items() if other != kind):
                 _fail(f"Item in Plan Items row {row} links something its kind does not use")
@@ -528,11 +544,13 @@ def _parse_plans(workbook, banks, goals):
                 "categories": categories,
                 "piggy_bank_ids": piggy_bank_ids,
                 "goal_ids": goal_ids,
+                "limit_minor": limit_minor,
             })
 
     for plan in plans.values():
         items = sorted(plan["items"], key=lambda item: (item["sort_order"], item["row"]))
         plan["items"] = items
+        # Goals had a total of their own before revision 0017; such plans must still import.
         totals = {"goal": Decimal("0"), "income": Decimal("0")}
         seen_names = set()
         seen_categories = set()
@@ -796,6 +814,7 @@ async def import_account(
                     categories_json=json.dumps(item["categories"]),
                     piggy_bank_ids_json=json.dumps([bank_ids[bid] for bid in item["piggy_bank_ids"]]),
                     goal_ids_json=json.dumps([goal_ids[pid] for pid in item["goal_ids"]]),
+                    limit_minor=item["limit_minor"],
                     sort_order=idx,
                 ))
 

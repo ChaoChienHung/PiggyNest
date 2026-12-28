@@ -58,19 +58,19 @@ assert.equal(filling(10000, [], -1, '2027-02-10').status, 'full');
 // Without an amount to reach nothing is capped
 assert.equal(filling(50000, saved, 2, '2027-05-10', null).available, 4000);
 
-// PiggyBank targets and goals are separate items: neither changes the other, and their shares are not added up
+// PiggyBank targets and goals are separate items: neither changes the other, and their shares add up
 const bank = { id: 1, user_id: 1, name: 'Main', currency: 'SGD' };
 const both = { ...plan, allocations: [
-    { ...plan.allocations[0], name: 'Save', kind: 'target', percentage: 100, piggy_bank_ids: [1], goal_ids: [] },
+    { ...plan.allocations[0], name: 'Save', kind: 'target', percentage: 30, piggy_bank_ids: [1], goal_ids: [] },
     { ...plan.allocations[0], percentage: 60 },
 ] };
 const salary = [{ bank, day: '2027-03-02', amount: 10000, transaction: { id: 1, piggy_bank_id: 1, amount: 10000, type: 'income', date: '2027-03-02', transaction_id: 'entry:1' } }];
 const own = [goal(1, 6000, [{ day: '2027-03-05', amount: 6000 }], 20000)];
 const report = computePlanReport(salary, both, 0, '2027-03-10', convertGoalChanges(own, 'SGD', []), convertGoalRooms(own, 'SGD', []));
-assert.deepEqual([report.plannedPct, report.unplannedPct, report.goalPct], [100, 0, 60]);
-assert.deepEqual(report.items.map(item => [item.cycleActual, item.available, item.status]), [[10000, 10000, 'met'], [6000, 6000, 'met']]);
+assert.deepEqual([report.plannedPct, report.unplannedPct], [90, 10]);
+assert.deepEqual(report.items.map(item => [item.cycleActual, item.available, item.status]), [[10000, 3000, 'met'], [6000, 6000, 'met']]);
 assert.deepEqual([report.targetToGo, report.goalToGo], [0, 0]);
-assert.deepEqual(buildPlanPieSlices(both, 10000, 'monthly').map(slice => slice.name), ['Save']);
+assert.deepEqual(buildPlanPieSlices(both, 10000, 'monthly').map(slice => [slice.name, slice.sharePct]), [['Save', 30], ['Fund', 60], ['Unplanned', 10]]);
 // Setting money aside alone saves nothing in the PiggyBanks, and saving alone fills no goal
 const separate = (rows, goals) => computePlanReport(rows, both, 0, '2027-03-10', convertGoalChanges(goals, 'SGD', []), convertGoalRooms(goals, 'SGD', [])).items.map(item => item.cycleActual);
 assert.deepEqual(separate([], own), [0, 6000]);

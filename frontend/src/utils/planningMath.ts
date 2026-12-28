@@ -140,6 +140,10 @@ export interface ItemReport {
      * Target: shortfall (positive) or extra savings (negative) carried from earlier cycles.
      */
     carryIn: number;
+    /** Cap: the most it may hold, or null. */
+    limit: number | null;
+    /** Cap: budget that did not fit under the limit this cycle, free to save elsewhere. */
+    overflow: number;
     /** Cap: what may be spent this cycle. Target: what must be saved this cycle (≥ 0). */
     available: number;
     /** Cap: spent in the linked categories. Target: how much the linked PiggyBanks' balance grew. Goal: what was added to its goals. */
@@ -187,9 +191,8 @@ export interface PlanReport {
     incomeBase: number;
     /** Null when the plan uses actual income or has not started. */
     incomeGoal: IncomeGoalReport | null;
-    /** Caps and PiggyBank targets. Goals have their own total, because their money sits in PiggyBanks too. */
+    /** All items together. */
     plannedPct: number;
-    goalPct: number;
     unplannedPct: number;
     items: ItemReport[];
     /** Caps only: what is left (negative = over) across their current cycles. */
@@ -224,12 +227,12 @@ const categoryKey = (category: string | undefined | null) => (category?.trim() |
  * Plan cycles (the plan's period) give the income base and the cycle's income/spending totals.
  * Each item runs its own cycles (its period, counted from the same start date):
  * - cap: each cycle adds its budget, spending in the linked categories subtracts, and the
- *   balance (surplus or overspend) carries into the next cycle;
+ *   balance (surplus or overspend) carries into the next cycle. A limit is the most it may hold: budget
+ *   above it is dropped as overflow and never carries;
  * - target: each cycle adds its target, the change in the linked PiggyBanks' total balance (everything
  *   in minus everything out) counts as saved, and a shortfall or surplus carries into the next cycle.
  * - goal: counts what was added to its goals, and never asks for more than they still lack. Once full
  *   it asks for nothing; after the money is used it asks for the normal amount again, without a debt.
- *   It is independent of the other items and has its own total share.
  * A percentage item's budget is its share of the income base of the plan cycle its own cycle starts in,
  * converted to the item's period.
  */
@@ -289,7 +292,6 @@ export const computePlanReport = (
         plan.income_mode === 'manual' && plan.manual_income != null ? plan.manual_income : (flows?.income ?? 0);
 
     let plannedPct = 0;
-    let goalPct = 0;
     const items: ItemReport[] = plan.allocations.map(item => {
         const kind: AllocationKind = item.kind ?? 'cap';
         const ownPeriod = itemPeriod(item, plan);
@@ -359,10 +361,20 @@ export const computePlanReport = (
         let available: number;
         let remaining: number;
         let ahead = 0;
+        let overflow = 0;
+        const limit = kind === 'cap' ? item.limit ?? null : null;
         let status: AllocationStatus;
         if (kind === 'cap') {
-            carryIn = (cumulativeBudget - cycleBudget) - (cumulativeActual - cycleActual);
-            available = carryIn + cycleBudget;
+            let carry = 0;
+            carryIn = 0;
+            available = 0;
+            for (let k = 0; k < count; k += 1) {
+                carryIn = carry;
+                const uncapped = carry + budgets[k];
+                available = limit === null ? uncapped : Math.min(limit, uncapped);
+                overflow = uncapped - available;
+                carry = available - actuals[k];
+            }
             remaining = available - cycleActual;
             status = count > 0 ? capStatus(available, cycleActual) : 'ok';
         } else if (limited) {
@@ -389,8 +401,7 @@ export const computePlanReport = (
             status = count <= 0 ? 'pending' : balance <= 0.005 ? 'met' : carryIn > 0.005 ? 'behind' : 'pending';
         }
 
-        if (kind === 'goal') goalPct += sharePct;
-        else plannedPct += sharePct;
+        plannedPct += sharePct;
         const ownStart = cycleStart(start, ownPeriod, Math.max(0, currentIndex));
         return {
             name: item.name,
@@ -405,6 +416,8 @@ export const computePlanReport = (
             itemCycleEndExclusive: cycleStart(start, ownPeriod, Math.max(0, currentIndex) + 1),
             cycleBudget: round2(cycleBudget),
             carryIn: round2(carryIn),
+            limit,
+            overflow: round2(overflow),
             available: round2(available),
             cycleActual: round2(cycleActual),
             remaining: round2(remaining),
@@ -461,7 +474,6 @@ export const computePlanReport = (
         incomeBase: round2(current ? incomeBaseOf(current) : (plan.manual_income ?? 0)),
         incomeGoal,
         plannedPct: round2(plannedPct),
-        goalPct: round2(goalPct),
         unplannedPct: round2(Math.max(0, 100 - plannedPct)),
         items,
         capRemaining: round2(caps.reduce((sum, item) => sum + item.remaining, 0)),
@@ -483,7 +495,6 @@ export interface PlanPieSlice {
 
 /**
  * Planned shares (not actual spending) for the pie chart, plus an "Unplanned" remainder.
- * Goal items are left out: they say what saved money is for, not where income goes.
  * `incomeBase` is per plan period; every item's amount is converted to `displayPeriod`.
  */
 export const buildPlanPieSlices = (
@@ -494,7 +505,6 @@ export const buildPlanPieSlices = (
     const slices: PlanPieSlice[] = [];
     let totalPct = 0;
     plan.allocations.forEach((item, index) => {
-        if (item.kind === 'goal') return;
         const sharePct = allocationSharePct(item, plan.manual_income, plan.period);
         if (sharePct <= 0) return;
         totalPct += sharePct;

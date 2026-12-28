@@ -398,7 +398,7 @@ def test_migration_0004_planning_and_notes_schema(tmp_path):
 
     with engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0016_recurring_balance_percent"
+    assert version == "0017_plan_item_limits"
     engine.dispose()
 
 

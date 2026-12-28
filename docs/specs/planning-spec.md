@@ -4,7 +4,7 @@ The **Financial Planning** feature (formerly Budget Planning; API paths and tabl
 
 ## Data model
 
-Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revisions `0004`–`0007` and `0011`–`0014_plan_income_categories`):
+Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revisions `0004`–`0007` and `0011`–`0014_plan_income_categories`, `0017_plan_item_limits`):
 
 | Table | Field | Meaning |
 | --- | --- | --- |
@@ -22,12 +22,13 @@ Stored by SQLAlchemy models in `backend/app/models/planning.py` (Alembic revisio
 | | `categories_json` | Caps only: the spending categories that count against the item (each category belongs to at most one cap). |
 | | `piggy_bank_ids_json` | Targets only: the PiggyBanks whose balance the item grows. Each PiggyBank belongs to at most one target. Deleted PiggyBanks drop out of the list. |
 | | `goal_ids_json` | Goal items only: the [goals](#goals) the item fills. Each goal belongs to at most one item per plan. Deleted goals drop out of the list. |
+| | `limit_minor` | Optional, in the display currency. On a cap, the most it may hold ([rollover](#caps-rollover)). On a goal item without a goal, the amount to reach of the goal it [creates](#goal-items-in-a-plan). Targets and linked goal items have none. |
 | `piggy_banks` | `target_minor` | Unused and not exposed. An unreleased version set a target for a whole PiggyBank; the column stays because it may hold entered values. |
 | `savings_goals` | `name`, `currency` | One purpose, linked to no PiggyBank; names are unique per user (ignoring case). The currency is fixed at creation. |
 | | `initial_minor`, `target_minor` | Starting amount and the amount to reach, in the goal's currency. The API accepts no amount to reach; the form requires one. |
 | `goal_changes` | `day`, `amount_minor` | Net adjustment on one day (one row per goal and day). A goal holds its starting amount plus all its changes. |
 
-A fixed amount requires `income_mode = manual`; its share is the amount converted to the plan period divided by the expected income. The total share of caps and targets cannot exceed 100%; the rest is **Unplanned**. Goal items have their own total, also at most 100%, which is never added to it.
+A fixed amount requires `income_mode = manual`; its share is the amount converted to the plan period divided by the expected income. The total share of all items cannot exceed 100%; the rest is **Unplanned**. Money that goes both to a PiggyBank and to a goal is planned once, as a target or as a goal item. Plans and backups from before `0017`, when goal items had a total of their own, still open and import, but must fit in 100% to be saved again.
 
 ## Cycles
 
@@ -52,13 +53,15 @@ With `income_mode = manual`, the report shows the income received in the selecte
 
 Every cycle of a cap adds its budget and subtracts spending in its linked categories. The running balance carries into the next cycle in both directions: unspent budget is added and overspending is deducted, so what is left equals the total budget minus the total spending since `start_date`. A cap with no linked categories accumulates its whole budget (money set aside).
 
+A cap may have a **limit**, the most it may hold: each cycle starts with the carried balance plus the budget, but never more than the limit. Budget above it is shown as free to save and never carries, so spending later does not bring it back. Limits therefore need no goal and no manual updates.
+
 ## Targets: saving
 
 PiggyBanks record where money really is, so a target never asks for a transfer just to be counted. **Saved** is the change in the total balance of its PiggyBanks during the cycle: every entry in minus every entry out, whatever its type. Transfers between its own PiggyBanks count for nothing, including the currency difference. The figure therefore peaks after payday and is final only when the cycle ends. To follow one purpose, use [goals](#goals). Like a cap's balance, the difference carries both ways: a shortfall is added to the next cycle's target and extra savings are deducted from it (never below 0; the rest keeps carrying and shows as **ahead**). Status: **Met** when nothing is left to save this cycle, **Behind** while a shortfall from earlier cycles remains, otherwise **In progress**.
 
 ## Goals
 
-A PiggyBank records **where** money is; a goal records **what it is for** ("12,000 of 15,000 for the emergency fund"). The two are independent: a goal belongs to no PiggyBank and no plan, and may be spread over any accounts. In plans, a target decides how much income goes to which accounts; a goal item decides how much to set aside for a purpose.
+A PiggyBank records **where** money is; a goal records **what it is for** ("12,000 of 15,000 for the emergency fund"). The two are independent: a goal belongs to no PiggyBank, outlives any plan, and may be spread over any accounts. In plans, a target decides how much income goes to which accounts; a goal item decides how much to set aside for a purpose.
 
 Financial Planning has two sections, **Plans** (opens first) and **Goals**. Goals are managed only there.
 
@@ -69,7 +72,11 @@ Financial Planning has two sections, **Plans** (opens first) and **Goals**. Goal
 
 ### Goal items in a plan
 
-A PiggyBank target and a goal item are always separate entries, and neither changes the other. The same money may show in both (it sits in an account *and* has a purpose), so their shares are totalled separately and goal items are left out of the pie.
+A PiggyBank target and a goal item are always separate entries, and neither changes the other.
+
+- **Enabling a plan sets up its goals.** A goal item needs only a name and an amount to reach. When its plan is enabled (or saved while enabled), it is linked to the goal with the same name, ignoring case, or a new goal is created in the display currency. The amount to reach moves to the goal and is kept only there; a goal in another currency keeps its own. Two items cannot fill one goal.
+- Disabling, replacing, or deleting a plan never changes a goal, because its money is real. A later plan with the same goal continues from what it holds. A goal the user deletes is not created again.
+- **Adding money is confirmed by the user.** In the current cycle, an item with one goal offers what is still needed, and the user adds that or another amount. It is never added automatically, since the plan does not know what was really kept. It is stored like any edit of the saved amount.
 
 - **Set aside** is what was added to the item's goals during the cycle (unlike **Reserved**, everything they hold), converted at the current rate. Changes on one day are netted first; a day that took money out counts as 0, because using the money for its purpose is not un-saving.
 - **Need** is never more than the goals still lack. Once all are full the item is **Full** and asks for nothing. After the money is used it asks for its normal amount again, without a debt for full cycles or for what was used; ordinary shortfalls still carry, up to what is lacking. A goal without an amount to reach has no upper limit.

@@ -80,9 +80,46 @@ def _replace_allocations(db: Session, plan: MonthlyPlan, payload: MonthlyPlanUpd
                 categories_json=json.dumps(item.categories),
                 piggy_bank_ids_json=json.dumps(item.piggy_bank_ids),
                 goal_ids_json=json.dumps(item.goal_ids),
+                limit_minor=to_minor_units(item.limit) if item.limit is not None else None,
                 sort_order=idx,
             )
         )
+
+
+def _link_plan_goals(db: Session, plan: MonthlyPlan, user: User) -> None:
+    """Give every goal item of an active plan its goal: the one with the item's name, or a new one.
+
+    The item's limit becomes the goal's amount to reach and is then cleared, so the amount is kept in
+    one place. Disabling or deleting a plan leaves its goals alone: their money is real.
+    """
+    if not plan.is_active:
+        return
+    db.flush()
+    goals = db.query(SavingsGoal).filter(SavingsGoal.user_id == user.id).all()
+    own_ids = {goal.id for goal in goals}
+    linked = {goal_id: item.name for item in plan.allocations for goal_id in json.loads(item.goal_ids_json or "[]")}
+    for item in plan.allocations:
+        if item.kind != "goal" or item.limit_minor is None:
+            continue
+        if any(goal_id in own_ids for goal_id in json.loads(item.goal_ids_json or "[]")):
+            continue
+        name = " ".join(item.name.split())
+        goal = next((goal for goal in goals if goal.name.casefold() == name.casefold()), None)
+        if goal is None:
+            goal = SavingsGoal(user_id=user.id, name=name, currency=user.display_currency, initial_minor=0)
+            db.add(goal)
+        elif goal.id in linked:
+            # Nothing is committed yet, so closing the request's session undoes the save.
+            raise HTTPException(
+                status_code=422, detail=f"Goal '{goal.name}' is already filled by '{linked[goal.id]}'"
+            )
+        if goal.currency == user.display_currency:
+            goal.target_minor = item.limit_minor
+        db.flush()
+        goals.append(goal)
+        linked[goal.id] = item.name
+        item.goal_ids_json = json.dumps([goal.id])
+        item.limit_minor = None
 
 
 def _get_owned_plan(db: Session, user_id: int, plan_id: int) -> MonthlyPlan:
@@ -113,6 +150,7 @@ def _serialize_plan(plan: MonthlyPlan, places: SavingsPlaces) -> MonthlyPlanResp
             goal_ids=[
                 goal_id for goal_id in json.loads(item.goal_ids_json or "[]") if goal_id in places.goal_ids
             ],
+            limit=from_minor_units(item.limit_minor) if item.limit_minor is not None else None,
             sort_order=item.sort_order,
         )
         for item in plan.allocations
@@ -225,9 +263,10 @@ def upsert_monthly_plan(
         plan.updated_at = now
 
     _replace_allocations(db, plan, payload)
+    _link_plan_goals(db, plan, current_user)
     db.commit()
     db.refresh(plan)
-    return _serialize_plan(plan, places)
+    return _serialize_plan(plan, _user_places(db, current_user))
 
 
 @router.get("/plans", response_model=list[MonthlyPlanResponse])
@@ -278,9 +317,10 @@ def create_plan(
     db.add(plan)
     db.flush()
     _replace_allocations(db, plan, payload)
+    _link_plan_goals(db, plan, current_user)
     db.commit()
     db.refresh(plan)
-    return _serialize_plan(plan, places)
+    return _serialize_plan(plan, _user_places(db, current_user))
 
 
 @router.put("/plans/{plan_id}", response_model=MonthlyPlanResponse)
@@ -314,9 +354,10 @@ def update_plan(
     plan.updated_at = _utc_now_naive()
 
     _replace_allocations(db, plan, payload)
+    _link_plan_goals(db, plan, current_user)
     db.commit()
     db.refresh(plan)
-    return _serialize_plan(plan, places)
+    return _serialize_plan(plan, _user_places(db, current_user))
 
 
 @router.patch("/plans/{plan_id}/active", response_model=MonthlyPlanResponse)
@@ -336,6 +377,7 @@ def set_plan_active(
     if payload.start_date is not None:
         plan.start_date = payload.start_date
     plan.updated_at = _utc_now_naive()
+    _link_plan_goals(db, plan, current_user)
     db.commit()
     db.refresh(plan)
     return _serialize_plan(plan, _user_places(db, current_user))

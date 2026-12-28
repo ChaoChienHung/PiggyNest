@@ -149,6 +149,8 @@ export interface PlanAllocation {
   categories: string[];
   piggy_bank_ids: number[];
   goal_ids?: number[];
+  /** Cap: the most it may hold. Goal item without a goal: the amount to reach of the goal it creates. */
+  limit?: number | null;
   sort_order?: number;
 }
 
@@ -185,6 +187,7 @@ export interface MonthlyPlanPayload {
     categories: string[];
     piggy_bank_ids: number[];
     goal_ids: number[];
+    limit: number | null;
   }>;
 }
 

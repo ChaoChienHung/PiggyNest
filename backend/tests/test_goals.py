@@ -85,22 +85,24 @@ def test_goals_are_private(client):
 
 
 
-def test_plan_goal_items_are_separate_and_have_their_own_total(client):
+def test_plan_goal_items_share_the_total_and_keep_their_own_links(client):
     headers = headers_for(client, "goal_plan")
     bank = _bank(client, headers)
     fund, trip = _goal(client, headers)["id"], _goal(client, headers, "Trip")["id"]
-    save = {"name": "Save", "percentage": 100, "piggy_bank_ids": [bank]}
-    goal = {"name": "Fund", "kind": "goal", "percentage": 60, "goal_ids": [fund]}
-    other = {"name": "Trip", "kind": "goal", "percentage": 40, "goal_ids": [trip]}
+    save = {"name": "Save", "percentage": 40, "piggy_bank_ids": [bank]}
+    goal = {"name": "Fund", "kind": "goal", "percentage": 40, "goal_ids": [fund]}
+    other = {"name": "Trip", "kind": "goal", "percentage": 20, "goal_ids": [trip]}
 
-    # PiggyBanks may take all of the income while goals still have shares of their own
     created = client.post(PLANS, headers=headers, json=_plan(save, goal, other))
     assert created.status_code == 201, created.text
     assert [(a["kind"], a["piggy_bank_ids"], a["goal_ids"]) for a in created.json()["allocations"]] == [
         ("target", [bank], []), ("goal", [], [fund]), ("goal", [], [trip]),
     ]
     for items in (
-        [{**goal, "percentage": 60.01}, other],  # goals above 100%
+        [save, {**goal, "percentage": 40.01}, other],  # above 100% together
+        [{**goal, "limit": 500}],  # a linked goal keeps its own amount to reach
+        [{**save, "limit": 500}],
+        [{**goal, "goal_ids": [], "limit": 0}],
         [save, {**save, "name": "More", "percentage": 1, "piggy_bank_ids": []}],
         [{**goal, "goal_ids": []}],
         [{**goal, "goal_ids": [99999]}],
@@ -127,8 +129,8 @@ def test_backup_round_trip_keeps_goals_and_links(client):
     })
 
     plan = _plan(
-        {"name": "Save", "percentage": 100, "piggy_bank_ids": [bank]},
-        {"name": "Fund", "kind": "goal", "percentage": 100, "goal_ids": [goal["id"]]},
+        {"name": "Save", "percentage": 40, "piggy_bank_ids": [bank]},
+        {"name": "Fund", "kind": "goal", "percentage": 60, "goal_ids": [goal["id"]]},
     )
     assert client.post(PLANS, headers=source, json=plan).status_code == 201
 
@@ -184,6 +186,7 @@ def test_backup_with_savings_pockets_imports_as_goals(client):
     changes.append(("pocket_id", "day", "amount"))
     changes.append((goal["id"], "2027-03-05", 60.25))
     items = workbook["Plan Items"]
+    items.delete_cols(11)
     items["J1"], items["J2"], items["J3"] = "pocket_ids_json", f"[{goal['id']}]", "[]"
     items["I2"] = "[]"
     workbook["Financial Plans"].delete_cols(8)

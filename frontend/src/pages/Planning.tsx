@@ -28,7 +28,7 @@ import {
 import { asDateFormat, formatDate, parseDate, todayIsoDate } from '../utils/dates';
 import { formatMoney } from '../utils/money';
 import { convertGoalChanges, convertGoalRooms, savingsPool } from '../utils/goals';
-import { displayCurrencyOptions } from '../utils/currency';
+import { convertAmount, displayCurrencyOptions } from '../utils/currency';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { DateTextField } from '../components/DateTextField';
@@ -37,6 +37,7 @@ import { PlanEditorDialog } from '../components/PlanEditorDialog';
 import { PlanAllocationPie } from '../components/PlanAllocationPie';
 import { PlanBudgetReport } from '../components/PlanBudgetReport';
 import { Goals } from '../components/Goals';
+import { GoalDeposit } from '../components/GoalDeposit';
 import { GoalProgress } from '../components/GoalProgress';
 
 type SizeType = 'percentage' | 'amount';
@@ -53,6 +54,8 @@ interface DraftAllocation {
     goalIds: number[];
     sizeType: SizeType;
     value: string;
+    /** Caps, and goal items without a goal; empty means none. */
+    limit: string;
     categories: string[];
     customCategory: string;
 }
@@ -69,6 +72,7 @@ const toDraftAllocations = (plan: MonthlyPlan): DraftAllocation[] =>
         goalIds: [...(item.goal_ids ?? [])],
         sizeType: item.amount != null ? 'amount' : 'percentage',
         value: String(item.amount ?? item.percentage ?? ''),
+        limit: String(item.limit ?? ''),
         categories: [...item.categories],
         customCategory: '',
     }));
@@ -324,6 +328,11 @@ export const Planning = () => {
         else void handleTogglePlanActive(target, true);
     };
 
+    /** Enabling or saving an active plan may have created or updated its goals. */
+    const refreshGoals = async (saved: MonthlyPlan) => {
+        if (saved.is_active && saved.allocations.some(item => item.kind === 'goal')) setGoals(await goalsApi.list());
+    };
+
     const handleTogglePlanActive = async (target: MonthlyPlan, nextActive: boolean, startDate?: string) => {
         if (target.id == null) return;
         setTogglingActive(true);
@@ -338,6 +347,7 @@ export const Planning = () => {
             }));
             if (startDate) setSelectedCycle(null);
             if (nextActive) {
+                await refreshGoals(updated);
                 setSaveMessage(
                     previousActive && previousActive.id !== updated.id
                         ? `Enabled "${updated.name}" (replaced "${previousActive.name}").`
@@ -394,6 +404,15 @@ export const Planning = () => {
             : `${bound} ${item.sharePct}% of income per ${unit}`;
     };
 
+    /** What to offer adding now: only in the current cycle, and only when it is clear which goal gets it. */
+    const goalDeposit = (item: ItemReport) => {
+        if (!tracking || hidden || cycle !== currentCycle || item.remaining <= 0 || item.goalIds.length !== 1) return null;
+        const goal = goals.find(candidate => candidate.id === item.goalIds[0]);
+        const converted = goal && convertAmount(item.remaining, displayCurrency, goal.currency, rates);
+        const suggested = converted ? Math.round(converted.amount * 100) / 100 : 0;
+        return goal && suggested > 0 ? { goal, suggested } : null;
+    };
+
     const draftManualIncome = Number(manualIncomeInput);
     const draftManualValid = incomeMode === 'manual' && Number.isFinite(draftManualIncome) && draftManualIncome > 0;
     const draftPct = (items: DraftAllocation[]) => Math.round(items.reduce((sum, item) => {
@@ -404,10 +423,10 @@ export const Planning = () => {
             ? sum + (convertPeriodAmount(value, item.period, periodInput) * 100) / draftManualIncome
             : sum;
     }, 0) * 100) / 100;
-    const draftTotalPct = draftPct(draftAllocations.filter(item => item.kind !== 'goal'));
-    /** Goals are totalled on their own: their money already sits in PiggyBanks that targets count. */
-    const draftGoalPct = draftPct(draftAllocations.filter(item => item.kind === 'goal'));
+    const draftTotalPct = draftPct(draftAllocations);
     const hasFixedAmounts = draftAllocations.some(item => item.sizeType === 'amount');
+
+    const usesLimit = (item: DraftAllocation) => item.kind === 'cap' || (item.kind === 'goal' && item.goalIds.length === 0);
 
     /** What still keeps an item from being saved, or null when it is complete. */
     const itemProblem = (item: DraftAllocation): string | null => {
@@ -418,7 +437,8 @@ export const Planning = () => {
         }
         if (item.sizeType === 'amount' && (!Number.isFinite(value) || value <= 0)) return 'needs an amount greater than 0';
         if (item.kind === 'target' && item.piggyBankIds.length === 0) return 'needs a PiggyBank to save into';
-        if (item.kind === 'goal' && item.goalIds.length === 0) return 'needs a goal to fill';
+        if (item.kind === 'goal' && item.goalIds.length === 0 && !item.limit) return 'needs an amount to reach, or a goal to fill';
+        if (usesLimit(item) && item.limit && !(Number(item.limit) > 0)) return 'needs a limit greater than 0';
         return null;
     };
 
@@ -431,7 +451,8 @@ export const Planning = () => {
         return [
             KIND_LABELS[item.kind],
             PERIOD_LABELS[item.period],
-            links.join(', ') || (item.kind === 'cap' ? 'No linked categories' : ''),
+            links.join(', ') || (item.kind === 'cap' ? 'No linked categories' : item.kind === 'goal' ? 'New goal' : ''),
+            usesLimit(item) && item.limit ? `Limit ${money(Number(item.limit))}` : '',
         ].filter(Boolean).join(' · ');
     };
 
@@ -448,7 +469,7 @@ export const Planning = () => {
             ...current,
             {
                 key, name: '', kind: 'cap', period: periodInput, piggyBankIds: [], goalIds: [],
-                sizeType: 'percentage', value: '', categories: [], customCategory: '',
+                sizeType: 'percentage', value: '', limit: '', categories: [], customCategory: '',
             },
         ]);
     };
@@ -534,7 +555,7 @@ export const Planning = () => {
             .filter(cat => !essentialsSet.has(cat.toLowerCase()));
         const item = (name: string, kind: AllocationKind, value: string, categories: string[]): DraftAllocation => ({
             key: makeDraftKey(), name, kind, period: periodInput, piggyBankIds: [], goalIds: [],
-            sizeType: 'percentage', value, categories, customCategory: '',
+            sizeType: 'percentage', value, limit: '', categories, customCategory: '',
         });
         setDraftAllocations([
             item('Essentials', 'cap', '50', essentialsCats),
@@ -598,13 +619,10 @@ export const Planning = () => {
                 categories: item.kind === 'cap' ? item.categories : [],
                 piggy_bank_ids: item.kind === 'target' ? item.piggyBankIds : [],
                 goal_ids: item.kind === 'goal' ? item.goalIds : [],
+                limit: usesLimit(item) && item.limit ? Number(item.limit) : null,
             });
         }
 
-        if (draftGoalPct > 100) {
-            setSaveError('Goal items cannot exceed 100% of income.');
-            return;
-        }
         if (draftTotalPct > 100) {
             setSaveError('Plan items cannot exceed 100% of income.');
             return;
@@ -637,6 +655,7 @@ export const Planning = () => {
                 setSelectedCycle(null);
                 syncDraftFromPlan(created);
                 setEditing(false);
+                await refreshGoals(created);
                 setSaveMessage(
                     created.is_active
                         ? `Created and enabled "${created.name}".`
@@ -649,6 +668,7 @@ export const Planning = () => {
                 setSelectedCycle(null);
                 syncDraftFromPlan(updated);
                 setEditing(false);
+                await refreshGoals(updated);
                 setSaveMessage(`Saved "${updated.name}".`);
             }
         } catch (err) {
@@ -793,7 +813,7 @@ export const Planning = () => {
                             <div className="planning-plan-cards" role="tablist" aria-label="Choose a saved plan">
                                 {sortedPlans.map(item => {
                                     const isSelected = selectedPlanId === item.id;
-                                    const plannedPct = item.allocations.filter(allocation => allocation.kind !== 'goal').reduce(
+                                    const plannedPct = item.allocations.reduce(
                                         (sum, allocation) => sum + allocationSharePct(allocation, item.manual_income, item.period), 0,
                                     );
                                     return (
@@ -978,9 +998,6 @@ export const Planning = () => {
                                 <span className="text-xs text-muted">
                                     {PERIOD_LABELS[plan.period]} plan · {plan.allocations.length} {plan.allocations.length === 1 ? 'item' : 'items'}
                                 </span>
-                                {report.goalPct > 0 && (
-                                    <span className="text-xs text-muted">Goals separately: {report.goalPct}%</span>
-                                )}
                             </article>
                             <article className="glass-panel planning-kpi-card">
                                 <span className="planning-kpi-label">Unplanned Share</span>
@@ -1022,6 +1039,7 @@ export const Planning = () => {
                                         const fillPct = item.available > 0
                                             ? Math.min(100, Math.max(0, (item.cycleActual / item.available) * 100))
                                             : item.cycleActual > 0 ? 100 : 0;
+                                        const deposit = goalDeposit(item);
                                         const ownCycle = rangeLabel(item.itemCycleStart, item.itemCycleEndExclusive);
                                         return (
                                             <article key={item.name} className="glass-panel planning-bucket-card">
@@ -1070,6 +1088,11 @@ export const Planning = () => {
                                                             </div>
                                                         </>
                                                     )}
+                                                    {item.limit !== null && (
+                                                        <p className="text-xs text-muted">
+                                                            Limit {money(item.limit)}{item.overflow > 0 && ` · ${money(item.overflow)} above it, free to save`}
+                                                        </p>
+                                                    )}
 
                                                     {isTarget ? (
                                                         <>
@@ -1089,6 +1112,14 @@ export const Planning = () => {
                                                                     )}
                                                                 </div>
                                                             ))}
+                                                            {deposit && (
+                                                                <GoalDeposit
+                                                                    key={`${deposit.goal.id}-${deposit.goal.amount}-${deposit.suggested}`}
+                                                                    goal={deposit.goal}
+                                                                    suggested={deposit.suggested}
+                                                                    onSaved={saved => handleGoalsChange(goals.map(goal => (goal.id === saved.id ? saved : goal)))}
+                                                                />
+                                                            )}
                                                         </>
                                                     ) : item.categories.length > 0 ? (
                                                         <div className="planning-category-tags">
@@ -1137,7 +1168,7 @@ export const Planning = () => {
                             error={saveError}
                             formId="plan-editor-form"
                             submitLabel={saving ? 'Saving...' : selectedPlanId === 'new' ? 'Create Plan' : 'Save Plan'}
-                            submitDisabled={saving || draftTotalPct > 100 || draftGoalPct > 100}
+                            submitDisabled={saving || draftTotalPct > 100}
                             onClose={closeEditor}
                             summary={(
                                 <div className="planning-total-bar">
@@ -1153,11 +1184,6 @@ export const Planning = () => {
                                             style={{ width: `${Math.min(100, Math.max(0, draftTotalPct))}%` }}
                                         />
                                     </div>
-                                    {draftGoalPct > 0 && (
-                                        <p className={`text-xs mt-2 ${draftGoalPct > 100 ? 'text-danger' : 'text-muted'}`}>
-                                            Goals, counted separately: {draftGoalPct}% / 100%
-                                        </p>
-                                    )}
                                     {hasFixedAmounts && incomeMode !== 'manual' && (
                                         <p className="text-xs text-danger mt-2" role="alert">
                                             Fixed amounts need an expected income.
@@ -1342,9 +1368,9 @@ export const Planning = () => {
                                     </button>
                                     {helpOpen && (
                                         <p className="text-sm text-text-secondary">
-                                            A cap limits spending in its categories: unspent budget rolls over, overspending is deducted from the next cycle.
+                                            A cap limits spending in its categories: unspent budget rolls over (up to its limit, if it has one), overspending is deducted from the next cycle.
                                             A target counts how much the balance of its PiggyBanks grows, so it is highest right after payday and final when the cycle ends: a shortfall is added to the next cycle, extra savings are deducted from it.
-                                            A goal item counts what you add to its goals and stops when they are full. It is separate from caps and targets, with its own total.
+                                            A goal item counts what you add to its goals and stops when they are full. If money goes both to a PiggyBank and to a goal, plan it once, as a target or as a goal.
                                             Each item can run on its own cycle, counted from the start date.
                                         </p>
                                     )}
@@ -1467,11 +1493,9 @@ export const Planning = () => {
                                                     {isGoal ? (
                                                         <div className="mt-3">
                                                             <span className="text-xs text-muted block mb-2">
-                                                                Goals this item fills (counted from their saved amounts, with a total separate from PiggyBanks)
+                                                                Goals this item fills. Choose none to create one named after this item when the plan is enabled.
                                                             </span>
-                                                            {goals.length === 0 ? (
-                                                                <p className="text-xs text-muted">No goals yet. Add one in the Goals section.</p>
-                                                            ) : (
+                                                            {goals.length > 0 && (
                                                                 <div className="planning-category-chips">
                                                                     {goals.map(goal => {
                                                                         const active = bucket.goalIds.includes(goal.id);
@@ -1575,6 +1599,27 @@ export const Planning = () => {
                                                                     Add
                                                                 </button>
                                                             </div>
+                                                        </div>
+                                                    )}
+                                                    {usesLimit(bucket) && (
+                                                        <div className="planning-field planning-limit-field mt-3">
+                                                            <label htmlFor={`bucket-limit-${bucket.key}`} className="text-xs text-muted">
+                                                                {isGoal ? `Amount to reach (${displayCurrency})` : `Limit (${displayCurrency}, optional)`}
+                                                            </label>
+                                                            <input
+                                                                id={`bucket-limit-${bucket.key}`}
+                                                                type="number"
+                                                                step="0.01"
+                                                                min="0.01"
+                                                                className="input-field"
+                                                                value={bucket.limit}
+                                                                onChange={(e) => updateBucket(bucket.key, { limit: e.target.value })}
+                                                                placeholder={isGoal ? '15000' : 'No limit'}
+                                                                required={isGoal}
+                                                            />
+                                                            {!isGoal && (
+                                                                <span className="text-xs text-muted">The most it may hold, unspent money included.</span>
+                                                            )}
                                                         </div>
                                                     )}
                                                 </div>}

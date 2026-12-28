@@ -332,4 +332,26 @@ assert.equal(computePlanReport(goalEntries, { ...goalPlan, income_mode: 'actual'
     assert.deepEqual([goal.incomeGoal.received, goal.incomeGoal.remaining, goal.otherIncome, goal.incomeBase], [5000, 1000, 700, 6000]);
 }
 
+// A limit is the most a cap may hold: budget above it is dropped and never carries
+{
+    const paid = (id, day, amount) => ({ bank: { id: 1, currency: 'SGD' }, day, amount, transaction: { id, piggy_bank_id: 1, amount, type: 'expense', category: 'Healthcare', date: day, transaction_id: `entry:${id}` } });
+    const at = (rows, cycle, limit) => {
+        const item = computePlanReport(rows, {
+            exists: true, name: 'L', period: 'monthly', start_date: '2027-03-01', income_mode: 'manual', manual_income: 11200, is_active: true,
+            allocations: [{ name: 'Health', kind: 'cap', period: 'monthly', percentage: null, amount: 560, categories: ['Healthcare'], piggy_bank_ids: [], limit }],
+        }, cycle).items[0];
+        return [item.carryIn, item.available, item.remaining, item.overflow];
+    };
+    assert.deepEqual(at([], 4, 3000), [2240, 2800, 2800, 0]);
+    assert.deepEqual(at([], 5, 3000), [2800, 3000, 3000, 360]);
+    assert.deepEqual(at([], 6, 3000), [3000, 3000, 3000, 560]);
+    assert.deepEqual(at([], 6, null), [3360, 3920, 3920, 0]);
+    // Spending makes room again; what overflowed before is not given back
+    assert.deepEqual(at([paid(1, '2027-09-10', -1000)], 7, 3000), [2000, 2560, 2560, 0]);
+    // Overspending is still deducted from the next cycle
+    assert.deepEqual(at([paid(1, '2027-03-10', -700)], 1, 3000), [-140, 420, 420, 0]);
+    // A limit below one cycle's budget holds from the start
+    assert.deepEqual(at([], 0, 500), [0, 500, 500, 60]);
+}
+
 console.log('Planning math checks passed');

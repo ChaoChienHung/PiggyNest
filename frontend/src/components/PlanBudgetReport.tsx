@@ -114,6 +114,7 @@ export const PlanBudgetReport = ({ report, currency, hidden, sinceLabel, through
                                 <span className="planning-report-name">{item.name}</span>
                                 <span className="text-xs text-muted">
                                     {SERIES[item.kind][1].name} {money(item.cycleActual)} / {money(item.available)}
+                                    {item.overflow > 0 && ` · ${money(item.overflow)} above the limit`}
                                 </span>
                                 {item.kind !== 'cap' ? (
                                     <strong className={item.remaining > 0 ? (item.status === 'behind' ? 'text-danger' : '') : 'text-success'}>

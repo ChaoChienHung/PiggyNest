@@ -56,8 +56,9 @@ class PlanAllocation(Base):
 
     ``kind`` is ``cap`` (spend at most the budget in the mapped ``categories``), ``target``
     (grow the balance of the PiggyBanks in ``piggy_bank_ids`` by at least the budget), or ``goal``
-    (add at least the budget to the goals in ``goal_ids``). Goal shares are totalled separately,
-    because that money already sits in some PiggyBank.
+    (add at least the budget to the goals in ``goal_ids``). All kinds share one 100% total.
+    ``limit_minor`` is the most a cap may hold, unspent money included. On a goal item without goals it
+    is the amount to reach for the goal that enabling the plan creates; a linked goal keeps its own.
     Exactly one of ``percentage`` (share of income converted to the item's period) or
     ``amount_minor`` (fixed amount per item period; requires a manual expected income) is set.
     """
@@ -76,6 +77,7 @@ class PlanAllocation(Base):
     categories_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     piggy_bank_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     goal_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
+    limit_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     plan = relationship("MonthlyPlan", back_populates="allocations")

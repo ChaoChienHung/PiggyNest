@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from app.core.money import to_minor_units
 
@@ -62,7 +62,8 @@ class PlanAllocationIn(BaseModel):
     """A cap ("at most", measured by categories) or a target ("at least", measured by the
     balance of PiggyBanks), sized as a percentage of income or a fixed amount per item period.
 
-    ``period`` defaults to the plan's period when omitted.
+    ``period`` defaults to the plan's period when omitted. ``limit`` is the most a cap may hold, or the
+    amount to reach for a goal item whose goal does not exist yet.
     """
 
     name: str = Field(..., max_length=100)
@@ -73,6 +74,7 @@ class PlanAllocationIn(BaseModel):
     categories: list[str] = Field(default_factory=list)
     piggy_bank_ids: list[int] = Field(default_factory=list)
     goal_ids: list[int] = Field(default_factory=list)
+    limit: Optional[Decimal] = None
 
     @field_validator("name")
     @classmethod
@@ -86,13 +88,13 @@ class PlanAllocationIn(BaseModel):
             return None
         return _validate_percentage(value, allow_zero=False)
 
-    @field_validator("amount")
+    @field_validator("amount", "limit")
     @classmethod
-    def validate_amount(cls, value: Optional[Decimal]) -> Optional[Decimal]:
+    def validate_amount(cls, value: Optional[Decimal], info: ValidationInfo) -> Optional[Decimal]:
         if value is None:
             return None
-        if value <= Decimal("0"):
-            raise ValueError("Allocation amount must be greater than 0")
+        if not value.is_finite() or value <= Decimal("0"):
+            raise ValueError(f"Allocation {info.field_name} must be greater than 0")
         to_minor_units(value)
         return value
 
@@ -113,8 +115,10 @@ class PlanAllocationIn(BaseModel):
         links = {"cap": self.categories, "target": self.piggy_bank_ids, "goal": self.goal_ids}
         if self.kind == "target" and not self.piggy_bank_ids:
             raise ValueError(f"Target '{self.name}' needs a PiggyBank to save into")
-        if self.kind == "goal" and not self.goal_ids:
-            raise ValueError(f"Goal item '{self.name}' needs a goal to fill")
+        if self.kind == "goal" and not self.goal_ids and self.limit is None:
+            raise ValueError(f"Goal item '{self.name}' needs a goal to fill, or an amount to reach for a new one")
+        if self.limit is not None and (self.kind == "target" or self.goal_ids):
+            raise ValueError(f"'{self.name}' cannot have a limit: only caps and goal items without a goal use one")
         if any(values for kind, values in links.items() if kind != self.kind):
             raise ValueError(
                 f"'{self.name}' may link only one of: categories (cap), PiggyBanks (target), goals (goal)"
@@ -132,6 +136,7 @@ class PlanAllocationResponse(BaseModel):
     categories: list[str]
     piggy_bank_ids: list[int]
     goal_ids: list[int]
+    limit: Optional[float] = None
     sort_order: int
 
 
@@ -175,21 +180,17 @@ class MonthlyPlanUpdate(BaseModel):
         if has_fixed and self.income_mode != "manual":
             raise ValueError("Fixed-amount allocations require income_mode 'manual' with an expected income")
 
-        # Goals are totalled on their own: their money already sits in the targets' PiggyBanks.
-        totals = {"goal": Decimal("0"), "income": Decimal("0")}
+        total = Decimal("0")
         for item in self.allocations:
-            total = "goal" if item.kind == "goal" else "income"
             if item.period is None:
                 item.period = self.period
             if item.percentage is not None:
-                totals[total] += item.percentage
+                total += item.percentage
             elif item.amount is not None and self.manual_income:
                 per_plan_period = convert_period_amount(item.amount, item.period, self.period)
-                totals[total] += per_plan_period * HUNDRED / self.manual_income
-        if totals["income"] > HUNDRED + SHARE_TOLERANCE:
+                total += per_plan_period * HUNDRED / self.manual_income
+        if total > HUNDRED + SHARE_TOLERANCE:
             raise ValueError("Allocations cannot exceed 100% of the income base")
-        if totals["goal"] > HUNDRED + SHARE_TOLERANCE:
-            raise ValueError("Goal items cannot exceed 100% of the income base")
 
         seen_names: set[str] = set()
         seen_categories: dict[str, str] = {}
