@@ -66,6 +66,16 @@
   - **Scope:** Allow setting an optional target amount and target date on a PiggyBank (e.g. `Travel Fund`), displaying a progress bar and required monthly savings pace on the Dashboard card and PiggyBank header.
   - **Acceptance:** Users can set, edit, or clear a PiggyBank's goal; progress updates dynamically with balance changes and integrates cleanly with monthly planning later.
 
+- [ ] Use PiggyNest from the phone over Tailscale.
+  - **Priority:** Recorded at the owner's request on 2026-12-31; not started.
+  - **Context:** Mentorion and Noema already do this: `tailscale serve` gives the phone an HTTPS address inside the owner's own tailnet, and the computer must be on. Reference: `docs/specs/phone-access-spec.md` in the Mentorion repo. Here the browser calls `VITE_API_BASE_URL` (default `http://127.0.0.1:8000/api/v1`), which on a phone means the phone itself, so the frontend and the API have to share one address.
+  - [ ] Phone access: serve the built frontend and proxy `/api` from one local port, allow only the exact Tailscale host name, and make the app installable. Never use `tailscale funnel` (it is public), and pick an HTTPS port the owner's other apps do not use.
+    - **Acceptance:** With the computer on, the owner can sign in, browse, and add a transaction from the phone. The address does not open outside the tailnet, and the desktop workflow is unchanged.
+  - [ ] Decide on offline use after trying the first step.
+    - **Decision needed:** Suggested scope is adding transactions only: they wait on the phone and are sent once, like Mentorion's queued records. Editing or deleting offline needs the stable IDs and conflict handling in [data synchronization](docs/specs/data-sync-spec.md#offline-sync-alternative). Also decide whether balances may be stored on the phone.
+    - **Acceptance:** The decision is recorded; if accepted, sending the same transaction twice never books it twice.
+  - **Dependencies:** Comfortable daily use also needs the mobile layout task below.
+
 - [ ] Polish the mobile layout after the desktop flows are settled.
   - **Priority:** Deferred by the owner. Focus current UI work on desktop.
   - **Scope:** Review Dashboard, PiggyBank transactions and forms, charts, Reports filters, and Settings at common phone widths; keep controls readable and reachable without horizontal overflow.
