@@ -18,7 +18,15 @@ See the [feature guide](docs/specs/features-spec.md) for the implementation area
 
 ## Quick start
 
-Start the backend in one terminal:
+Install both parts once (the install lines below), then start everything with one command from the repository root:
+
+```bash
+python3 start.py
+```
+
+It builds the pages, starts the backend, and prints the address to open: `http://127.0.0.1:4174`, or the phone's. Ctrl-C stops everything. Rerun it after the code changes.
+
+For development, where changes show at once, run the two parts separately. Start the backend in one terminal:
 
 ```bash
 cd backend
@@ -43,14 +51,7 @@ Open `http://localhost:5173`. For account recovery email, configure the backend 
 
 ### On your phone
 
-Do the one-time [Tailscale setup](docs/workflows/phone-access-workflow.md#set-up-once) first. After that, keep the computer awake with the backend running, and start the phone pages in another terminal:
-
-```bash
-cd frontend
-npm run phone
-```
-
-With Tailscale connected on the phone, open `https://<computer>.<tailnet>.ts.net:10443`. Stop and rerun `npm run phone` after the code changes. If the page does not open, see [what each error means](docs/workflows/phone-access-workflow.md#when-it-does-not-open).
+Do the one-time [Tailscale setup](docs/workflows/phone-access-workflow.md#set-up-once) first. After that, run `python3 start.py` and keep the computer awake. With Tailscale connected on the phone, open `https://<computer>.<tailnet>.ts.net:10443`. To add the phone pages to a backend that is already running, use `npm run phone` in `frontend/` instead. If the page does not open, see [what each error means](docs/workflows/phone-access-workflow.md#when-it-does-not-open).
 
 ## CLI
 
@@ -152,6 +153,7 @@ PiggyNest/
 │   └── README.md              # docs/ classification, placement rules, and feature navigation
 ├── data/                      # Git-ignored local database, import reports, and exported charts
 │
+├── start.py                   # Starts the backend and the built pages with one command
 ├── cli.py                     # Root CLI client (same FastAPI routes as the browser)
 ├── AGENTS.md                  # Root agent instructions and repo-wide invariants
 ├── HANDOFF.md                 # Blank handoff template (the real one lives in the vault)
@@ -169,6 +171,7 @@ PiggyNest/
 ### Common commands
 
 ```bash
+python3 start.py                                                   # Everyday use: backend and built pages together
 cd backend && venv/bin/python -m pytest tests -q                   # Backend API & business-logic tests (isolated DB)
 cd backend && venv/bin/python -m uvicorn app.main:app --reload     # Run the local API
 cd frontend && npm run build && npm run lint                        # Frontend TypeScript/Vite build & lint

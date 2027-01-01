@@ -5,7 +5,7 @@ Use the whole app from a phone while the computer is on. Nothing is stored for o
 ```text
 phone → https://<computer>.<tailnet>.ts.net:10443
       → tailscale serve (HTTPS ends here)
-      → http://127.0.0.1:4174   npm run phone: the built pages
+      → http://127.0.0.1:4174   the built pages
       → http://127.0.0.1:8000   the backend, only for /api
 ```
 
@@ -26,16 +26,15 @@ phone → https://<computer>.<tailnet>.ts.net:10443
 
 ## Every time
 
-1. Start the backend as usual.
-2. In `frontend/`, run `npm run phone`. It builds the pages and keeps serving them; run it again after the code changes.
-3. On the phone, with Tailscale connected, open `https://<computer>.<tailnet>.ts.net:10443` and sign in once. Chrome's menu can add it to the home screen; afterwards it asks only for the password.
+1. In the repository root, run `python3 start.py`. It builds the pages and runs them with the backend; rerun it after the code changes. With a development backend already running, run `npm run phone` in `frontend/` instead.
+2. On the phone, with Tailscale connected, open `https://<computer>.<tailnet>.ts.net:10443` and sign in once. Chrome's menu can add it to the home screen; afterwards it asks only for the password.
 
 Set `SECRET_KEY` in `backend/.env`, or every backend restart ends the phone's session.
 
 ## Limits that must stay
 
 - Use `tailscale serve` only, never `tailscale funnel`, which is public. Funnel does not support port 10443.
-- `npm run phone` and the backend listen on `127.0.0.1` only, so other devices on the same Wi-Fi cannot reach them.
+- The pages and the backend listen on `127.0.0.1` only, so other devices on the same Wi-Fi cannot reach them.
 - Only names listed in `PIGGYNEST_ALLOWED_HOSTS` are answered; others get 403. `*` and `.ts.net` are ignored.
 - The computer's own `npm run dev` is unchanged.
 
@@ -44,8 +43,8 @@ Set `SECRET_KEY` in `backend/.env`, or every backend restart ends the phone's se
 | What you see | Cause |
 | --- | --- |
 | Loads forever, or the phone finds no server | The computer is asleep, or Tailscale is off on one side (`tailscale status`) |
-| 502 | `npm run phone` is not running |
-| 403 | The name in `PIGGYNEST_ALLOWED_HOSTS` is missing or different; restart `npm run phone` after changing it |
+| 502 | `start.py` (or `npm run phone`) is not running |
+| 403 | The name in `PIGGYNEST_ALLOWED_HOSTS` is missing or different; restart `start.py` after changing it |
 | The unlock page says it could not reach PiggyNest | The backend is not running |
 
 To stop: `tailscale serve --https=10443 off`.

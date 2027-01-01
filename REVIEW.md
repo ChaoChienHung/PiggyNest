@@ -8,6 +8,14 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
 
 ## Awaiting review
 
+- [ ] T-069 Start PiggyNest with one command
+  - **Context:** Everyday use needed one terminal for the backend and another for the pages.
+  - **Acceptance:** One command starts both for the computer and the phone, and Ctrl-C leaves nothing running. The separate commands still work.
+  - **Deliverables:**
+    - [x] `start.py`, with the standard library only; if one part stops, so does the other, and a used port or missing install is explained.
+  - **Evidence:** `backend/tests/test_start.py`; started, stopped, and broken on purpose with a throwaway database on other ports.
+  - **Review focus:** The computer's address becomes `http://127.0.0.1:4174`, where the browser asks for the email and password once more.
+
 - [ ] T-068 Recurring in the Dashboard's Add Transaction, and a clearer schedule block
   - **Context:** The Dashboard dialog had no Recurring, and the PiggyBank form asked for the currency twice, cut off names on phones, and did not say what would happen.
   - **Acceptance:** Both add forms start the same schedules, and say when the next run is and what it does before saving.

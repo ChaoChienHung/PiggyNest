@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "phone": "tsc -b && vite build --mode phone --outDir dist-phone && vite preview --mode phone --outDir dist-phone"
+    "phone": "npm run phone:build && npm run phone:serve",
+    "phone:build": "tsc -b && vite build --mode phone --outDir dist-phone",
+    "phone:serve": "vite preview --mode phone --outDir dist-phone"
   },
   "dependencies": {
     "axios": "^1.13.6",
