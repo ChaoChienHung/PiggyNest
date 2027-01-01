@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     SECRET_KEY: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
+    # Account that a new browser can unlock with only its password. Without it, that is the
+    # only account there is, and with several accounts everyone signs in with their email.
+    UNLOCK_EMAIL: str = ""
+
     # Daily web exchange rates; when off, only saved rates are used
     MARKET_RATES_ENABLED: bool = True
 

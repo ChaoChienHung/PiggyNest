@@ -2,13 +2,15 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import hmac
 import secrets
+import threading
+import time
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.user import UserCreate, UserUpdate, UserResponse, CurrencyRateUpdate, CurrencyRateResponse, Currency
-from app.schemas.token import Token
+from app.schemas.token import Token, UnlockRequest
 from app.models.piggy_bank import PiggyBank
 from app.models.transaction import Transaction
 from app.models.category import Category
@@ -35,6 +37,11 @@ def _utc_now_naive() -> datetime:
 RECOVERY_COOLDOWN = timedelta(seconds=60)
 RESET_LIFETIME = timedelta(minutes=10)
 MAX_RESET_ATTEMPTS = 5
+# Unlocking names no account, so guessing is slowed down here. Signing in by email still works meanwhile.
+MAX_UNLOCK_ATTEMPTS = 5
+UNLOCK_WINDOW_SECONDS = 60
+_unlock_attempts: list = []
+_unlock_lock = threading.Lock()
 
 
 def _recovery_mail_available():
@@ -154,8 +161,50 @@ def register_user(
 
 @router.get("/setup")
 def setup_status(db: Session = Depends(get_db)):
-    """Whether the first account still has to be created. Says nothing about any particular account."""
-    return {"needs_setup": db.query(User.id).first() is None}
+    """What a browser without a session should show. Never says whose account it is."""
+    return {
+        "needs_setup": db.query(User.id).first() is None,
+        "can_unlock": _unlock_user(db) is not None,
+    }
+
+
+def _unlock_user(db: Session):
+    """The account unlocked by password alone: the configured one, or the only one."""
+    email = settings.UNLOCK_EMAIL.strip()
+    if email:
+        return db.query(User).filter(User.email == email, User.is_active.is_(True)).first()
+    users = db.query(User).limit(2).all()
+    return users[0] if len(users) == 1 and users[0].is_active else None
+
+
+def _issue_token(user: User) -> dict:
+    return {
+        "access_token": security.create_access_token(
+            user.id, expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+            token_version=user.token_version,
+        ),
+        "token_type": "bearer",
+    }
+
+
+@router.post("/unlock", response_model=Token)
+def unlock(payload: UnlockRequest, db: Session = Depends(get_db)):
+    """Sign in to this PiggyNest's own account with only its password."""
+    user = _unlock_user(db)
+    if user is None:
+        raise HTTPException(status_code=409, detail="Sign in with your email")
+    now = time.monotonic()
+    with _unlock_lock:
+        _unlock_attempts[:] = [at for at in _unlock_attempts if now - at < UNLOCK_WINDOW_SECONDS]
+        if len(_unlock_attempts) >= MAX_UNLOCK_ATTEMPTS:
+            raise HTTPException(status_code=429, detail="Too many wrong passwords. Wait a minute, then try again.")
+        # Counted before checking, so parallel guesses cannot slip through.
+        _unlock_attempts.append(now)
+    if not security.verify_password(payload.password, user.hashed_password):
+        raise HTTPException(status_code=400, detail="Incorrect password")
+    with _unlock_lock:
+        _unlock_attempts.clear()
+    return _issue_token(user)
 
 
 @router.post("/login", response_model=Token)
@@ -172,13 +221,7 @@ def login_access_token(
     elif not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
     
-    access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    return {
-        "access_token": security.create_access_token(
-            user.id, expires_delta=access_token_expires, token_version=user.token_version,
-        ),
-        "token_type": "bearer",
-    }
+    return _issue_token(user)
 
 @router.post("/test-token", response_model=UserResponse)
 def test_token(current_user: User = Depends(get_current_user)):

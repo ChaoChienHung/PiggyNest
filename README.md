@@ -4,7 +4,7 @@ PiggyNest is a personal finance app for tracking money across separate PiggyBank
 
 ## Features
 
-- **Accounts:** Set a password the first time, then unlock with just that password in the same browser; other accounts sign in with email. With SMTP configured, users can receive a username reminder or a code to reset a forgotten password.
+- **Accounts:** Set a password the first time, then unlock with just that password in any browser or phone; with several accounts, [choose which one](backend/.env.example) unlocks, and the others sign in with email. With SMTP configured, users can receive a username reminder or a code to reset a forgotten password.
 - **PiggyBanks and transactions:** Keep a balance for each PiggyBank and currency. Add, categorize, and edit transactions by ID in the browser or CLI, or add one straight from the Dashboard; a new entry can be a percentage of the current balance.
 - **Transfers:** Move money between owned PiggyBanks with two linked transactions, or record a transfer to or from an outside account with one transaction.
 - **Recurring and pending:** Schedule repeating entries, on a day you pick, and edit them anytime, including which PiggyBanks pay and how much each, or a percentage of the balance worked out at each run; restart a stopped schedule or run one right away; bills whose amount, date, or currency varies wait in the Pending Cart until you confirm what your bank charged; stage delayed payments before they settle.
@@ -119,6 +119,12 @@ For local manual testing, register this disposable account in a fresh database i
 - Username: `Bob`
 - Email: `bob@example.com`
 - Password: `BobTest2026!`
+
+With a private vault connected, keep Bob out of it: his ledger is the local `data/piggynest.db`. Start PiggyNest on that one instead with:
+
+```bash
+PIGGYNEST_VAULT_DIR= python3 start.py
+```
 
 Keep manual test data under Bob. Automated tests use a separate database; these credentials are for local development only.
 

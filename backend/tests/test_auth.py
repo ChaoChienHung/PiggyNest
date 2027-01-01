@@ -196,8 +196,61 @@ def test_documented_development_account_can_register(client):
     assert response.status_code == 200, response.text
 
 
-def test_setup_is_needed_only_before_the_first_account(client):
-    assert client.get("/api/v1/auth/setup").json() == {"needs_setup": True}
-    client.post("/api/v1/auth/register", json={
-        "username": "first", "email": "first@example.com", "password": "securepassword"})
-    assert client.get("/api/v1/auth/setup").json() == {"needs_setup": False}
+def register(client, name, password="securepassword"):
+    assert client.post("/api/v1/auth/register", json={
+        "username": name, "email": f"{name}@example.com", "password": password}).status_code == 200
+
+
+def unlocked_as(client, password):
+    response = client.post("/api/v1/auth/unlock", json={"password": password})
+    if response.status_code != 200:
+        return response.status_code
+    headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+    return client.post("/api/v1/auth/test-token", headers=headers).json()["username"]
+
+
+def test_only_account_unlocks_with_its_password(client, monkeypatch):
+    from app.api.v1 import auth
+
+    monkeypatch.setattr(auth, "_unlock_attempts", [])
+    monkeypatch.setattr(auth.settings, "UNLOCK_EMAIL", "")
+    assert client.get("/api/v1/auth/setup").json() == {"needs_setup": True, "can_unlock": False}
+    assert unlocked_as(client, "securepassword") == 409
+    register(client, "first")
+    assert client.get("/api/v1/auth/setup").json() == {"needs_setup": False, "can_unlock": True}
+    assert unlocked_as(client, "wrong") == 400
+    assert unlocked_as(client, "securepassword") == "first"
+
+
+def test_several_accounts_unlock_only_the_configured_one(client, monkeypatch):
+    from app.api.v1 import auth
+
+    monkeypatch.setattr(auth, "_unlock_attempts", [])
+    monkeypatch.setattr(auth.settings, "UNLOCK_EMAIL", "")
+    register(client, "first", "first-password")
+    register(client, "second", "second-password")
+    assert client.get("/api/v1/auth/setup").json() == {"needs_setup": False, "can_unlock": False}
+    assert unlocked_as(client, "first-password") == 409
+
+    monkeypatch.setattr(auth.settings, "UNLOCK_EMAIL", "second@example.com")
+    assert client.get("/api/v1/auth/setup").json()["can_unlock"] is True
+    assert unlocked_as(client, "first-password") == 400
+    assert unlocked_as(client, "second-password") == "second"
+
+    monkeypatch.setattr(auth.settings, "UNLOCK_EMAIL", "nobody@example.com")
+    assert client.get("/api/v1/auth/setup").json()["can_unlock"] is False
+
+
+def test_guessing_the_unlock_password_is_slowed_down(client, monkeypatch):
+    from app.api.v1 import auth
+
+    monkeypatch.setattr(auth, "_unlock_attempts", [])
+    monkeypatch.setattr(auth.settings, "UNLOCK_EMAIL", "")
+    register(client, "first")
+    assert [unlocked_as(client, "wrong") for _ in range(auth.MAX_UNLOCK_ATTEMPTS)] == [400] * auth.MAX_UNLOCK_ATTEMPTS
+    assert unlocked_as(client, "securepassword") == 429
+    # The owner is not locked out: signing in by email still works, and the wait ends by itself.
+    assert client.post("/api/v1/auth/login", data={
+        "username": "first@example.com", "password": "securepassword"}).status_code == 200
+    monkeypatch.setattr(auth, "UNLOCK_WINDOW_SECONDS", 0)
+    assert unlocked_as(client, "securepassword") == "first"

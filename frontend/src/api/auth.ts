@@ -17,10 +17,16 @@ export const authApi = {
         return data;
     },
 
-    /** Whether this PiggyNest has no account yet, so the first one must be created. */
-    needsSetup: async (): Promise<boolean> => {
+    /** What to show without a session: create the first account, unlock, or sign in by email. */
+    setupStatus: async (): Promise<{ needs_setup: boolean; can_unlock: boolean }> => {
         const { data } = await apiClient.get('/auth/setup');
-        return data.needs_setup;
+        return data;
+    },
+
+    /** Signs in to this PiggyNest's own account with only its password. */
+    unlock: async (password: string): Promise<{ access_token: string; token_type: string }> => {
+        const { data } = await apiClient.post('/auth/unlock', { password });
+        return data;
     },
 
     /**

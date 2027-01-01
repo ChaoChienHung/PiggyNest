@@ -27,7 +27,7 @@ phone → https://<computer>.<tailnet>.ts.net:10443
 ## Every time
 
 1. In the repository root, run `python3 start.py`. It builds the pages and runs them with the backend; rerun it after the code changes. With a development backend already running, run `npm run phone` in `frontend/` instead.
-2. On the phone, with Tailscale connected, open `https://<computer>.<tailnet>.ts.net:10443` and sign in once. Chrome's menu can add it to the home screen; afterwards it asks only for the password.
+2. On the phone, with Tailscale connected, open `https://<computer>.<tailnet>.ts.net:10443` and enter your password. With several accounts, set `UNLOCK_EMAIL` in `backend/.env` first, or sign in with email once. Chrome's menu can add it to the home screen.
 
 Set `SECRET_KEY` in `backend/.env`, or every backend restart ends the phone's session.
 

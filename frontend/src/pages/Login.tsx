@@ -10,6 +10,9 @@ import { forgetAccount, getRememberedAccount } from '../utils/rememberedAccount'
 
 export const Login = () => {
     const [account, setAccount] = useState(getRememberedAccount);
+    // Whether the server can be unlocked without naming an account; null until it answers.
+    const [canUnlock, setCanUnlock] = useState<boolean | null>(null);
+    const [byEmail, setByEmail] = useState(false);
     const [email, setEmail] = useState(account?.email ?? '');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
@@ -22,14 +25,23 @@ export const Login = () => {
     // The very first visit creates the account and its password instead.
     useEffect(() => {
         let active = true;
-        authApi.needsSetup().then(needed => {
-            if (active && needed) navigate('/register', { replace: true, state: { firstAccount: true } });
-        }).catch(() => { /* signing in reports connection problems */ });
+        authApi.setupStatus().then(status => {
+            if (!active) return;
+            if (status.needs_setup) navigate('/register', { replace: true, state: { firstAccount: true } });
+            else setCanUnlock(!!status.can_unlock);
+        }).catch(() => {
+            // Signing in reports connection problems.
+            if (active) setCanUnlock(false);
+        });
         return () => { active = false; };
     }, [navigate]);
 
+    const unlocking = !!account || (!!canUnlock && !byEmail);
+    const checking = !account && canUnlock === null;
+
     const switchAccount = () => {
         forgetAccount();
+        setByEmail(true);
         setAccount(null);
         setEmail('');
         setPassword('');
@@ -42,7 +54,7 @@ export const Login = () => {
         setIsLoading(true);
 
         try {
-            const data = await authApi.login(email, password);
+            const data = unlocking && !account ? await authApi.unlock(password) : await authApi.login(email, password);
             localStorage.setItem('piggy_token', data.access_token);
             const user = await authApi.testToken();
             login(data.access_token, user);
@@ -90,10 +102,10 @@ export const Login = () => {
                                 marginBottom: '0.75rem'
                             }}
                         >
-                            {account ? <Lock size={24} /> : <LogIn size={24} />}
+                            {unlocking || checking ? <Lock size={24} /> : <LogIn size={24} />}
                         </div>
                         <h1 className="text-2xl font-bold" style={{ fontSize: '1.5rem', marginBottom: '0.25rem', overflowWrap: 'anywhere' }}>{account ? `Welcome back, ${account.username}` : 'Welcome Back'}</h1>
-                        <p className="text-muted text-sm font-semibold">{account ? 'Enter your password to unlock PiggyNest' : 'Sign in once; after that this browser only asks for your password'}</p>
+                        <p className="text-muted text-sm font-semibold">{checking ? 'Opening PiggyNest...' : unlocking ? 'Enter your password to unlock PiggyNest' : 'Sign in once; after that this browser only asks for your password'}</p>
                     </div>
 
                     {error && (
@@ -109,9 +121,9 @@ export const Login = () => {
                         </div>
                     )}
 
-                    <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+                    {!checking && <><form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
                         {/* Kept in the form while hidden so password managers know which account this is. */}
-                        <div hidden={!!account}>
+                        {(account || !unlocking) && <div hidden={!!account}>
                             <label htmlFor="login-email" className="block text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>Email Address</label>
                             <input
                                 id="login-email"
@@ -124,14 +136,14 @@ export const Login = () => {
                                 placeholder="you@example.com"
                                 style={{ padding: '0.75rem 1rem' }}
                             />
-                        </div>
+                        </div>}
                         <div>
                             <label htmlFor="login-password" className="block text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>Password</label>
                             <input
                                 id="login-password"
                                 type="password"
                                 autoComplete="current-password"
-                                autoFocus={!!account}
+                                autoFocus={unlocking}
                                 required
                                 className="input-field"
                                 value={password}
@@ -147,17 +159,19 @@ export const Login = () => {
                             className="btn btn-primary w-full"
                             style={{ marginTop: '1.75rem', padding: '0.75rem 1.25rem', borderRadius: '14px' }}
                         >
-                            {account ? (isLoading ? 'Unlocking...' : 'Unlock') : (isLoading ? 'Signing in...' : 'Sign In')}
+                            {unlocking ? (isLoading ? 'Unlocking...' : 'Unlock') : (isLoading ? 'Signing in...' : 'Sign In')}
                         </button>
                     </form>
 
                     <div className="flex justify-center gap-4 text-xs font-semibold" style={{ marginTop: '1rem', color: 'var(--accent-primary)' }}>
-                        {!account && <Link to="/recover-username">Forgot username?</Link>}
+                        {!unlocking && <Link to="/recover-username">Forgot username?</Link>}
                         <Link to="/reset-password">Forgot password?</Link>
                     </div>
 
-                    {account ? (
+                    {unlocking ? (
                         <button type="button" className="auth-text-button" onClick={switchAccount}>Use another account</button>
+                    ) : canUnlock ? (
+                        <button type="button" className="auth-text-button" onClick={() => { setByEmail(false); setError(''); }}>Unlock with only the password</button>
                     ) : (
                         <p className="text-center text-xs font-semibold" style={{ marginTop: '1.75rem', color: 'var(--text-secondary)' }}>
                             Don't have an account?{' '}
@@ -165,7 +179,7 @@ export const Login = () => {
                                 Create account
                             </Link>
                         </p>
-                    )}
+                    )}</>}
                 </div>
             </div>
         </div>
