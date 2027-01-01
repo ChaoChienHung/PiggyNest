@@ -3,13 +3,15 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { piggybanksApi } from '../api/piggybanks';
 import type { PiggyBank, Balance, SavingsGoal } from '../types';
-import { Plus, Lock, ArrowRight, Settings, Eye, EyeOff, Pin } from 'lucide-react';
-import { FloatingTools } from '../components/FloatingTools';
-import { HeaderQuickTools } from '../components/HeaderQuickTools';
+import { Plus, ArrowRight, Eye, EyeOff, Pin } from 'lucide-react';
+import { NotificationBell } from '../components/NotificationBell';
+import { usePhoneLayout } from '../components/usePhoneLayout';
 import { ThemedSelect } from '../components/ThemedSelect';
+import { ComingUp } from '../components/ComingUp';
 import { AddTransactionDialog } from '../components/AddTransactionDialog';
 import { SettingsDialog } from '../components/SettingsDialog';
 import { ConfirmModal, type ModalVariant } from '../components/ConfirmModal';
+import { asDateFormat } from '../utils/dates';
 import { formatMoney } from '../utils/money';
 import { useRates } from '../context/useRates';
 import { goalsApi } from '../api/goals';
@@ -27,7 +29,7 @@ interface PiggyBankWithBalance extends PiggyBank {
  * Manages the aggregation of PiggyBanks, total Net Worth calculation, and Analytics mounting.
  */
 export const Dashboard = () => {
-    const { user, logout, updateUser } = useAuth();
+    const { user, updateUser } = useAuth();
     const { rates, isLoading: ratesLoading } = useRates();
 
     const [piggyBanks, setPiggyBanks] = useState<PiggyBankWithBalance[]>([]);
@@ -40,9 +42,7 @@ export const Dashboard = () => {
     const [addOpen, setAddOpen] = useState(false);
     const [editingBanks, setEditingBanks] = useState(false);
     const [addedMessage, setAddedMessage] = useState('');
-    const [quickToolsRefresh, setQuickToolsRefresh] = useState(0);
-    const addButtonRef = React.useRef<HTMLButtonElement>(null);
-    const settingsButtonRef = React.useRef<HTMLButtonElement>(null);
+    const phone = usePhoneLayout();
 
     // Modal state
     const [modalOpen, setModalOpen] = useState(false);
@@ -97,7 +97,7 @@ export const Dashboard = () => {
         loadData();
     }, []);
 
-    // The phone's bottom bar adds through this page's dialog, or its first PiggyBank form.
+    // The menu's Add button works through this page's dialog, or its first PiggyBank form.
     const hasBanks = piggyBanks.length > 0;
     useEffect(() => {
         const openAdd = (event: Event) => {
@@ -187,7 +187,7 @@ export const Dashboard = () => {
 
     const closeAdd = () => {
         setAddOpen(false);
-        addButtonRef.current?.focus();
+        document.querySelector<HTMLButtonElement>('.nav-add')?.focus();
     };
 
     if (isLoading) {
@@ -195,22 +195,13 @@ export const Dashboard = () => {
     }
 
     return (
-        <div className="container page-layout-container animate-fade-in with-floating-tools">
+        <div className="container page-layout-container animate-fade-in">
             <header className="flex justify-between items-center mb-10 dashboard-header">
                 <div>
                     <h1 className="dashboard-title">Dashboard</h1>
                     <p className="welcome-subtext">Welcome back, {user?.username || user?.email}</p>
                 </div>
-                <div className="flex gap-3 dashboard-header-actions">
-                    <HeaderQuickTools refreshSignal={quickToolsRefresh}>
-                        <button ref={settingsButtonRef} type="button" onClick={() => setSettingsOpen(true)} className="btn btn-secondary dashboard-nav-btn">
-                            <Settings size={18} /> Settings
-                        </button>
-                        <button onClick={logout} className="btn btn-secondary dashboard-nav-btn">
-                            <Lock size={18} /> Lock
-                        </button>
-                    </HeaderQuickTools>
-                </div>
+                {phone && <NotificationBell className="btn btn-secondary quick-tool-btn" />}
             </header>
 
             <div className="glass-panel p-8 mb-10 networth-card piggy-card">
@@ -281,15 +272,11 @@ export const Dashboard = () => {
                 </div>
             </div>
 
+            <ComingUp hidden={hidden} dateFormat={asDateFormat(user?.date_format)} />
 
             <div className="dashboard-section-bar">
                 <h3 className="dashboard-section-title">Piggy Banks</h3>
                 <div className="dashboard-section-actions">
-                    {piggyBanks.length > 0 && (
-                        <button ref={addButtonRef} type="button" onClick={() => { setAddedMessage(''); setAddOpen(true); }} className="btn btn-primary page-add-btn">
-                            <Plus size={18} /> Add Transaction
-                        </button>
-                    )}
                     {piggyBanks.length > 0 && (
                         <button type="button" className="btn btn-secondary piggybank-edit-btn" aria-pressed={editingBanks}
                             onClick={() => setEditingBanks(current => !current)}>
@@ -472,8 +459,6 @@ export const Dashboard = () => {
                 )
             )}
 
-            <FloatingTools />
-
             {addOpen && (
                 <AddTransactionDialog
                     banks={piggyBanks}
@@ -481,14 +466,13 @@ export const Dashboard = () => {
                     onSaved={message => {
                         closeAdd();
                         setAddedMessage(message);
-                        setQuickToolsRefresh(current => current + 1);
                         announceLedgerChange();
                         loadData();
                     }}
                 />
             )}
 
-            {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} opener={settingsButtonRef.current} />}
+            {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
 
             <ConfirmModal
                 isOpen={modalOpen}

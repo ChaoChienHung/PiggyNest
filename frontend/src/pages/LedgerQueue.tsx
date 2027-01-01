@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { categoriesApi } from '../api/categories';
 import { getApiError } from '../api/client';
 import { pendingApi } from '../api/pending';
 import { piggybanksApi } from '../api/piggybanks';
 import { recurringApi } from '../api/recurring';
-import { FloatingTools } from '../components/FloatingTools';
 import { PendingQueue } from '../components/PendingQueue';
 import { RecurringPlans } from '../components/RecurringPlans';
 import { useAuth } from '../context/useAuth';
@@ -21,7 +20,6 @@ export const LedgerQueue = () => {
     const { user } = useAuth();
     const dateFormat = asDateFormat(user?.date_format);
     const location = useLocation();
-    const backTarget = (location.state as { from?: string } | null)?.from ?? '/';
     const [params, setParams] = useSearchParams();
     const section: Section = params.get('section') === 'recurring' ? 'recurring' : 'pending';
 
@@ -59,10 +57,9 @@ export const LedgerQueue = () => {
     };
 
     return (
-        <main className="container page-layout-container with-floating-tools animate-fade-in nav-root-page ledger-queue-page">
+        <main className="container page-layout-container animate-fade-in ledger-queue-page">
             <header className="reports-header">
                 <div>
-                    <Link to={backTarget} className="text-accent-primary">← Back</Link>
                     <h1 className="dashboard-title">Ledger Queue</h1>
                     <p className="text-text-secondary">
                         Entries waiting for you to confirm, and the recurring schedules that create them.
@@ -109,8 +106,6 @@ export const LedgerQueue = () => {
                     )}
                 </div>
             )}
-
-            <FloatingTools />
         </main>
     );
 };

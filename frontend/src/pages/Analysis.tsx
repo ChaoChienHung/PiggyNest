@@ -1,6 +1,5 @@
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { StatisticsCharts } from '../components/StatisticsCharts';
-import { FloatingTools } from '../components/FloatingTools';
 import { useLedgerEntries } from '../context/useLedgerEntries';
 
 export const Analysis = () => {
@@ -13,7 +12,7 @@ export const Analysis = () => {
         ? ledger.banks.find(bank => bank.id === lockedBankId)
         : undefined;
 
-    return <main className="container page-layout-container with-floating-tools animate-fade-in analysis-page">
+    return <main className="container page-layout-container animate-fade-in analysis-page">
         <Link
             to={lockedBankId !== undefined ? `/piggybanks/${lockedBankId}` : '/'}
             className="back-to-dashboard-link"
@@ -26,6 +25,5 @@ export const Analysis = () => {
             ledger={ledger}
             onOpenSettings={() => navigate('/settings')}
         />
-        <FloatingTools bankId={lockedBankId} />
     </main>;
 };

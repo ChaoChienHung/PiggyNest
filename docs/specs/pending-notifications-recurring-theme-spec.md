@@ -115,7 +115,7 @@ PiggyNest uses semantic CSS custom properties in `frontend/src/index.css`:
 ### Zero-Flash Persistence (FOUC Prevention)
 - `ThemeProvider` (`frontend/src/context/ThemeContext.tsx`) persists the user's choice under `localStorage['piggynest-theme']` and updates `document.documentElement[data-theme]` plus `<meta name="theme-color">`.
 - A tiny synchronous inline `<script>` in `frontend/index.html` reads `localStorage['piggynest-theme']` before React mounts, eliminating any light-mode flash on page reload.
-- Users can toggle themes from the header (`HeaderQuickTools`), the Login screen, or `Settings → Display → Appearance`.
+- Users can toggle themes from the menu (`AppNav`), the Login screen, or `Settings → Display → Appearance`.
 
 ---
 

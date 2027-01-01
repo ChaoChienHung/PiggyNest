@@ -1,7 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Plus, Target } from 'lucide-react';
 import { useNotes } from '../context/notes-context';
-import { FloatingTools } from '../components/FloatingTools';
 import { NotesWorkspace } from '../components/NotesWorkspace';
 
 export const FinanceNotes = () => {
@@ -10,7 +9,7 @@ export const FinanceNotes = () => {
     const backTarget = (location.state as { from?: string } | null)?.from ?? '/';
 
     return (
-        <main className="container page-layout-container with-floating-tools animate-fade-in notes-page">
+        <main className="container page-layout-container animate-fade-in notes-page">
             <header className="reports-header">
                 <div>
                     <Link to={backTarget} className="text-accent-primary">← Back</Link>
@@ -30,8 +29,6 @@ export const FinanceNotes = () => {
             </header>
 
             <NotesWorkspace />
-
-            <FloatingTools />
         </main>
     );
 };

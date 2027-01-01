@@ -7,17 +7,17 @@ import { pendingApi } from '../api/pending';
 import { getApiError } from '../api/client';
 import { recurringApi } from '../api/recurring';
 import type { Transaction, PiggyBank, Balance, Category, RecurrenceStatus } from '../types';
-import { ArrowLeft, ArrowUpRight, ArrowDownRight, ArrowRight, Plus, Pencil, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, ArrowDownRight, ArrowRight, Pencil, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
 import { ConfirmModal, type ModalVariant } from '../components/ConfirmModal';
 import { FilterToggle } from '../components/FilterToggle';
-import { FloatingTools } from '../components/FloatingTools';
-import { HeaderQuickTools } from '../components/HeaderQuickTools';
+import { NotificationBell } from '../components/NotificationBell';
+import { usePhoneLayout } from '../components/usePhoneLayout';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { SettingsDialog } from '../components/SettingsDialog';
 import { DateTextField } from '../components/DateTextField';
 import { RecurringFields } from '../components/RecurringFields';
 import { FilterPicker } from '../components/FilterPicker';
-import { ADD_ENTRY_EVENT } from '../utils/ledgerEvents';
+import { ADD_ENTRY_EVENT, announceLedgerChange } from '../utils/ledgerEvents';
 import { formatMoney, impliedRateLabel } from '../utils/money';
 import { useAuth } from '../context/useAuth';
 import { useRates } from '../context/useRates';
@@ -62,7 +62,6 @@ export const PiggyBankView = () => {
 
     const [isLoading, setIsLoading] = useState(true);
     const [settingsOpen, setSettingsOpen] = useState(false);
-    const settingsButtonRef = React.useRef<HTMLButtonElement>(null);
 
     // Form states
     const [showAdd, setShowAdd] = useState(false);
@@ -102,7 +101,7 @@ export const PiggyBankView = () => {
     const [recCurrency, setRecCurrency] = useState('');
     const [filtersOpen, setFiltersOpen] = useState(false);
     const addFormRef = React.useRef<HTMLDivElement>(null);
-    const [quickToolsRefresh, setQuickToolsRefresh] = useState(0);
+    const phone = usePhoneLayout();
     const [ruleActionMsg, setRuleActionMsg] = useState('');
     const [editingRuleStatus, setEditingRuleStatus] = useState<RecurrenceStatus>();
     const editingRuleId = editingTransaction?.recurring_rule_id;
@@ -170,7 +169,7 @@ export const PiggyBankView = () => {
      * A silent refresh keeps the current page rendered, so saving or deleting
      * a transaction does not replace the list with a loader and reset scroll.
      */
-    // The phone's bottom bar adds through this page's form, above the list.
+    // The menu's Add button opens this page's form, above the list.
     useEffect(() => {
         const openAdd = (event: Event) => {
             event.preventDefault();
@@ -285,7 +284,7 @@ export const PiggyBankView = () => {
                         description: desc || null,
                         expected_date: isoDate,
                     });
-                    setQuickToolsRefresh(v => v + 1);
+                    announceLedgerChange();
                 } else if (addMode === 'recurring' && isoDate) {
                     await transactionsApi.convertToRecurring(editingTxId, {
                         amount: finalAmount,
@@ -297,7 +296,7 @@ export const PiggyBankView = () => {
                         interval: draftInterval(recDraft),
                         end_date: parsedRecEnd,
                     });
-                    setQuickToolsRefresh(v => v + 1);
+                    announceLedgerChange();
                 } else {
                     await transactionsApi.update(editingTxId, {
                         amount: finalAmount, type, description: desc,
@@ -324,13 +323,13 @@ export const PiggyBankView = () => {
                     description: desc || null,
                     expected_date: isoDate,
                 });
-                setQuickToolsRefresh(v => v + 1);
+                announceLedgerChange();
             } else if (addMode === 'recurring' && isoDate) {
                 await addRecurringEntry({
                     bankId: parseInt(id), size, currency: recurringForeign ? recCurrency : undefined, type,
                     category: finalCategoryName, description: desc, date: isoDate, end: parsedRecEnd, draft: recDraft,
                 });
-                setQuickToolsRefresh(v => v + 1);
+                announceLedgerChange();
             } else {
                 await transactionsApi.create(parseInt(id), size, type, desc, finalCategoryName, `${isoDate}T00:00:00`);
             }
@@ -857,16 +856,12 @@ export const PiggyBankView = () => {
     );
 
     return (
-        <div className="container page-layout-container animate-fade-in with-floating-tools">
+        <div className="container page-layout-container animate-fade-in">
             <div className="piggybank-page-header">
                 <Link to="/" className="back-to-dashboard-link">
                     <ArrowLeft size={16} className="mr-2" /> Back to Dashboard
                 </Link>
-                <div className="piggybank-header-actions">
-                    <HeaderQuickTools refreshSignal={quickToolsRefresh}>
-                        <button ref={settingsButtonRef} type="button" className="btn btn-secondary" onClick={() => setSettingsOpen(true)}>Settings</button>
-                    </HeaderQuickTools>
-                </div>
+                {phone && <NotificationBell className="btn btn-secondary quick-tool-btn" />}
             </div>
 
             <div className="glass-panel balance-card piggy-card mb-8">
@@ -945,29 +940,6 @@ export const PiggyBankView = () => {
                             {selectionMode ? 'Done' : 'Select'}
                         </button>
                     )}
-                    <button
-                        onClick={() => {
-                            if (showAdd && editingTxId !== null) {
-                                setAmount('');
-                                setDesc('');
-                                setSelectedCatId('');
-                                setNewCatName('');
-                                setIsCreatingCat(false);
-                                setType('expense');
-                                setTxDate(formatDate(todayIsoDate(), dateFormat));
-                                setAddMode('one-time');
-                                setRecDraft(newRecurringDraft());
-                                setRecCurrency('');
-                                setRuleActionMsg('');
-                                setEditingTxId(null);
-                            } else {
-                                setShowAdd(!showAdd);
-                            }
-                        }}
-                        className="btn btn-primary page-add-btn"
-                    >
-                        <Plus size={16} /> Add Transaction
-                    </button>
                 </div>
             </div>
 
@@ -1372,9 +1344,7 @@ export const PiggyBankView = () => {
                 </div>
             </div>
 
-            <FloatingTools bankId={bank.id} />
-
-            {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} opener={settingsButtonRef.current} />}
+            {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
 
             <ConfirmModal
                 isOpen={modalOpen}

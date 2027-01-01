@@ -8,6 +8,15 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
 
 ## Awaiting review
 
+- [ ] T-072 Coming Up on the Dashboard, and a side menu on wider screens
+  - **Context:** Overdue and upcoming entries were only visible inside Ledger Queue, and Planning, Reports, and Graph Analysis were hidden behind the floating pig.
+  - **Acceptance:** The Dashboard shows what is overdue or due within a week, and every page is one click away on a computer while the pig stays.
+  - **Deliverables:**
+    - [x] Coming Up list, with overdue entries also marked in Ledger Queue.
+    - [x] Side menu with the pig as Add Transaction, icons only below 1024px; it replaces the floating pig and the header buttons.
+  - **Evidence:** Frontend node tests (including `upcoming.test.mjs`), lint, and build; browser checks on a throwaway database at 375px, 800px, and 1280px, with dark mode at 1280px, and a Pending entry added from the menu. No backend change.
+  - **Review focus:** Whether 7 days is the right window, and whether the pig feels right at the top of the menu.
+
 - [ ] T-071 A layout made for phones
   - **Context:** On phones the header filled three rows, cards were cut off, filters took a whole screen, and the floating pig covered content.
   - **Acceptance:** Every page is easy to read and use at 375px, and the desktop layout stays the same.

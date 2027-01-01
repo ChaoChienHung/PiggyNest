@@ -5,6 +5,7 @@ import { getApiError } from '../api/client';
 import type { PendingTransaction, PiggyBank } from '../types';
 import { formatDate, parseDate, todayIsoDate, type DateFormat } from '../utils/dates';
 import { formatMoney, impliedRateLabel } from '../utils/money';
+import { daysUntil, dueLabel } from '../utils/upcoming';
 import { DateTextField } from './DateTextField';
 import { ThemedSelect } from './ThemedSelect';
 
@@ -106,6 +107,7 @@ export const PendingQueue = ({ items, banks, dateFormat, onChanged }: PendingQue
                         const bankLabel = item.piggy_bank_name
                             ? `${item.piggy_bank_name} (${currency})`
                             : `PiggyBank #${item.piggy_bank_id}`;
+                        const overdueDays = item.expected_date ? -daysUntil(item.expected_date, todayIsoDate()) : 0;
                         const isConfirming = confirmingId === item.id;
                         const chargedCurrency = banks.find(bank => String(bank.id) === confirmBankId)?.currency ?? currency;
                         // The charge as planned, when the chosen PiggyBank uses another currency.
@@ -123,6 +125,7 @@ export const PendingQueue = ({ items, banks, dateFormat, onChanged }: PendingQue
                                                 <span>{bankLabel}</span>
                                             </span>
                                             {item.category && <span className="utility-pill utility-pill-soft">{item.category}</span>}
+                                            {overdueDays > 0 && <span className="text-xs text-danger font-semibold">{dueLabel(-overdueDays)}</span>}
                                             <span className="text-xs text-muted">
                                                 {item.expected_date
                                                     ? `Expected: ${formatDate(item.expected_date, dateFormat)}`

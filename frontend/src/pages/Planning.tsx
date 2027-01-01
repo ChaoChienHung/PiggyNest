@@ -32,7 +32,6 @@ import { convertAmount, displayCurrencyOptions } from '../utils/currency';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { DateTextField } from '../components/DateTextField';
-import { FloatingTools } from '../components/FloatingTools';
 import { PlanEditorDialog } from '../components/PlanEditorDialog';
 import { PlanAllocationPie } from '../components/PlanAllocationPie';
 import { PlanBudgetReport } from '../components/PlanBudgetReport';
@@ -690,10 +689,9 @@ export const Planning = () => {
     };
 
     return (
-        <main className="container page-layout-container with-floating-tools animate-fade-in nav-root-page planning-page">
+        <main className="container page-layout-container animate-fade-in planning-page">
             <header className="reports-header">
                 <div>
-                    <Link to="/" className="text-accent-primary">← Back</Link>
                     <h1 className="dashboard-title">Financial Planning</h1>
                     <p className="text-text-secondary">
                         Plans split your income between spending and accounts; goals are what your savings are for.
@@ -1662,8 +1660,6 @@ export const Planning = () => {
                 }}
                 onCancel={() => setEnableTarget(null)}
             />
-
-            <FloatingTools />
         </main>
     );
 };
