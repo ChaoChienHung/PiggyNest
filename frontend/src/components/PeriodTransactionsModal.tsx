@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { Transaction } from '../types';
@@ -69,7 +70,8 @@ export const PeriodTransactionsModal = ({
     const periodLabel = formatPeriod(period, scale, dateFormat);
     const scaleNoun = scale === 'day' ? 'Day' : scale === 'month' ? 'Month' : 'Year';
 
-    return (
+    // Outside the chart panel: its blur would center this on the whole panel, not on the screen.
+    return createPortal(
         <div
             className="modal-backdrop"
             role="presentation"
@@ -196,6 +198,7 @@ export const PeriodTransactionsModal = ({
                     )}
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body,
     );
 };

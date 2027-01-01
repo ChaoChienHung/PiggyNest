@@ -8,6 +8,15 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
 
 ## Awaiting review
 
+- [ ] T-074 Drag across a chart to zoom, and period details in the middle of the screen
+  - **Context:** Looking closer at part of a chart meant typing two dates, and the details window opened in the middle of the long panel, often out of sight.
+  - **Acceptance:** Holding, dragging, and letting go zooms to that stretch, and the details window always opens on screen.
+  - **Deliverables:**
+    - [x] Drag to zoom on the line and bar charts, with Zoom out; a plain click still opens the details.
+    - [x] The details window is centered on the screen.
+  - **Evidence:** `chartZoom.test.mjs`, lint, and build; browser checks on a throwaway database with a mouse at 1280px and simulated touch at 375px. No backend change.
+  - **Review focus:** Hold and drag on a real phone.
+
 - [ ] T-073 More is a page on phones
   - **Context:** More opened a small panel from the bottom, while the other tabs open pages, and main features looked the same as Lock.
   - **Acceptance:** More behaves like the other tabs, and its main features stand out.

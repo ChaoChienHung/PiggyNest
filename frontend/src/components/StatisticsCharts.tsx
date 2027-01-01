@@ -7,6 +7,7 @@ import { asDateFormat, formatDate, formatMonth, formatPeriod, isoDatePart, parse
 import { convertLedger, matchesRecurringScope, periodKey, summarizePeriods, summarizeRecurringRules, type ConvertedEntry, type RecurringScope } from '../utils/ledgerAnalytics';
 import { recurringApi } from '../api/recurring';
 import type { RecurringRule } from '../types';
+import { periodDays, pointPositions, zoomedTimeframe, type Timeframe } from '../utils/chartZoom';
 import { formatMoney } from '../utils/money';
 import { rateSummary } from '../utils/currency';
 import { ThemedSelect } from './ThemedSelect';
@@ -14,6 +15,7 @@ import { ExpenseCategoryChart } from './ExpenseCategoryChart';
 import { FilterPicker } from './FilterPicker';
 import { FilterToggle } from './FilterToggle';
 import { DateTextField } from './DateTextField';
+import { ZoomableChart } from './ZoomableChart';
 import { PeriodTransactionsModal } from './PeriodTransactionsModal';
 
 interface StatisticsChartsProps {
@@ -30,7 +32,9 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
     const isSingleBank = lockedBankId !== undefined;
     const lockedBank = isSingleBank ? banks.find(bank => bank.id === lockedBankId) ?? null : null;
 
-    const [timeframe, setTimeframe] = useState<'day' | 'month' | 'year'>('month');
+    const [timeframe, setTimeframe] = useState<Timeframe>('month');
+    // What to go back to, one entry per zoom.
+    const [zooms, setZooms] = useState<{ fromText: string; toText: string; timeframe: Timeframe }[]>([]);
     const [lineMetric, setLineMetric] = useState<'balance' | 'income' | 'expense'>('balance');
     const [selectedIds, setSelectedIds] = useState<number[] | null>(null);
     const [categories, setCategories] = useState<string[] | null>(null);
@@ -73,6 +77,11 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
             setFrom(start);
             setTo(end);
         }
+    };
+
+    const editRange = (nextFrom: string, nextTo: string) => {
+        setZooms([]);
+        applyRange(nextFrom, nextTo);
     };
 
     const scopedEntries = entries.filter(entry => selected.includes(entry.bank.id));
@@ -178,6 +187,29 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
         }
     };
 
+    const zoomTo = (first: number, last: number) => {
+        // One day cannot be shown any closer.
+        if (timeframe === 'day' && first === last) return;
+        const days = periodDays(chartData[first].period, chartData[last].period, timeframe, from, to);
+        setZooms(current => [...current, { fromText, toText, timeframe }]);
+        applyRange(formatDate(days.from, dateFormat), formatDate(days.to, dateFormat));
+        setTimeframe(zoomedTimeframe(timeframe, last - first + 1));
+    };
+    const zoomOut = () => {
+        const previous = zooms[zooms.length - 1];
+        setZooms(zooms.slice(0, -1));
+        applyRange(previous.fromText, previous.toText);
+        setTimeframe(previous.timeframe);
+    };
+    const zoomProps = {
+        onZoom: zoomTo,
+        onZoomOut: zooms.length > 0 ? zoomOut : undefined,
+        rangeLabel: (first: number, last: number) => [...new Set([first, last])]
+            .map(index => formatPeriod(chartData[index].period, timeframe, dateFormat)).join(' – '),
+    };
+    const times = chartData.map(row => row.t);
+    const barPositions = pointPositions(times, 'bars');
+
     const inspectedIndex = inspectedPeriod ? chartData.findIndex(row => row.period === inspectedPeriod) : -1;
     const inspectedRow = inspectedIndex >= 0 ? chartData[inspectedIndex] : null;
     const inspectedEntries = inspectedRow
@@ -273,7 +305,7 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                 id="analytics-date-from"
                 label={`From (${dateFormat})`}
                 value={fromText}
-                onChange={value => applyRange(value, toText)}
+                onChange={value => editRange(value, toText)}
                 dateFormat={dateFormat}
                 invalid={!!rangeError}
             />
@@ -281,7 +313,7 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                 id="analytics-date-to"
                 label={`To (${dateFormat})`}
                 value={toText}
-                onChange={value => applyRange(fromText, value)}
+                onChange={value => editRange(fromText, value)}
                 dateFormat={dateFormat}
                 invalid={!!rangeError}
             />
@@ -311,16 +343,19 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                         <strong className="analytics-summary-value">{formatMoney(totalExpense, effectiveCurrency)}</strong>
                     </div>
                 </div>
-                <div
+                <ZoomableChart
+                    {...zoomProps}
                     className="analytics-chart"
-                    role="img"
-                    aria-label={`${metricLabel} in ${effectiveCurrency}`}
+                    label={`${metricLabel} in ${effectiveCurrency}`}
                     title={ratesTitle}
+                    positions={pointPositions(times, timeframe === 'day' ? 'time' : 'points')}
                 >
                     <ResponsiveContainer width="100%" height="100%">
                         <AreaChart
+                            // A scale change swaps the axis type; an open tooltip must not keep the old label.
+                            key={timeframe}
                             data={chartData}
-                            margin={{ top: 20, right: 24, left: 12, bottom: 5 }}
+                            margin={{ top: 44, right: 24, left: 12, bottom: 5 }}
                             onClick={handleChartClick}
                             style={{ cursor: 'pointer' }}
                         >
@@ -379,16 +414,17 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                             />
                         </AreaChart>
                     </ResponsiveContainer>
-                </div>
-                <p className="analytics-chart-hint">Click any point or bar to inspect transactions in that interval.</p>
+                </ZoomableChart>
+                <p className="analytics-chart-hint">Click a point or bar to see its transactions. Hold and drag across a chart to zoom in.</p>
                 <div className="analytics-pies">
                     <div>
                         <h3 className="text-center font-semibold mb-4 text-text-secondary">{scaleLabel} Summary</h3>
-                        <div className="analytics-pie-chart">
+                        <ZoomableChart {...zoomProps} className="analytics-pie-chart" positions={barPositions}
+                            label={`${scaleLabel} income and spending in ${effectiveCurrency}`}>
                             <ResponsiveContainer width="100%" height="100%">
                                 <BarChart
                                     data={chartData}
-                                    margin={{ top: 20, right: 20, left: 10, bottom: 5 }}
+                                    margin={{ top: 44, right: 20, left: 10, bottom: 5 }}
                                     onClick={handleChartClick}
                                     style={{ cursor: 'pointer' }}
                                 >
@@ -417,7 +453,7 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                                     <Bar dataKey="expense" name="Expenses" fill="#ff8da1" radius={[6, 6, 0, 0]} maxBarSize={35} />
                                 </BarChart>
                             </ResponsiveContainer>
-                        </div>
+                        </ZoomableChart>
                     </div>
                     <div>
                         <ExpenseCategoryChart data={categoryData} currency={effectiveCurrency} />
@@ -426,15 +462,16 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                 {showRecurringSplit && (
                     <div className="analytics-recurring-section">
                         <h3 className="text-center font-semibold mb-4 text-text-secondary">Recurring vs One-time</h3>
-                        <div
+                        <ZoomableChart
+                            {...zoomProps}
                             className="analytics-pie-chart"
-                            role="img"
-                            aria-label={`Recurring and one-time income and spending per period in ${effectiveCurrency}`}
+                            label={`Recurring and one-time income and spending per period in ${effectiveCurrency}`}
+                            positions={barPositions}
                         >
                             <ResponsiveContainer width="100%" height="100%">
                                 <BarChart
                                     data={chartData}
-                                    margin={{ top: 20, right: 20, left: 10, bottom: 5 }}
+                                    margin={{ top: 44, right: 20, left: 10, bottom: 5 }}
                                     onClick={handleChartClick}
                                     style={{ cursor: 'pointer' }}
                                 >
@@ -465,7 +502,7 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
                                     <Bar dataKey="oneTimeExpense" name="One-time spending" stackId="expense" fill="#ffc2d1" radius={[6, 6, 0, 0]} maxBarSize={35} />
                                 </BarChart>
                             </ResponsiveContainer>
-                        </div>
+                        </ZoomableChart>
                         <p className="analytics-chart-hint">
                             Recurring share: {totalIncome > 0 ? Math.round(totalRecurringIncome / totalIncome * 100) : 0}% of income,{' '}
                             {totalExpense > 0 ? Math.round(totalRecurringExpense / totalExpense * 100) : 0}% of spending.

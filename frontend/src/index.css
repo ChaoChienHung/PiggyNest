@@ -2983,6 +2983,35 @@ table tr:last-child td:last-child {
   color: #ffffff;
 }
 
+/* Hold and drag to zoom */
+.zoomable-chart {
+  position: relative;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.zoomable-chart-plot { width: 100%; height: 100%; }
+.zoomable-chart.is-selecting .recharts-wrapper { cursor: ew-resize !important; }
+.zoomable-chart.is-selecting .recharts-tooltip-wrapper { display: none; }
+.chart-zoom-band {
+  position: absolute;
+  border-inline: 2px solid var(--accent-primary);
+  background: rgba(255, 141, 161, 0.22);
+  pointer-events: none;
+}
+.chart-zoom-label,
+.chart-zoom-out { position: absolute; top: 0; right: 0; }
+.chart-zoom-label {
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  background: var(--piggy-skin);
+  color: var(--piggy-ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+.chart-zoom-out { min-height: 2.25rem; padding: 0.3rem 0.8rem; font-size: 0.9rem; }
+
 .analytics-chart-hint {
   margin-top: 0.45rem;
   font-size: 0.82rem;
