@@ -41,7 +41,16 @@ npm run dev
 
 Open `http://localhost:5173`. For account recovery email, configure the backend using [`.env.example`](backend/.env.example) and the [recovery guide](docs/specs/account-recovery-spec.md). To connect from multiple locations, use the [shared backend configuration](docs/specs/data-sync-spec.md#shared-backend-configuration); a reachable backend must be deployed separately.
 
-To use PiggyNest from your phone while the computer is on, follow [phone access over Tailscale](docs/workflows/phone-access-workflow.md).
+### On your phone
+
+Do the one-time [Tailscale setup](docs/workflows/phone-access-workflow.md#set-up-once) first. After that, keep the computer awake with the backend running, and start the phone pages in another terminal:
+
+```bash
+cd frontend
+npm run phone
+```
+
+With Tailscale connected on the phone, open `https://<computer>.<tailnet>.ts.net:10443`. Stop and rerun `npm run phone` after the code changes. If the page does not open, see [what each error means](docs/workflows/phone-access-workflow.md#when-it-does-not-open).
 
 ## CLI
 
@@ -165,6 +174,7 @@ cd backend && venv/bin/python -m uvicorn app.main:app --reload     # Run the loc
 cd frontend && npm run build && npm run lint                        # Frontend TypeScript/Vite build & lint
 cd frontend && node tests/ledgerAnalytics.test.mjs && node tests/reportMath.test.mjs && node tests/recurrence.test.mjs && node tests/balanceShare.test.mjs   # Frontend calculation tests
 cd frontend && npm run dev                                          # Run the local frontend
+cd frontend && npm run phone                                        # Build and serve the pages for a phone (Tailscale)
 ```
 
 For historical transfer classification, see the [transfer repair workflow](docs/workflows/transfer-repair-workflow.md); for multi-location setup, see [shared backend configuration](docs/specs/data-sync-spec.md#shared-backend-configuration).
