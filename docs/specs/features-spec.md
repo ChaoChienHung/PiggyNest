@@ -52,7 +52,8 @@ Above 640px a menu on the left (`AppNav.tsx`) reaches every page, Finance Notes,
 
 One responsive app serves every screen; at 640px and narrower it changes layout, and features stay in one codebase. `usePhoneLayout.ts` and the phone block at the end of `index.css` must use the same width.
 
-- **Bottom bar** (`AppNav.tsx`): Home, Queue with the pending count, Add, Planning, and More (Graph Analysis, Reports, Finance Notes, Settings, theme, Lock). It replaces the side menu; Notifications stays in the header of the Dashboard and of each PiggyBank. The bar hides while typing.
+- **Bottom bar** (`AppNav.tsx`): Home, Queue with the pending count, Add, Planning, and More. It replaces the side menu; Notifications stays in the header of the Dashboard and of each PiggyBank. The bar hides while typing.
+- **More** (`/more`, `pages/More.tsx`) is a page, so the phone's back gesture works: cards for Graph Analysis, Reports, and Finance Notes, then Settings, the theme, and Lock. Wider screens redirect it to the Dashboard.
 - **Add**, here and in the side menu, uses the open page's own form on the Dashboard and a PiggyBank's page (`ledgerEvents.ts`); elsewhere it opens the Add Transaction dialog and reloads the page after saving.
 - **Lists:** PiggyBanks are rows, with pinning and deleting behind Edit. Entries take two lines without their ID, which search still finds.
 - **Filters** are closed until opened, and the button counts those in use.

@@ -5257,25 +5257,54 @@ table tr:last-child td:last-child {
   .bulk-action-bar .btn { min-height: 2.5rem; padding: 0.35rem 0.75rem; font-size: 0.9rem; }
   .ledger-queue-page .utility-card p { font-size: 0.95rem; }
   .ledger-queue-page .utility-card { background: var(--bg-secondary); }
-  .more-sheet:focus { outline: none; }
-  .more-sheet-list { display: grid; padding-top: 0.5rem; }
-  .more-sheet-list > * {
+
+  /* More page */
+  .more-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin: 1.25rem 0; }
+  .more-cards a {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1.25rem;
+    min-height: 9rem;
+    padding: 1rem;
+    border: 1px solid var(--glass-border);
+    border-radius: 20px;
+    background: var(--bg-secondary);
+  }
+  .more-cards a:first-child { grid-column: 1 / -1; min-height: 7.5rem; background: var(--piggy-skin); color: var(--piggy-ink); }
+  .more-cards a:hover { transform: none; }
+  .more-cards strong { display: block; font-size: 1.1rem; }
+  .more-cards small { display: block; color: var(--text-secondary); font-size: 0.875rem; }
+  .more-cards a:first-child small { color: inherit; }
+  .more-card-icon {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 50%;
+    background: var(--accent-primary);
+    color: #4a3e4b;
+  }
+  .more-list { overflow: hidden; border: 1px solid var(--glass-border); border-radius: 20px; background: var(--bg-secondary); }
+  .more-list button {
     display: flex;
     align-items: center;
     gap: 0.9rem;
-    min-height: 3.25rem;
-    padding: 0 0.5rem;
+    width: 100%;
+    min-height: 3.5rem;
+    padding: 0 1rem;
     border: 0;
-    border-radius: 12px;
     background: none;
     color: var(--text-primary);
-    font: inherit;
-    font-weight: 500;
+    font-size: 1rem;
     text-align: left;
     cursor: pointer;
   }
-  .more-sheet-list svg { color: var(--accent-hover); }
-  .more-sheet-list > :active { background: var(--accent-light); }
+  .more-list button + button { border-top: 1px solid var(--glass-border); }
+  .more-list span { flex: 1; }
+  .more-list svg { flex: none; color: var(--text-secondary); }
+  .more-page :is(a, button):active { background: var(--accent-light); color: var(--text-primary); }
+  .more-page :focus-visible { outline: 3px solid var(--accent-primary); outline-offset: -3px; }
 
   /* Bottom bar */
   .mobile-nav {

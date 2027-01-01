@@ -16,6 +16,7 @@ const Reports = lazy(() => import('./pages/Reports').then(m => ({ default: m.Rep
 const Analysis = lazy(() => import('./pages/Analysis').then(m => ({ default: m.Analysis })));
 const Planning = lazy(() => import('./pages/Planning').then(m => ({ default: m.Planning })));
 const LedgerQueue = lazy(() => import('./pages/LedgerQueue').then(m => ({ default: m.LedgerQueue })));
+const More = lazy(() => import('./pages/More').then(m => ({ default: m.More })));
 const FinanceNotes = lazy(() => import('./pages/FinanceNotes').then(m => ({ default: m.FinanceNotes })));
 
 const RouteFallback = () => (
@@ -53,6 +54,7 @@ function App() {
                     <Route path="/analysis" element={<Analysis />} />
                     <Route path="/planning" element={<Planning />} />
                     <Route path="/ledger-queue" element={<LedgerQueue />} />
+                    <Route path="/more" element={<More />} />
                     <Route path="/notes" element={<FinanceNotes />} />
                   </Route>
                 </Route>

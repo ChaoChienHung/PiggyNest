@@ -8,6 +8,15 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
 
 ## Awaiting review
 
+- [ ] T-073 More is a page on phones
+  - **Context:** More opened a small panel from the bottom, while the other tabs open pages, and main features looked the same as Lock.
+  - **Acceptance:** More behaves like the other tabs, and its main features stand out.
+  - **Deliverables:**
+    - [x] `/more` with cards for Graph Analysis, Reports, and Finance Notes, and a short list for Settings, the theme, and Lock.
+    - [x] Back from those pages returns to More.
+  - **Evidence:** Lint and build; browser checks on a throwaway database at 320px, 375px (light and dark), and 1280px, including back, Settings, and Add. No backend change.
+  - **Review focus:** Try the back gesture on a real phone.
+
 - [ ] T-072 Coming Up on the Dashboard, and a side menu on wider screens
   - **Context:** Overdue and upcoming entries were only visible inside Ledger Queue, and Planning, Reports, and Graph Analysis were hidden behind the floating pig.
   - **Acceptance:** The Dashboard shows what is overdue or due within a week, and every page is one click away on a computer while the pig stays.

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { useRates } from '../context/useRates';
 import { useLedgerEntries } from '../context/useLedgerEntries';
@@ -23,6 +23,7 @@ const metrics = [
 
 export const Reports = () => {
     const [params] = useSearchParams();
+    const fromMore = (useLocation().state as { from?: string } | null)?.from === '/more';
     const initialBank = Number(params.get('bank'));
     const { user, updateUser } = useAuth();
     const { rates, isLoading: ratesLoading } = useRates();
@@ -63,7 +64,7 @@ export const Reports = () => {
 
     return <main className="container page-layout-container animate-fade-in reports-page">
         <header className="reports-header">
-            <div><Link to={initialBank ? `/piggybanks/${initialBank}` : '/'} className="text-accent-primary">← Back</Link>
+            <div><Link to={initialBank ? `/piggybanks/${initialBank}` : fromMore ? '/more' : '/'} className="text-accent-primary">← Back</Link>
                 <h1 className="dashboard-title">Reports</h1>
                 <p className="text-text-secondary">Numeric summaries for your selected PiggyBanks and dates.</p></div>
             <ThemedSelect ariaLabel="Report currency" className="analytics-select" value={displayCurrency}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, ClipboardList, FileText, House, Lock, Menu, Moon, NotebookPen, PiggyBank as Piggy, Settings, Sun, Target, X } from 'lucide-react';
+import { BarChart3, ClipboardList, FileText, House, Lock, Menu, Moon, NotebookPen, PiggyBank as Piggy, Settings, Sun, Target } from 'lucide-react';
 import { pendingApi } from '../api/pending';
 import { piggybanksApi } from '../api/piggybanks';
 import { useNotes } from '../context/notes-context';
@@ -12,50 +12,11 @@ import { LEDGER_CHANGED_EVENT, announceLedgerChange, requestAddEntry } from '../
 import { AddTransactionDialog } from './AddTransactionDialog';
 import { SettingsDialog } from './SettingsDialog';
 import { NotificationBell } from './NotificationBell';
-import { useDialogKeys } from './useDialogKeys';
 
 /** Opened from a PiggyBank's page, Graph Analysis and Reports start with that PiggyBank. */
 const useBankSuffix = () => {
     const bankId = useLocation().pathname.match(/^\/piggybanks\/(\d+)$/)?.[1];
     return bankId ? `?bank=${bankId}` : '';
-};
-
-const MoreSheet = ({ onClose, onSettings }: { onClose: () => void; onSettings: () => void }) => {
-    const panelRef = useRef<HTMLDivElement>(null);
-    const { pathname } = useLocation();
-    const { openDialog } = useNotes();
-    const { theme, toggleTheme } = useTheme();
-    const { logout } = useAuth();
-    const suffix = useBankSuffix();
-    useDialogKeys(panelRef, onClose);
-    useEffect(() => { panelRef.current?.focus(); }, []);
-
-    return createPortal(
-        <div className="modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
-            <div ref={panelRef} tabIndex={-1} className="glass-panel utility-modal more-sheet" role="dialog" aria-modal="true" aria-labelledby="more-sheet-title">
-                <div className="utility-modal-header">
-                    <h2 id="more-sheet-title" className="text-xl font-bold">More</h2>
-                    <button type="button" className="btn btn-secondary utility-icon-close" onClick={onClose} aria-label="Close" title="Close">
-                        <X size={18} aria-hidden="true" />
-                    </button>
-                </div>
-                <div className="utility-modal-body more-sheet-list">
-                    <Link to={`/analysis${suffix}`} onClick={onClose}><BarChart3 size={20} aria-hidden="true" /> Graph Analysis</Link>
-                    <Link to={`/reports${suffix}`} onClick={onClose}><FileText size={20} aria-hidden="true" /> Reports</Link>
-                    {pathname !== '/notes' && (
-                        <button type="button" onClick={() => { onClose(); openDialog(); }}><NotebookPen size={20} aria-hidden="true" /> Finance Notes</button>
-                    )}
-                    <button type="button" onClick={onSettings}><Settings size={20} aria-hidden="true" /> Settings</button>
-                    <button type="button" onClick={toggleTheme}>
-                        {theme === 'dark' ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
-                        {theme === 'dark' ? 'Light mode' : 'Dark mode'}
-                    </button>
-                    <button type="button" onClick={logout}><Lock size={20} aria-hidden="true" /> Lock</button>
-                </div>
-            </div>
-        </div>,
-        document.body,
-    );
 };
 
 interface SideNavProps {
@@ -110,13 +71,14 @@ const SideNav = ({ pending, addRef, settingsRef, onAdd, onSettings }: SideNavPro
 
 /** The app's menu: a bottom bar on phones, a side menu on wider screens. */
 export const AppNav = ({ phone, onLedgerChange }: { phone: boolean; onLedgerChange: () => void }) => {
-    const { pathname } = useLocation();
+    const { pathname, state } = useLocation();
+    const bankSuffix = useBankSuffix();
     const navigate = useNavigate();
     const [pending, setPending] = useState(0);
-    const [sheet, setSheet] = useState<'more' | 'settings' | null>(null);
+    const [settingsOpen, setSettingsOpen] = useState(false);
     const [banks, setBanks] = useState<PiggyBank[] | null>(null);
     const addRef = useRef<HTMLButtonElement>(null);
-    const moreRef = useRef<HTMLButtonElement>(null);
+    const settingsRef = useRef<HTMLButtonElement>(null);
 
     useEffect(() => {
         let active = true;
@@ -146,15 +108,15 @@ export const AppNav = ({ phone, onLedgerChange }: { phone: boolean; onLedgerChan
         setBanks(null);
         addRef.current?.focus();
     };
-    const closeMore = () => {
-        setSheet(null);
-        moreRef.current?.focus();
+    const closeSettings = () => {
+        setSettingsOpen(false);
+        settingsRef.current?.focus();
     };
     const tab = ({ isActive }: { isActive: boolean }) => `mobile-nav-item${isActive ? ' is-active' : ''}`;
     const inMore = ['/analysis', '/reports', '/notes'].includes(pathname);
 
     return <>
-        {!phone && <SideNav pending={pending} addRef={addRef} settingsRef={moreRef} onAdd={add} onSettings={() => setSheet('settings')} />}
+        {!phone && <SideNav pending={pending} addRef={addRef} settingsRef={settingsRef} onAdd={add} onSettings={() => setSettingsOpen(true)} />}
         {phone && createPortal(
             <nav className="mobile-nav" aria-label="Main">
                 <NavLink to="/" end className={tab}><House size={22} aria-hidden="true" />Home</NavLink>
@@ -167,14 +129,13 @@ export const AppNav = ({ phone, onLedgerChange }: { phone: boolean; onLedgerChan
                     Add
                 </button>
                 <NavLink to="/planning" className={tab}><Target size={22} aria-hidden="true" />Planning</NavLink>
-                <button ref={moreRef} type="button" className={tab({ isActive: inMore })} aria-haspopup="dialog" onClick={() => setSheet('more')}>
+                <NavLink to="/more" state={pathname === '/more' ? state : { bankSuffix }} className={({ isActive }) => tab({ isActive: isActive || inMore })}>
                     <Menu size={22} aria-hidden="true" />More
-                </button>
+                </NavLink>
             </nav>,
             document.body,
         )}
-        {phone && sheet === 'more' && <MoreSheet onClose={closeMore} onSettings={() => setSheet('settings')} />}
-        {sheet === 'settings' && <SettingsDialog onClose={closeMore} />}
+        {settingsOpen && <SettingsDialog onClose={closeSettings} />}
         {banks && <AddTransactionDialog banks={banks} onClose={closeAdd} onSaved={() => {
             closeAdd();
             announceLedgerChange();
