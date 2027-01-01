@@ -6,7 +6,7 @@ import { CATEGORIES_CHANGED, categoriesApi } from '../api/categories';
 import { pendingApi } from '../api/pending';
 import { getApiError } from '../api/client';
 import { recurringApi } from '../api/recurring';
-import type { Transaction, PiggyBank, Balance, Category, RecurrenceStatus, RecurrenceFrequency } from '../types';
+import type { Transaction, PiggyBank, Balance, Category, RecurrenceStatus } from '../types';
 import { ArrowLeft, ArrowUpRight, ArrowDownRight, ArrowRight, Plus, Pencil, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
 import { ConfirmModal, type ModalVariant } from '../components/ConfirmModal';
 import { FloatingTools } from '../components/FloatingTools';
@@ -14,13 +14,14 @@ import { HeaderQuickTools } from '../components/HeaderQuickTools';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { SettingsDialog } from '../components/SettingsDialog';
 import { DateTextField } from '../components/DateTextField';
+import { RecurringFields } from '../components/RecurringFields';
 import { FilterPicker } from '../components/FilterPicker';
 import { formatMoney, impliedRateLabel } from '../utils/money';
 import { useAuth } from '../context/useAuth';
 import { useRates } from '../context/useRates';
 import { BALANCE_PERCENT, BALANCE_PERCENT_LABEL, balanceOn, percentToMicros, shareOfBalance } from '../utils/balanceShare';
 import { convertAmount, displayCurrencyOptions } from '../utils/currency';
-import { MONTH_DAYS, MONTH_NAMES, WEEKDAYS, anchorInPeriod, daysInMonthNoLeap, periodStart, repeatDayFrom, type RepeatDay } from '../utils/recurrence';
+import { addRecurringEntry, draftInterval, newRecurringDraft, type RecurringDraft } from '../utils/recurringDraft';
 import { asDateFormat, formatDate, isoDatePart, parseDate, todayIsoDate } from '../utils/dates';
 
 const transferNote = (description?: string) => {
@@ -94,15 +95,9 @@ export const PiggyBankView = () => {
     // Holds the date as typed, in the user's chosen format.
     const [txDate, setTxDate] = useState(() => formatDate(todayIsoDate(), dateFormat));
     const [addMode, setAddMode] = useState<'one-time' | 'recurring' | 'pending'>('one-time');
-    const [recFrequency, setRecFrequency] = useState<RecurrenceFrequency>('monthly');
+    const [recDraft, setRecDraft] = useState<RecurringDraft>(newRecurringDraft);
     // Currency a new recurring schedule is charged in; '' means this PiggyBank's currency.
     const [recCurrency, setRecCurrency] = useState('');
-    // The day a new schedule repeats on; null follows the transaction date.
-    const [recDay, setRecDay] = useState<RepeatDay | null>(null);
-    const [recFlexible, setRecFlexible] = useState(false);
-    const [recConfirm, setRecConfirm] = useState(false);
-    const [recInterval, setRecInterval] = useState('1');
-    const [recEndDate, setRecEndDate] = useState('');
     const [quickToolsRefresh, setQuickToolsRefresh] = useState(0);
     const [ruleActionMsg, setRuleActionMsg] = useState('');
     const [editingRuleStatus, setEditingRuleStatus] = useState<RecurrenceStatus>();
@@ -212,6 +207,8 @@ export const PiggyBankView = () => {
      * and finally uploads everything via the `transactionsApi`.
      */
     const usesPercent = asPercent && editingTxId === null;
+    const recurringForeign = !usesPercent && addMode === 'recurring' && editingTxId === null && type !== 'transfer'
+        && !!recCurrency && recCurrency !== bank?.currency;
 
     const handleAddTx = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -231,8 +228,8 @@ export const PiggyBankView = () => {
             showModal({ title: 'Check the date', message: `Enter a real date in the format ${dateFormat}.`, variant: 'warning', alertOnly: true, onConfirm: closeModal });
             return;
         }
-        const parsedRecEnd = addMode === 'recurring' && recEndDate.trim() ? parseDate(recEndDate, dateFormat) : null;
-        if (addMode === 'recurring' && recEndDate.trim() && !parsedRecEnd) {
+        const parsedRecEnd = addMode === 'recurring' && recDraft.end.trim() ? parseDate(recDraft.end, dateFormat) : null;
+        if (addMode === 'recurring' && recDraft.end.trim() && !parsedRecEnd) {
             showModal({ title: 'Check the end date', message: `Recurrence end date must use ${dateFormat}.`, variant: 'warning', alertOnly: true, onConfirm: closeModal });
             return;
         }
@@ -279,8 +276,8 @@ export const PiggyBankView = () => {
                         category: finalCategoryName || null,
                         description: desc || null,
                         date: `${isoDate}T00:00:00`,
-                        frequency: recFrequency,
-                        interval: Math.max(1, Number(recInterval) || 1),
+                        frequency: recDraft.frequency,
+                        interval: draftInterval(recDraft),
                         end_date: parsedRecEnd,
                     });
                     setQuickToolsRefresh(v => v + 1);
@@ -311,55 +308,14 @@ export const PiggyBankView = () => {
                     expected_date: isoDate,
                 });
                 setQuickToolsRefresh(v => v + 1);
+            } else if (addMode === 'recurring' && isoDate) {
+                await addRecurringEntry({
+                    bankId: parseInt(id), size, currency: recurringForeign ? recCurrency : undefined, type,
+                    category: finalCategoryName, description: desc, date: isoDate, end: parsedRecEnd, draft: recDraft,
+                });
+                setQuickToolsRefresh(v => v + 1);
             } else {
-                let finalDate = undefined;
-                if (isoDate) {
-                    finalDate = `${isoDate}T00:00:00`;
-                }
-                const crossCurrency = addMode === 'recurring' && !usesPercent && !!recCurrency && recCurrency !== bank?.currency;
-                const ruleStart = !isoDate ? null
-                    : recFlexible ? periodStart(isoDate, recFrequency)
-                    : anchorInPeriod(isoDate, recFrequency, recDay ?? repeatDayFrom(isoDate));
-                const ruleFlags = {
-                    requires_confirmation: crossCurrency || recFlexible || recConfirm,
-                    flexible_date: recFlexible,
-                };
-                if (crossCurrency && ruleStart) {
-                    // Each run (including this first one) waits in the Pending Cart for the charged amount.
-                    await recurringApi.create({
-                        piggy_bank_id: parseInt(id),
-                        amount: finalAmount,
-                        currency: recCurrency,
-                        type,
-                        category: finalCategoryName || null,
-                        description: desc || null,
-                        frequency: recFrequency,
-                        interval: Math.max(1, Number(recInterval) || 1),
-                        start_date: ruleStart,
-                        end_date: parsedRecEnd,
-                        ...ruleFlags,
-                    });
-                    setQuickToolsRefresh(v => v + 1);
-                } else {
-                    const created = await transactionsApi.create(parseInt(id), size, type, desc, finalCategoryName, finalDate);
-                    if (addMode === 'recurring' && ruleStart) {
-                        // This entry is the schedule's run for the current period.
-                        await recurringApi.create({
-                            piggy_bank_id: parseInt(id),
-                            ...size,
-                            type,
-                            category: finalCategoryName || null,
-                            description: desc || null,
-                            frequency: recFrequency,
-                            interval: Math.max(1, Number(recInterval) || 1),
-                            start_date: ruleStart,
-                            end_date: parsedRecEnd,
-                            initial_transaction_id: created.id,
-                            ...ruleFlags,
-                        });
-                        setQuickToolsRefresh(v => v + 1);
-                    }
-                }
+                await transactionsApi.create(parseInt(id), size, type, desc, finalCategoryName, `${isoDate}T00:00:00`);
             }
 
             setShowAdd(false);
@@ -374,13 +330,8 @@ export const PiggyBankView = () => {
             setType('expense');
             setTxDate(formatDate(todayIsoDate(), dateFormat));
             setAddMode('one-time');
-            setRecFrequency('monthly');
+            setRecDraft(newRecurringDraft());
             setRecCurrency('');
-            setRecDay(null);
-            setRecFlexible(false);
-            setRecConfirm(false);
-            setRecInterval('1');
-            setRecEndDate('');
             setRuleActionMsg('');
             setEditingTxId(null);
             await loadData({ silent: true });
@@ -393,13 +344,8 @@ export const PiggyBankView = () => {
     if (isLoading) return <div className="p-8 text-center text-muted animate-fade-in">Loading...</div>;
     if (!bank) return <div className="p-8 text-center text-danger animate-fade-in">PiggyBank not found.</div>;
 
-    const recurringForeign = !usesPercent && addMode === 'recurring' && editingTxId === null && type !== 'transfer'
-        && !!recCurrency && recCurrency !== bank.currency;
     const newRecurring = addMode === 'recurring' && editingTxId === null && type !== 'transfer';
     const recBaseIso = (txDate.trim() ? parseDate(txDate, dateFormat) : null) ?? todayIsoDate();
-    const recPick = recDay ?? repeatDayFrom(recBaseIso);
-    const setRecPick = (patch: Partial<RepeatDay>) => setRecDay({ ...recPick, ...patch });
-    const recConfirmForced = recurringForeign || recFlexible;
     const recurringEstimate = recurringForeign && Number(amount) > 0
         ? convertAmount(Number(amount), recCurrency, bank.currency, rates)
         : null;
@@ -679,7 +625,7 @@ export const PiggyBankView = () => {
                     <label className="block text-sm font-medium text-text-secondary mb-1">
                         {type === 'transfer'
                             ? `${editingTransaction?.amount && editingTransaction.amount > 0 ? 'Amount Received' : 'Amount Sent'} (${bank.currency})`
-                            : recurringForeign ? `Amount (${recCurrency})` : 'Amount'}
+                            : 'Amount'}
                     </label>
                     <div className={editingTxId === null ? `amount-with-unit${usesPercent ? ' is-percent' : ''}` : undefined}>
                         <input
@@ -697,10 +643,15 @@ export const PiggyBankView = () => {
                         {editingTxId === null && (
                             <ThemedSelect
                                 ariaLabel="Amount unit"
-                                value={usesPercent ? BALANCE_PERCENT : ''}
-                                onChange={value => setAsPercent(value === BALANCE_PERCENT)}
+                                value={usesPercent ? BALANCE_PERCENT : recurringForeign ? recCurrency : bank.currency}
+                                onChange={value => {
+                                    setAsPercent(value === BALANCE_PERCENT);
+                                    if (value !== BALANCE_PERCENT) setRecCurrency(value);
+                                }}
                                 options={[
-                                    { value: '', label: recurringForeign ? recCurrency : bank.currency },
+                                    { value: bank.currency, label: bank.currency },
+                                    // Only a schedule can be charged in another currency.
+                                    ...(newRecurring ? displayCurrencyOptions([]).filter(option => option.value !== bank.currency) : []),
                                     { value: BALANCE_PERCENT, label: BALANCE_PERCENT_LABEL },
                                 ]}
                             />
@@ -771,7 +722,7 @@ export const PiggyBankView = () => {
                     </div>
                 )}
 
-                <div className={type === 'transfer' ? "md:col-span-2" : ""}>
+                <div className="tx-form-wide">
                     <label className="block text-sm font-medium text-text-secondary mb-1">{type === 'transfer' ? 'Transfer Note' : 'Description'}</label>
                     <input
                         type="text"
@@ -808,156 +759,17 @@ export const PiggyBankView = () => {
             )}
 
             {addMode === 'recurring' && type !== 'transfer' && (
-                <div className="tx-extra-options">
-                    {editingTxId !== null && (
-                        <p className="text-sm text-text-secondary mb-3">
-                            Saves any edits above and starts a recurring schedule with this transaction as the first occurrence.
-                        </p>
-                    )}
-                    <div className="tx-recurring-schedule">
-                        {editingTxId === null && !usesPercent && (
-                            <div className="tx-recurring-field-currency">
-                                <label className="block font-medium text-text-secondary mb-1">Charged in</label>
-                                <ThemedSelect
-                                    ariaLabel="Recurring charge currency"
-                                    value={recCurrency || bank.currency}
-                                    onChange={setRecCurrency}
-                                    options={displayCurrencyOptions([bank.currency])}
-                                />
-                            </div>
-                        )}
-                        <div className="tx-recurring-field-cadence">
-                            <label className="block font-medium text-text-secondary mb-1">Repeat every</label>
-                            <div className="tx-recurring-cadence-pair">
-                                <div className="number-stepper">
-                                    <button
-                                        type="button"
-                                        className="number-stepper-btn"
-                                        aria-label="Decrease repeat interval"
-                                        onClick={() =>
-                                            setRecInterval(String(Math.max(1, (parseInt(recInterval, 10) || 1) - 1)))
-                                        }
-                                    >
-                                        −
-                                    </button>
-                                    <input
-                                        type="number"
-                                        min="1"
-                                        max="365"
-                                        aria-label="Repeat interval"
-                                        className="number-stepper-input"
-                                        value={recInterval}
-                                        onChange={(e) => setRecInterval(e.target.value)}
-                                    />
-                                    <button
-                                        type="button"
-                                        className="number-stepper-btn"
-                                        aria-label="Increase repeat interval"
-                                        onClick={() =>
-                                            setRecInterval(String(Math.min(365, (parseInt(recInterval, 10) || 1) + 1)))
-                                        }
-                                    >
-                                        +
-                                    </button>
-                                </div>
-                                <ThemedSelect
-                                    ariaLabel="Repeat unit"
-                                    value={recFrequency}
-                                    onChange={(v) => setRecFrequency(v as RecurrenceFrequency)}
-                                    options={(() => {
-                                        const singular = (parseInt(recInterval, 10) || 1) === 1;
-                                        return [
-                                            { value: 'daily', label: singular ? 'day' : 'days' },
-                                            { value: 'weekly', label: singular ? 'week' : 'weeks' },
-                                            { value: 'monthly', label: singular ? 'month' : 'months' },
-                                            { value: 'yearly', label: singular ? 'year' : 'years' },
-                                        ];
-                                    })()}
-                                />
-                            </div>
-                        </div>
-                        {newRecurring && !recFlexible && recFrequency === 'yearly' && (
-                            <div className="tx-recurring-field">
-                                <label className="block font-medium text-text-secondary mb-1">Month</label>
-                                <ThemedSelect
-                                    ariaLabel="Repeat month"
-                                    value={String(recPick.month)}
-                                    onChange={v => setRecPick({
-                                        month: Number(v),
-                                        monthDay: Math.min(recPick.monthDay, daysInMonthNoLeap(Number(v))),
-                                    })}
-                                    options={MONTH_NAMES.map((name, i) => ({ value: String(i + 1), label: name }))}
-                                />
-                            </div>
-                        )}
-                        {newRecurring && !recFlexible && recFrequency !== 'daily' && (
-                            <div className="tx-recurring-field">
-                                <label className="block font-medium text-text-secondary mb-1">
-                                    Repeats on
-                                </label>
-                                {recFrequency === 'weekly' ? (
-                                    <ThemedSelect
-                                        ariaLabel="Repeat weekday"
-                                        value={String(recPick.weekday)}
-                                        onChange={v => setRecPick({ weekday: Number(v) })}
-                                        options={WEEKDAYS.map((name, i) => ({ value: String(i), label: name }))}
-                                    />
-                                ) : (
-                                    <ThemedSelect
-                                        ariaLabel="Repeat day of month"
-                                        value={String(recPick.monthDay)}
-                                        onChange={v => setRecPick({ monthDay: Number(v) })}
-                                        options={(recFrequency === 'yearly'
-                                            ? MONTH_DAYS.concat([29, 30, 31]).filter(d => d <= daysInMonthNoLeap(recPick.month))
-                                            : MONTH_DAYS
-                                        ).map(d => ({ value: String(d), label: `Day ${d}` }))}
-                                    />
-                                )}
-                            </div>
-                        )}
-                        <div className="tx-recurring-field-date">
-                            <DateTextField
-                                id="tx-recurring-end"
-                                label="End Date (optional)"
-                                value={recEndDate}
-                                onChange={setRecEndDate}
-                                dateFormat={dateFormat}
-                            />
-                        </div>
-                    </div>
-                    {editingTxId === null && recurringForeign && (
-                        <p className="tx-recurring-note text-sm text-text-secondary" role="note">
-                            {recurringEstimate
-                                ? `≈ ${formatMoney(recurringEstimate.amount, bank.currency)} at today's rate (estimate). `
-                                : `No saved ${recCurrency} rate yet, so no ${bank.currency} estimate. `}
-                            Each run waits in the Pending Cart until you confirm the {bank.currency} amount your bank charged.
-                        </p>
-                    )}
-                    {newRecurring && (
-                        <div className="tx-recurring-flags">
-                            <label className="planning-activate-checkbox">
-                                <input
-                                    type="checkbox"
-                                    checked={recFlexible}
-                                    onChange={e => setRecFlexible(e.target.checked)}
-                                />
-                                <span>The real date varies (added to Pending on the first day of each period)</span>
-                            </label>
-                            <label className="planning-activate-checkbox">
-                                <input
-                                    type="checkbox"
-                                    checked={recConfirmForced || recConfirm}
-                                    disabled={recConfirmForced}
-                                    onChange={e => setRecConfirm(e.target.checked)}
-                                />
-                                <span>
-                                    Confirm each run in the Pending Cart first
-                                    {recConfirmForced && (recurringForeign ? ' (needed for another currency)' : ' (needed when the date varies)')}
-                                </span>
-                            </label>
-                        </div>
-                    )}
-                </div>
+                <RecurringFields idPrefix="transaction-recurring" draft={recDraft} onChange={setRecDraft}
+                    entryDate={txDate.trim() ? parseDate(txDate, dateFormat) : null} dateFormat={dateFormat}
+                    foreign={recurringForeign} fromEntry={editingTxId !== null} />
+            )}
+            {recurringForeign && (
+                <p className="text-sm text-text-secondary" role="note">
+                    {recurringEstimate
+                        ? `≈ ${formatMoney(recurringEstimate.amount, bank.currency)} at today's rate (estimate). `
+                        : `No saved ${recCurrency} rate yet, so no ${bank.currency} estimate. `}
+                    You enter the {bank.currency} amount your bank charged when you confirm each run.
+                </p>
             )}
 
             {editingTxId !== null && editingTransaction?.recurring_rule_id && addMode === 'one-time' && (
@@ -985,7 +797,7 @@ export const PiggyBankView = () => {
                 </div>
             )}
 
-            <div className="flex justify-end gap-3 mt-2">
+            <div className="add-transaction-actions">
                 <button
                     type="button"
                     onClick={() => {
@@ -1001,7 +813,8 @@ export const PiggyBankView = () => {
                         setType('expense');
                         setTxDate(formatDate(todayIsoDate(), dateFormat));
                         setAddMode('one-time');
-                        setRecEndDate('');
+                        setRecDraft(newRecurringDraft());
+                        setRecCurrency('');
                         setRuleActionMsg('');
                         setEditingTxId(null);
                     }}
@@ -1126,9 +939,8 @@ export const PiggyBankView = () => {
                                 setType('expense');
                                 setTxDate(formatDate(todayIsoDate(), dateFormat));
                                 setAddMode('one-time');
-                                setRecFrequency('monthly');
-                                setRecInterval('1');
-                                setRecEndDate('');
+                                setRecDraft(newRecurringDraft());
+                                setRecCurrency('');
                                 setRuleActionMsg('');
                                 setEditingTxId(null);
                             } else {
@@ -1393,9 +1205,8 @@ export const PiggyBankView = () => {
                                                             setDesc(tx.type === 'transfer' ? transferNote(tx.description) : tx.description || '');
                                                             setTxDate(formatDate(tx.date, dateFormat));
                                                             setAddMode('one-time');
-                                                            setRecFrequency('monthly');
-                                                            setRecInterval('1');
-                                                            setRecEndDate('');
+                                                            setRecDraft(newRecurringDraft());
+                                                            setRecCurrency('');
                                                             setRuleActionMsg('');
                                                             setIsCreatingCat(false);
                                                             setNewCatName('');

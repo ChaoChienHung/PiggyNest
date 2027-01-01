@@ -5,7 +5,7 @@ Unfinished work. Completed work awaiting review is in [REVIEW.md](REVIEW.md). En
 ## Task rules
 
 - Write one task per checkbox with a clear outcome and acceptance criteria.
-- Give each task the next free `T-001` id, shared with `REVIEW.md` and kept when the task moves there; never reuse one. The last id used is T-067.
+- Give each task the next free `T-001` id, shared with `REVIEW.md` and kept when the task moves there; never reuse one. The last id used is T-068.
 - Record scope and dependencies only when they affect implementation.
 - Keep long-term ideas here until they are accepted, rejected, or completed. Completed work awaiting human review belongs in [REVIEW.md](REVIEW.md); the current stopping point belongs in the private vault's `HANDOFF.md` when one is mounted, otherwise in [HANDOFF.md](HANDOFF.md).
 - Completed engineering backlog upgrades (Alembic migrations, configuration/legacy cleanup, frontend route-based code splitting, and bytecode cleanup) are recorded in [engineering optimizations](docs/tech/engineering-optimizations.md).

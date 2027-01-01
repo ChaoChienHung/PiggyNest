@@ -80,3 +80,12 @@ export const nextRunOn = (
     }
     return run;
 };
+
+/** The run `interval` periods after `iso`, moved to the month's last day when it is shorter; mirrors the backend. */
+export const runAfter = (iso: string, frequency: RecurrenceFrequency, interval: number): string => {
+    if (frequency === 'daily' || frequency === 'weekly') return addPeriods(iso, frequency, interval);
+    const [, , d] = parts(iso);
+    const month = addPeriods(`${iso.slice(0, 7)}-01`, frequency, interval);
+    const [y, m] = parts(month);
+    return `${month.slice(0, 7)}-${pad(Math.min(d, new Date(Date.UTC(y, m, 0)).getUTCDate()))}`;
+};

@@ -30,7 +30,7 @@ Excel import assigns new local numeric IDs. It does not merge two independently 
 
 Look in [`frontend/`](../../frontend/) for backup controls, [`backend/`](../../backend/) for validation and import logic, and `data/` for the local database and review reports. The `data/` directory is ignored by Git.
 
-**Add Transaction** on the Dashboard adds a one-time or pending entry, or a PiggyBank transfer, to a PiggyBank chosen in the dialog, which starts on the one used last in that browser. Recurring schedules and percentage amounts stay on the PiggyBank page and Ledger Queue.
+**Add Transaction** on the Dashboard adds a one-time, recurring, or pending entry, or a PiggyBank transfer, to a PiggyBank chosen in the dialog, which starts on the one used last in that browser. A recurring entry also starts its schedule. Percentage amounts are entered on the PiggyBank's own page.
 
 Settings → Categories renames and deletes categories everywhere they are used ([rules](architecture-spec.md#renaming-and-deleting-categories)).
 

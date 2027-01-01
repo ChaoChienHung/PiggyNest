@@ -1366,6 +1366,10 @@ table tr:last-child td:last-child {
   width: 100%;
 }
 
+.transaction-form .themed-select.transaction-compact-select {
+  width: 100%;
+}
+
 .transaction-form label {
   display: block;
 }
@@ -4859,103 +4863,54 @@ table tr:last-child td:last-child {
   padding-inline: 0.75rem;
 }
 
-.tx-recurring-schedule {
-  display: flex;
-  flex-wrap: wrap;
+.recurring-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14.5rem), 1fr));
   gap: 0.85rem 1rem;
   align-items: end;
 }
 
-.tx-recurring-schedule label,
-.tx-recurring-schedule .date-text-field > label {
+.recurring-fields-grid label {
+  display: block;
+  margin-bottom: 0.25rem;
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--text-secondary);
 }
 
-.tx-recurring-field-currency {
-  flex: 0 1 8.5rem;
-  min-width: 7.5rem;
+.recurring-fields-grid .date-text-field > label {
+  margin-bottom: 0;
 }
 
-.tx-recurring-field {
-  flex: 0 1 10.5rem;
-  min-width: 9rem;
-}
-
-.tx-recurring-field-cadence {
-  flex: 0 1 17rem;
-  min-width: 15rem;
-}
-
-.tx-recurring-cadence-pair {
+.recurring-fields-pair {
   display: grid;
-  grid-template-columns: minmax(0, 8rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.5rem;
-  align-items: stretch;
 }
 
-.tx-recurring-cadence-pair .number-stepper-btn {
-  width: 2.35rem;
+.recurring-fields-pair .number-stepper-btn {
+  width: 1.9rem;
 }
 
-.tx-recurring-field-date {
-  flex: 0 1 13.5rem;
-  min-width: 12rem;
+.recurring-fields-pair .themed-select {
+  gap: 0.35rem;
+  padding-inline: 0.65rem;
 }
 
-.tx-recurring-note {
-  margin-top: 0.75rem;
+/* The longest month name needs more room than a day. */
+.recurring-fields-pair.is-month-day {
+  grid-template-columns: minmax(0, 4fr) minmax(0, 3fr);
 }
 
-.tx-recurring-flags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.75rem;
-  margin-top: 0.9rem;
-}
-
-.tx-recurring-flags input:disabled + span {
-  color: var(--text-secondary);
-}
-
-@media (max-width: 640px) {
-  .tx-recurring-schedule {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .tx-recurring-field,
-  .tx-recurring-field-currency,
-  .tx-recurring-field-cadence,
-  .tx-recurring-field-date {
-    min-width: 0;
-  }
-  .tx-recurring-field-cadence {
-    order: -1;
-    grid-column: 1 / -1;
-  }
-  .tx-recurring-field-date {
-    grid-column: 1 / -1;
-  }
-  .tx-recurring-flags {
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-}
-
-.tx-recurring-flags label.planning-activate-checkbox {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
+.recurring-fields-summary {
+  margin-top: 0.85rem;
   font-size: 0.9rem;
-  margin: 0;
+  color: var(--text-primary);
 }
 
-.tx-recurring-flags input[type="checkbox"] {
-  flex-shrink: 0;
-  width: 1.05rem;
-  height: 1.05rem;
-  accent-color: var(--accent-primary);
+/* The last text field of an add form fills its row. */
+.tx-form-wide {
+  grid-column: 1 / -1;
 }
 
 /* Ledger Queue > Recurring */

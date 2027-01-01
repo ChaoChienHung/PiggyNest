@@ -8,6 +8,16 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
 
 ## Awaiting review
 
+- [ ] T-068 Recurring in the Dashboard's Add Transaction, and a clearer schedule block
+  - **Context:** The Dashboard dialog had no Recurring, and the PiggyBank form asked for the currency twice, cut off names on phones, and did not say what would happen.
+  - **Acceptance:** Both add forms start the same schedules, and say when the next run is and what it does before saving.
+  - **Deliverables:**
+    - [x] One shared block: repeat, day, what happens when due, end date, and a sentence with the next run.
+    - [x] One currency choice, beside the amount.
+    - [x] A schedule that cannot be created no longer leaves its entry behind.
+  - **Evidence:** 204 backend tests, frontend node tests, lint, and build; browser checks on a throwaway database on desktop and at 375px.
+  - **Review focus:** The Dashboard dialog offers money amounts only; a percentage of the balance is on the PiggyBank page.
+
 - [ ] T-067 Clear all notifications
   - **Context:** Notifications could only be deleted one by one.
   - **Acceptance:** One button, after a confirmation, deletes every notification shown; transactions and Pending are untouched.

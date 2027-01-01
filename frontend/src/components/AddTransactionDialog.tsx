@@ -8,8 +8,11 @@ import { transactionsApi } from '../api/transactions';
 import { useAuth } from '../context/useAuth';
 import type { Category, PiggyBank } from '../types';
 import { asDateFormat, formatDate, parseDate, todayIsoDate } from '../utils/dates';
+import { displayCurrencyOptions } from '../utils/currency';
 import { formatMoney } from '../utils/money';
+import { addRecurringEntry, newRecurringDraft } from '../utils/recurringDraft';
 import { DateTextField } from './DateTextField';
+import { RecurringFields } from './RecurringFields';
 import { ThemedSelect } from './ThemedSelect';
 import { useDialogKeys } from './useDialogKeys';
 
@@ -21,6 +24,8 @@ interface AddTransactionDialogProps {
 }
 
 const NEW_CATEGORY = 'NEW';
+const MODES = [['one-time', 'One-time'], ['recurring', 'Recurring'], ['pending', 'Pending']] as const;
+type Mode = typeof MODES[number][0];
 const lastBankKey = (userId?: number) => `piggynest:last-bank:${userId ?? ''}`;
 
 /** The PiggyBank used last in this browser, if it still exists; otherwise the first one. */
@@ -30,12 +35,15 @@ const initialBankId = (banks: PiggyBank[], userId?: number) => {
     return String((banks.find(bank => String(bank.id) === saved) ?? banks[0])?.id ?? '');
 };
 
-/** Adds one entry to any PiggyBank without opening its page. Recurring schedules are made elsewhere. */
+/** Adds one entry to any PiggyBank without opening its page. A recurring entry also starts its schedule. */
 export const AddTransactionDialog = ({ banks, onClose, onSaved }: AddTransactionDialogProps) => {
     const { user } = useAuth();
     const dateFormat = asDateFormat(user?.date_format);
     const panelRef = useRef<HTMLDivElement>(null);
-    const [pending, setPending] = useState(false);
+    const [mode, setMode] = useState<Mode>('one-time');
+    const [schedule, setSchedule] = useState(newRecurringDraft);
+    // Currency a schedule is charged in; '' means the PiggyBank's.
+    const [chargeCurrency, setChargeCurrency] = useState('');
     const [bankId, setBankId] = useState(() => initialBankId(banks, user?.id));
     const [type, setType] = useState('expense');
     const [amount, setAmount] = useState('');
@@ -69,6 +77,9 @@ export const AddTransactionDialog = ({ banks, onClose, onSaved }: AddTransaction
     }, []);
 
     const bank = banks.find(item => String(item.id) === bankId);
+    const pending = mode === 'pending';
+    const recurring = mode === 'recurring';
+    const foreign = recurring && !!chargeCurrency && chargeCurrency !== bank?.currency;
     const isTransfer = type === 'transfer';
     const target = isTransfer ? banks.find(item => String(item.id) === targetId && item !== bank) : undefined;
     const crossCurrency = !!bank && !!target && target.currency !== bank.currency;
@@ -97,6 +108,11 @@ export const AddTransactionDialog = ({ banks, onClose, onSaved }: AddTransaction
             setError('Choose the PiggyBank to transfer to.');
             return;
         }
+        const end = recurring && schedule.end.trim() ? parseDate(schedule.end, dateFormat) : null;
+        if (recurring && schedule.end.trim() && !end) {
+            setError(`Enter a real end date in the format ${dateFormat}, or leave it blank.`);
+            return;
+        }
         setBusy(true);
         setError('');
         try {
@@ -115,6 +131,14 @@ export const AddTransactionDialog = ({ banks, onClose, onSaved }: AddTransaction
                         category: categoryName || null, description: description || null, expected_date: day,
                     });
                     message = `Added ${formatMoney(signed, bank.currency, true)} to Pending for ${bank.name}.`;
+                } else if (recurring) {
+                    await addRecurringEntry({
+                        bankId: bank.id, size: { amount: signed }, currency: foreign ? chargeCurrency : undefined, type,
+                        category: categoryName, description, date: day!, end, draft: schedule,
+                    });
+                    message = foreign
+                        ? `Started a schedule of ${formatMoney(signed, chargeCurrency, true)} for ${bank.name}.`
+                        : `Added ${formatMoney(signed, bank.currency, true)} to ${bank.name} and started its schedule.`;
                 } else {
                     await transactionsApi.create(bank.id, { amount: signed }, type, description, categoryName, `${day}T00:00:00`);
                     message = `Added ${formatMoney(signed, bank.currency, true)} to ${bank.name}.`;
@@ -128,10 +152,10 @@ export const AddTransactionDialog = ({ banks, onClose, onSaved }: AddTransaction
         }
     };
 
-    const switchMode = (toPending: boolean) => {
-        setPending(toPending);
-        if (toPending && isTransfer) setType('expense');
-        if (toPending) setDateText('');
+    const switchMode = (next: Mode) => {
+        setMode(next);
+        if (next !== 'one-time' && isTransfer) setType('expense');
+        if (next === 'pending') setDateText('');
         else if (!dateText.trim()) setDateText(formatDate(todayIsoDate(), dateFormat));
     };
 
@@ -150,10 +174,10 @@ export const AddTransactionDialog = ({ banks, onClose, onSaved }: AddTransaction
                 </div>
                 <form className="utility-modal-body transaction-form" onSubmit={save}>
                     <div className="tx-mode-tabs" role="tablist" aria-label="Transaction entry mode">
-                        {[false, true].map(value => (
-                            <button key={String(value)} type="button" role="tab" aria-selected={pending === value}
-                                className={`tx-mode-tab${pending === value ? ' is-active' : ''}`} onClick={() => switchMode(value)}>
-                                {value ? 'Pending' : 'One-time'}
+                        {MODES.map(([value, label]) => (
+                            <button key={value} type="button" role="tab" aria-selected={mode === value}
+                                className={`tx-mode-tab${mode === value ? ' is-active' : ''}`} onClick={() => switchMode(value)}>
+                                {label}
                             </button>
                         ))}
                     </div>
@@ -169,7 +193,7 @@ export const AddTransactionDialog = ({ banks, onClose, onSaved }: AddTransaction
                                 { value: 'income', label: 'Income' },
                                 { value: 'transfer_out', label: 'Bank Transfer Out' },
                                 { value: 'transfer_in', label: 'Bank Transfer In' },
-                                ...(!pending && banks.length > 1 ? [{ value: 'transfer', label: 'PiggyBank Transfer' }] : []),
+                                ...(mode === 'one-time' && banks.length > 1 ? [{ value: 'transfer', label: 'PiggyBank Transfer' }] : []),
                             ]} />
                         </div>
                         {isTransfer && (
@@ -180,9 +204,15 @@ export const AddTransactionDialog = ({ banks, onClose, onSaved }: AddTransaction
                             </div>
                         )}
                         <div>
-                            <label htmlFor="add-transaction-amount" className={labelClass}>{isTransfer ? 'Amount Sent' : 'Amount'} ({bank?.currency})</label>
-                            <input id="add-transaction-amount" type="number" inputMode="decimal" min="0.01" step="0.01" required className="input-field"
-                                placeholder="0.00" value={amount} onChange={event => setAmount(event.target.value)} />
+                            <label htmlFor="add-transaction-amount" className={labelClass}>{isTransfer ? 'Amount Sent' : 'Amount'}{!recurring && ` (${bank?.currency})`}</label>
+                            <div className={recurring ? 'amount-with-unit' : undefined}>
+                                <input id="add-transaction-amount" type="number" inputMode="decimal" min="0.01" step="0.01" required className="input-field"
+                                    placeholder="0.00" value={amount} onChange={event => setAmount(event.target.value)} />
+                                {recurring && bank && (
+                                    <ThemedSelect ariaLabel="Currency charged" value={foreign ? chargeCurrency : bank.currency} onChange={setChargeCurrency}
+                                        options={displayCurrencyOptions([bank.currency])} />
+                                )}
+                            </div>
                         </div>
                         {crossCurrency && (
                             <div>
@@ -211,12 +241,16 @@ export const AddTransactionDialog = ({ banks, onClose, onSaved }: AddTransaction
                         )}
                         <DateTextField id="add-transaction-date" label={pending ? 'Expected Date (optional)' : `Date (${dateFormat})`}
                             value={dateText} onChange={setDateText} dateFormat={dateFormat} required={!pending} />
-                        <div>
+                        <div className="tx-form-wide">
                             <label htmlFor="add-transaction-description" className={labelClass}>{isTransfer ? 'Transfer Note' : 'Description'}</label>
                             <input id="add-transaction-description" type="text" maxLength={255} className="input-field" placeholder="Optional notes"
                                 value={description} onChange={event => setDescription(event.target.value)} />
                         </div>
                     </div>
+                    {recurring && (
+                        <RecurringFields idPrefix="add-transaction-recurring" draft={schedule} onChange={setSchedule}
+                            entryDate={dateText.trim() ? parseDate(dateText, dateFormat) : null} dateFormat={dateFormat} foreign={foreign} />
+                    )}
                     {pending && <p className="text-sm text-text-secondary">It waits in the Pending Cart and does not change the balance until you confirm it.</p>}
                     {error && <p className="utility-error" role="alert">{error}</p>}
                     <div className="add-transaction-actions">

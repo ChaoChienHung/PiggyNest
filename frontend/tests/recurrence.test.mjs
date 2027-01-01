@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { anchorInPeriod, daysInMonthNoLeap, nextRunOn, periodStart, repeatDayFrom } from '../src/utils/recurrence.ts';
+import { anchorInPeriod, daysInMonthNoLeap, nextRunOn, periodStart, repeatDayFrom, runAfter } from '../src/utils/recurrence.ts';
 
 assert.deepEqual(repeatDayFrom('2026-12-19'), { monthDay: 19, weekday: 5, month: 12 }); // a Saturday
 assert.equal(repeatDayFrom('2026-01-31').monthDay, 28);
@@ -37,3 +37,11 @@ assert.equal(run({ currentRun: '2027-06-08', flexible: true }), '2027-06-01');
 // Still due this month: staged now instead of skipped.
 assert.equal(run({ currentRun: '2026-12-28', flexible: true }), '2026-12-01');
 console.log('Recurrence day checks passed');
+
+// The run after a first one, clamped to shorter months like the backend.
+assert.equal(runAfter('2027-01-05', 'monthly', 1), '2027-02-05');
+assert.equal(runAfter('2027-01-31', 'monthly', 1), '2027-02-28');
+assert.equal(runAfter('2026-11-30', 'monthly', 3), '2027-02-28');
+assert.equal(runAfter('2028-02-29', 'yearly', 1), '2029-02-28');
+assert.equal(runAfter('2026-12-28', 'weekly', 2), '2027-01-11');
+assert.equal(runAfter('2026-12-31', 'daily', 1), '2027-01-01');
