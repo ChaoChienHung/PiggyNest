@@ -8,6 +8,7 @@ import { getApiError } from '../api/client';
 import type { User as UserProfile } from '../types';
 import { DATE_FORMATS, asDateFormat, formatDate, todayIsoDate } from '../utils/dates';
 import { ThemedSelect } from '../components/ThemedSelect';
+import { CategoryTotals } from '../components/CategoryTotals';
 import { piggybanksApi } from '../api/piggybanks';
 import { useRates } from '../context/useRates';
 import { displayCurrencyOptions } from '../utils/currency';
@@ -313,6 +314,8 @@ export const Settings = () => {
                     })}
                 </div>
             </div>
+
+            <CategoryTotals />
 
             <div className="glass-panel p-8 mb-8">
                 <h2 className="text-xl font-semibold mb-2">Backup your Piggy Banks</h2>

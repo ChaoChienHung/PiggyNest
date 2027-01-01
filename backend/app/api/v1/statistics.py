@@ -38,6 +38,8 @@ def get_statistics(
     stats_map = {}
 
     for tx in transactions:
+        if not tx.counts_in_totals:
+            continue
         currency = pb_map[tx.piggy_bank_id]
         
         if timeframe == "monthly":

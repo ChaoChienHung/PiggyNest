@@ -171,7 +171,7 @@ export const PeriodTransactionsModal = ({
                                                         {tx.category || 'Uncategorized'}
                                                     </span>
                                                     <span className="text-xs text-muted">
-                                                        {typeLabel(tx.type)} · #{tx.id}
+                                                        {typeLabel(tx.type)} · #{tx.id}{tx.counts_in_totals === false && ' · Not in income or spending'}
                                                     </span>
                                                 </div>
                                                 <p className="font-semibold text-text-primary mt-1">

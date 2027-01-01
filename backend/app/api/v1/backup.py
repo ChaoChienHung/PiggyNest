@@ -36,7 +36,9 @@ TX_HEADERS = (
 # Before cross-currency entries (revision 0008) the sheet had no original_* columns.
 PRE_FX_TX_HEADERS = TX_HEADERS[:8]
 OLD_TX_HEADERS = ("transaction_id", "bank_id", "amount", "type", "category", "description", "date", "transfer_group_id")
-CATEGORY_HEADERS = ("name",)
+CATEGORY_HEADERS = ("name", "counts_in_totals")
+# Before revision 0018 every category counted as income and spending.
+ALL_COUNTED_CATEGORY_HEADERS = CATEGORY_HEADERS[:1]
 PLAN_HEADERS = ("plan_id", "name", "period", "start_date", "income_mode", "manual_income", "is_active",
                 "income_categories_json")
 # Before revision 0014 plans always counted all income.
@@ -147,7 +149,9 @@ def export_account(
     category_sheet = workbook.create_sheet("Categories")
     category_sheet.append(CATEGORY_HEADERS)
     for category in categories:
-        _text_cell(category_sheet, category_sheet.max_row + 1, 1, category.name)
+        row = category_sheet.max_row + 1
+        _text_cell(category_sheet, row, 1, category.name)
+        category_sheet.cell(row, 2, category.counts_in_totals)
 
     goal_sheet = workbook.create_sheet("Goals")
     goal_sheet.append(GOAL_HEADERS)
@@ -697,16 +701,21 @@ def _parse(workbook):
         same_currency = banks[pair[0][0]][1] == banks[pair[1][0]][1]
         if same_currency and sum(to_minor_units(item[1]) for item in pair) != 0:
             _fail(f"Transfer group {group} must have equal amounts in the same currency")
-    categories = set()
+    categories = {}
     seen_names = set()
     if "Categories" in workbook:
-        for row, values in _rows(workbook, "Categories", CATEGORY_HEADERS):
+        category_headers = _known_headers(workbook, "Categories", CATEGORY_HEADERS, ALL_COUNTED_CATEGORY_HEADERS)
+        for row, values in _rows(workbook, "Categories", category_headers):
             name = _string(values[0], f"Categories row {row} name", 100, True)
             if name in seen_names:
                 _fail(f"Duplicate category in row {row}")
             seen_names.add(name)
+            counts = True if len(values) < 2 or values[1] is None else values[1]
+            if not isinstance(counts, bool):
+                _fail(f"Invalid counts_in_totals in Categories row {row}")
             # Old spellings such as Other/Others collapse into one category.
-            categories.add(canonical_category(name))
+            canonical = canonical_category(name)
+            categories[canonical] = categories.get(canonical, True) and counts
 
     goals = _parse_goals(workbook, banks)
     plans = _parse_plans(workbook, banks, goals)
@@ -763,9 +772,9 @@ async def import_account(
                 original_currency=original_currency,
             ))
         existing_categories = {category.name for category in db.query(Category).filter(Category.user_id == current_user.id)}
-        new_categories = categories - existing_categories
+        new_categories = categories.keys() - existing_categories
         for name in new_categories:
-            db.add(Category(user_id=current_user.id, name=name))
+            db.add(Category(user_id=current_user.id, name=name, counts_in_totals=categories[name]))
 
         goal_ids = {}
         for old_id, data in goals.items():

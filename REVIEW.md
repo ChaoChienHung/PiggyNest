@@ -8,6 +8,15 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
 
 ## Awaiting review
 
+- [ ] T-061 Choose which categories count as income and spending
+  - **Context:** Money that only passes through, such as loans or money held for someone, inflated income and spending.
+  - **Acceptance:** The user can leave any category out of income and spending in Settings; balances keep every transaction; no category name is assumed.
+  - **Deliverables:**
+    - [x] Setting — Settings → Income and spending, and option 4 in the CLI's category menu. Stored per category (`0018`), on by default, kept in Excel backups.
+    - [x] One rule for every total — charts, Reports, recurring totals, plans, CLI reports, and `/statistics` read `counts_in_totals` from the transaction.
+  - **Evidence:** 190 backend tests, frontend node tests, lint, and build; browser checks on a throwaway database at 1024px and 375px.
+  - **Review focus:** Whether Settings is easy to find, and that renaming a category makes its older entries count again.
+
 - [ ] T-012 Limits in plans, and goals linked to the enabled plan
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.

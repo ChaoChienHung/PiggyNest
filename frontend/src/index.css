@@ -806,6 +806,29 @@ table tr:last-child td:last-child {
   max-width: 14rem;
 }
 
+.settings-category-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  gap: 0.25rem 1.5rem;
+}
+
+.settings-category-option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  min-height: 2.5rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.settings-category-option input {
+  flex-shrink: 0;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--accent-primary);
+}
+
 .settings-rates {
   display: grid;
   gap: 0.75rem;

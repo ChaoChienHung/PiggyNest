@@ -35,7 +35,7 @@ A fixed amount requires `income_mode = manual`; its share is the amount converte
 - Cycle `n` starts `n` periods after `start_date`: daily +n days, weekly +7n days, monthly and yearly keep the start's day of month, clamped to shorter months and always measured from the original start (a plan starting Jan 31 has cycles Feb 28, Mar 31, …).
 - Plan cycles give the income base; each item runs its own cycles from the same start date. A percentage item's budget for one of its cycles is its share of the income base of the plan cycle that cycle starts in, converted to the item's period.
 - The report counts through a report date: the selected plan cycle's last day, or today if earlier. Each item shows its own cycle containing that date.
-- Entries before `start_date` are ignored. PiggyBank internal transfers are excluded from income and spending, as everywhere else.
+- Entries before `start_date` are ignored. PiggyBank internal transfers and [categories left out of totals](architecture-spec.md#categories-left-out-of-totals) are excluded from income and spending, as everywhere else.
 
 ## Income
 

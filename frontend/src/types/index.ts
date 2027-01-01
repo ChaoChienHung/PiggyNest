@@ -22,6 +22,8 @@ export interface Category {
   id: number;
   user_id: number;
   name: string;
+  /** False leaves its transactions out of income and spending; balances always include them. */
+  counts_in_totals: boolean;
   created_at?: string;
 }
 
@@ -35,6 +37,8 @@ export interface Transaction {
   description?: string;
   date: string;
   recurring_rule_id?: number | null;
+  /** False when the entry's category is left out of income and spending. */
+  counts_in_totals?: boolean;
   /** Cross-currency entries only: the foreign amount charged; `amount` is the confirmed PiggyBank-currency amount. */
   original_amount?: number | null;
   original_currency?: string | null;

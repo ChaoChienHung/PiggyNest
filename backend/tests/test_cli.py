@@ -755,3 +755,19 @@ def test_cli_accepts_a_percentage_of_the_balance(monkeypatch):
         {"balance_percent": -2.5, "type": "expense", "description": ""},
         {"amount": -2.5, "type": "expense", "description": ""},
     ]
+
+
+def test_cli_switches_a_category_out_of_reports(monkeypatch, client, capsys):
+    cli = make_inprocess_cli(monkeypatch, client)
+    login_cli(monkeypatch, cli)
+    pb_id = cli.api_post("/piggy-banks", json_data={"name": "Held_Money", "currency": "NTD"})["id"]
+    category = cli.api_post("/categories", json_data={"name": "Held"})
+    for amount, name in ((500, "Held"), (20, "Salary")):
+        cli.api_post(f"/piggy-banks/{pb_id}/transactions", json_data={
+            "amount": amount, "type": "income", "category": name, "date": "2026-11-19T00:00:00"})
+    answers = iter(["4", str(category["id"])])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.manage_categories()
+    assert "'Held' is now left out of income and spending" in capsys.readouterr().out
+    rows = cli.api_get(f"/piggy-banks/{pb_id}/transactions")
+    assert {tx["category"]: cli._counts_in_totals(tx) for tx in rows} == {"Held": False, "Salary": True}

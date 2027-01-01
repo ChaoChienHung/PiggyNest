@@ -557,13 +557,15 @@ def manage_categories():
     cats = api_get("/categories")
     if isinstance(cats, list) and cats:
         for cat in cats:
-            print(f"ID [{cat['id']}] | {cat['name']}")
+            note = "" if cat.get("counts_in_totals", True) else " | not in income or spending"
+            print(f"ID [{cat['id']}] | {cat['name']}{note}")
     else:
         print("(No categories yet)")
 
     print("\n(1) Add category")
     print("(2) Rename category")
     print("(3) Delete category")
+    print("(4) Count or leave out of income and spending")
     print("(b) Back")
     choice = input("> ").strip().lower()
 
@@ -599,6 +601,22 @@ def manage_categories():
         res = api_delete(f"/categories/{cat_id}")
         if isinstance(res, dict) and res.get("success"):
             print("✅ Category deleted.")
+        else:
+            print("❌ Failed:", res)
+    elif choice == "4":
+        try:
+            cat_id = int(input("Category ID to switch: "))
+        except ValueError:
+            print("Input Error: Enter a valid numeric ID.")
+            return
+        current = next((c for c in (cats if isinstance(cats, list) else []) if c.get("id") == cat_id), None)
+        if current is None:
+            print("Category not found.")
+            return
+        res = api_put(f"/categories/{cat_id}", json_data={"counts_in_totals": not current["counts_in_totals"]})
+        if isinstance(res, dict) and "id" in res:
+            state = "now counts as" if res["counts_in_totals"] else "is now left out of"
+            print(f"✅ '{res['name']}' {state} income and spending. Balances are unchanged.")
         else:
             print("❌ Failed:", res)
 
@@ -953,6 +971,11 @@ def _period_keys_between(start_day, end_day, period):
     return keys
 
 
+def _counts_in_totals(tx):
+    """PiggyBank transfers and categories the user turned off are not income or spending."""
+    return tx.get("type") != "transfer" and tx.get("counts_in_totals", True)
+
+
 def _tx_period_key(day_str, period):
     if period == "daily":
         return day_str[:10]
@@ -1027,8 +1050,8 @@ def view_reports():
 
     buckets = {k: {"income": 0.0, "spending": 0.0, "count": 0} for k in period_keys}
     for _, tx, val in converted_rows:
-        if tx.get("type") == "transfer":
-            continue  # Exclude PiggyBank transfers from income and spending totals
+        if not _counts_in_totals(tx):
+            continue
         k = _tx_period_key(tx["date"][:10], period)
         if k not in buckets:
             continue
@@ -1146,12 +1169,12 @@ def export_charts(output_dir=None):
         plt.close(fig)
         saved_paths.append(out_path)
 
-    # 2. Monthly income vs spending (excludes PiggyBank transfers)
+    # 2. Monthly income vs spending (excludes PiggyBank transfers and categories that do not count)
     if "cashflow" in want:
         monthly_inc = defaultdict(float)
         monthly_spd = defaultdict(float)
         for _, tx, val in converted_rows:
-            if tx.get("type") == "transfer":
+            if not _counts_in_totals(tx):
                 continue
             ym = tx["date"][:7]
             if val > 0:
@@ -1181,11 +1204,11 @@ def export_charts(output_dir=None):
             plt.close(fig)
             saved_paths.append(out_path)
 
-    # 3. Expense category breakdown (excludes PiggyBank transfers)
+    # 3. Expense category breakdown (excludes PiggyBank transfers and categories that do not count)
     if "categories" in want:
         by_cat = defaultdict(float)
         for _, tx, val in converted_rows:
-            if tx.get("type") == "transfer" or val >= 0:
+            if not _counts_in_totals(tx) or val >= 0:
                 continue
             by_cat[tx.get("category") or "Uncategorized"] += abs(val)
         if by_cat:

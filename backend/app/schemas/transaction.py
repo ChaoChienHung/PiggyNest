@@ -69,6 +69,8 @@ class TransactionRead(BaseModel):
     # confirmed PiggyBank-currency amount; the implied rate is amount / original_amount.
     original_amount: Optional[float] = None
     original_currency: Optional[str] = None
+    # False when the entry's category is left out of income and spending; balances still include it.
+    counts_in_totals: bool = True
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -1,12 +1,14 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, exists
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 from sqlalchemy.sql import func
 
 from app.core.money import from_minor_units, to_minor_units
 from app.db.base import Base
+from app.models.category import Category
+from app.models.piggy_bank import PiggyBank
 
 
 class Transaction(Base):
@@ -66,3 +68,17 @@ class Transaction(Base):
     def transaction_id(self) -> str:
         """One logical ID for both transfer legs; a unique ID for other entries."""
         return self.transfer_group_id or f"entry:{self.id}"
+
+
+# Read-only: false when the owner turned this entry's category off for income and spending.
+# Computed in one place so every client and report follows the same rule.
+Transaction.counts_in_totals = column_property(
+    ~exists()
+    .where(
+        PiggyBank.id == Transaction.piggy_bank_id,
+        Category.user_id == PiggyBank.user_id,
+        func.lower(Category.name) == func.lower(Transaction.category),
+        Category.counts_in_totals.is_(False),
+    )
+    .correlate_except(Category, PiggyBank)
+)

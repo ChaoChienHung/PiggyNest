@@ -89,3 +89,14 @@ assert.deepEqual([plain.originalNet, plain.originalCurrency], [null, null]);
 assert.equal(impliedRateLabel(-41.5, -1000, 'SGD', 'NTD'), '1 SGD = 24.0964 NTD');
 assert.equal(impliedRateLabel(30, 1000, 'NTD', 'JPY'), '1 NTD = 33.3333 JPY');
 console.log('Ledger conversion and transfer, recurring-scope checks passed');
+
+// A category left out of totals changes the balance and net, but not income, spending, or categories.
+const heldEntry = (id, amount, counts) => ({ bank: sgd, transaction: {
+    id, amount, type: amount > 0 ? 'transfer_in' : 'transfer_out', date: '2027-04-01T09:00:00',
+    category: counts ? 'Food' : 'Held', piggy_bank_id: 2, counts_in_totals: counts, recurring_rule_id: 9,
+} });
+const heldLedger = convertLedger([heldEntry(20, 100, false), heldEntry(21, -30, false), heldEntry(22, -5, true)], 'SGD', rates).converted;
+const [heldRow] = summarizePeriods(heldLedger, 'month', null, null).periods;
+assert.deepEqual([heldRow.income, heldRow.expense, heldRow.net, heldRow.balance], [0, 5, 65, 65]);
+assert.deepEqual(heldRow.categoryExpenses, { Food: 5 });
+assert.equal(summarizeRecurringRules(heldLedger, null, null)[0].count, 1);

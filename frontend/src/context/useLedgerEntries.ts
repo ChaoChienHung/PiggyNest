@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CATEGORY_TOTALS_CHANGED } from '../api/categories';
 import { piggybanksApi } from '../api/piggybanks';
 import { transactionsApi } from '../api/transactions';
 import type { PiggyBank, Transaction } from '../types';
@@ -17,6 +18,13 @@ export const useLedgerEntries = (bankId?: number, enabled = true): LedgerEntries
     const [entries, setEntries] = useState<LedgerEntry[]>([]);
     const [loadedKey, setLoadedKey] = useState<string | null>(null);
     const [error, setError] = useState('');
+    const [revision, setRevision] = useState(0);
+
+    useEffect(() => {
+        const reload = () => setRevision(current => current + 1);
+        window.addEventListener(CATEGORY_TOTALS_CHANGED, reload);
+        return () => window.removeEventListener(CATEGORY_TOTALS_CHANGED, reload);
+    }, []);
 
     useEffect(() => {
         if (!requestKey) return;
@@ -38,7 +46,7 @@ export const useLedgerEntries = (bankId?: number, enabled = true): LedgerEntries
             if (active) setLoadedKey(requestKey);
         });
         return () => { active = false; };
-    }, [bankId, requestKey]);
+    }, [bankId, requestKey, revision]);
 
     const loading = requestKey !== null && loadedKey !== requestKey;
     return { banks, entries, loading, error };

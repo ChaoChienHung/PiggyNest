@@ -31,7 +31,7 @@ def add_category(
     if existing:
         raise HTTPException(status_code=400, detail="Category already exists")
     
-    category = Category(name=name, user_id=current_user.id)
+    category = Category(name=name, user_id=current_user.id, counts_in_totals=payload.counts_in_totals)
     db.add(category)
     db.commit()
     db.refresh(category)
@@ -45,19 +45,22 @@ def update_category(
     current_user: User = Depends(get_current_user)
 ):
     """
-    Update/rename an existing category strictly linked to the current user's library.
+    Rename a category or change whether it counts as income and spending, strictly linked to the current user's library.
     """
     category = db.query(Category).filter(Category.id == category_id, Category.user_id == current_user.id).first()
     if not category:
         raise HTTPException(status_code=404, detail="Category not found")
         
-    new_name = canonical_category(payload.new_name)
-    duplicate = db.query(Category).filter(
-        Category.name == new_name, Category.user_id == current_user.id, Category.id != category.id,
-    ).first()
-    if duplicate:
-        raise HTTPException(status_code=400, detail="Category already exists")
-    category.name = new_name
+    if payload.new_name is not None:
+        new_name = canonical_category(payload.new_name)
+        duplicate = db.query(Category).filter(
+            Category.name == new_name, Category.user_id == current_user.id, Category.id != category.id,
+        ).first()
+        if duplicate:
+            raise HTTPException(status_code=400, detail="Category already exists")
+        category.name = new_name
+    if payload.counts_in_totals is not None:
+        category.counts_in_totals = payload.counts_in_totals
     db.commit()
     db.refresh(category)
     return category

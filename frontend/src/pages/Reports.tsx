@@ -84,7 +84,7 @@ export const Reports = () => {
             </div>
             </div>
         </section>
-        <p className="text-sm text-text-secondary mb-6">Averages include periods with no transactions. Without a date filter, periods run from the first to the last matching transaction. PiggyBank transfers are excluded from income and spending.</p>
+        <p className="text-sm text-text-secondary mb-6">Averages include periods with no transactions. Without a date filter, periods run from the first to the last matching transaction. PiggyBank transfers and categories unchecked in Settings are excluded from income and spending.</p>
         {(loading || ratesLoading) ? <p className="text-muted">Loading reports…</p>
             : error ? <p className="text-danger" role="alert">{error}</p>
             : selected.length === 0 ? <p className="text-muted">Select a PiggyBank to see reports.</p>

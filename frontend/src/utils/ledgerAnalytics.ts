@@ -32,7 +32,9 @@ export const convertLedger = (
 export const periodKey = (day: string, period: 'day' | 'month' | 'year') =>
     period === 'day' ? day : period === 'month' ? day.slice(0, 7) : day.slice(0, 4);
 
-export const isMoneyFlow = (entry: ConvertedEntry) => entry.transaction.type !== 'transfer';
+/** Income or spending: not a PiggyBank transfer, and not in a category the user left out of totals. */
+export const isMoneyFlow = (entry: LedgerEntry) =>
+    entry.transaction.type !== 'transfer' && entry.transaction.counts_in_totals !== false;
 
 /** Which transactions an analytics view includes: all, only those posted by a recurring schedule, or only one-time entries. */
 export type RecurringScope = 'all' | 'recurring' | 'one-time';
@@ -113,7 +115,7 @@ export interface RecurringRuleSummary {
 
 /**
  * Totals per recurring schedule for the entries a view shows (same date range and categories as `summarizePeriods`).
- * PiggyBank transfers are left out, like income and spending.
+ * PiggyBank transfers and categories left out of totals are skipped, like income and spending.
  */
 export const summarizeRecurringRules = (
     entries: ConvertedEntry[], from: string | null, to: string | null, categories: string[] = [],
