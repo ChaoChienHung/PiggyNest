@@ -194,3 +194,10 @@ def test_documented_development_account_can_register(client):
         "/api/v1/auth/register", json={"username": username, "email": email, "password": password}
     )
     assert response.status_code == 200, response.text
+
+
+def test_setup_is_needed_only_before_the_first_account(client):
+    assert client.get("/api/v1/auth/setup").json() == {"needs_setup": True}
+    client.post("/api/v1/auth/register", json={
+        "username": "first", "email": "first@example.com", "password": "securepassword"})
+    assert client.get("/api/v1/auth/setup").json() == {"needs_setup": False}

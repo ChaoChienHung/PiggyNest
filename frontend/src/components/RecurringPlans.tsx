@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Pause, Pencil, PiggyBank as PiggyBankIcon, Play, Plus, Square, X } from 'lucide-react';
+import { Pause, Pencil, PiggyBank as PiggyBankIcon, Play, Plus, Square, X, Zap } from 'lucide-react';
 import { getApiError } from '../api/client';
 import { recurringApi } from '../api/recurring';
 import type { PiggyBank, RecurrenceFrequency, RecurrenceStatus, RecurringRule } from '../types';
@@ -66,6 +66,8 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
     const [draft, setDraft] = useState<Draft | null>(null);
     const [showArchived, setShowArchived] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState<RecurringRule | null>(null);
+    const [runTarget, setRunTarget] = useState<RecurringRule | null>(null);
+    const [message, setMessage] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
 
@@ -198,9 +200,30 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
         }
     };
 
+    const runNow = async () => {
+        if (!runTarget) return;
+        const target = runTarget;
+        setRunTarget(null);
+        setBusy(true);
+        setError('');
+        setMessage('');
+        try {
+            const saved = await recurringApi.runNow(target.id);
+            setMessage(saved.requires_confirmation
+                ? `${nameOf(saved)} is waiting in Pending.`
+                : `${nameOf(saved)} was added to the ledger.`);
+            onChange(await recurringApi.list());
+        } catch (err) {
+            setError(getApiError(err, 'Could not run the schedule.'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const setStatus = async (rule: RecurringRule, status: RecurrenceStatus) => {
         setBusy(true);
         setError('');
+        setMessage('');
         try {
             await recurringApi.update(rule.id, { status });
             // Listing also runs what is due, such as runs missed while paused.
@@ -251,6 +274,7 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
                 </div>
             </div>
 
+            {message && <p className="text-success mt-4" role="status">{message}</p>}
             {error && !draft && <p className="text-danger mt-4" role="alert">{error}</p>}
 
             {visible.length === 0 ? (
@@ -313,6 +337,16 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
                                             ))}
                                         </span>
                                         <div className="recurring-actions">
+                                            {rule.status !== 'archived' && rule.is_covered && (
+                                                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setRunTarget(rule)}>
+                                                    <Zap size={13} aria-hidden="true" /> Run now
+                                                </button>
+                                            )}
+                                            {rule.status === 'stopped' && rule.is_covered && (
+                                                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setStatus(rule, 'active')}>
+                                                    <Play size={13} aria-hidden="true" /> Restart
+                                                </button>
+                                            )}
                                             {rule.status === 'active' && (
                                                 <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setStatus(rule, 'paused')}>
                                                     <Pause size={13} aria-hidden="true" /> Pause
@@ -606,6 +640,21 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
             )}
 
             {/* Outside the panel, whose blur would trap a fixed overlay inside it. */}
+            {createPortal(
+                <ConfirmModal
+                    isOpen={runTarget !== null}
+                    title={`Run ${runTarget ? nameOf(runTarget) : ''} now?`}
+                    message={runTarget
+                        ? `${runTarget.requires_confirmation ? 'One entry goes to Pending for you to confirm' : 'One entry is added to the ledger'}, dated today. ${runTarget.status === 'active' ? `The next run stays on ${formatDate(runTarget.next_run_date, dateFormat)}.` : `The schedule stays ${runTarget.status}.`}`
+                        : ''}
+                    variant="info"
+                    confirmText="Run now"
+                    onConfirm={() => void runNow()}
+                    onCancel={() => setRunTarget(null)}
+                />,
+                document.body,
+            )}
+
             {createPortal(
                 <ConfirmModal
                     isOpen={deleteTarget !== null}

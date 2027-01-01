@@ -152,6 +152,12 @@ def register_user(
     db.refresh(user)
     return user
 
+@router.get("/setup")
+def setup_status(db: Session = Depends(get_db)):
+    """Whether the first account still has to be created. Says nothing about any particular account."""
+    return {"needs_setup": db.query(User.id).first() is None}
+
+
 @router.post("/login", response_model=Token)
 def login_access_token(
     db: Session = Depends(get_db), form_data: OAuth2PasswordRequestForm = Depends()

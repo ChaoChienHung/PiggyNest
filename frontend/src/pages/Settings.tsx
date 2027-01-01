@@ -8,7 +8,8 @@ import { getApiError } from '../api/client';
 import type { User as UserProfile } from '../types';
 import { DATE_FORMATS, asDateFormat, formatDate, todayIsoDate } from '../utils/dates';
 import { ThemedSelect } from '../components/ThemedSelect';
-import { CategoryTotals } from '../components/CategoryTotals';
+import { forgetAccount } from '../utils/rememberedAccount';
+import { CategorySettings } from '../components/CategorySettings';
 import { piggybanksApi } from '../api/piggybanks';
 import { useRates } from '../context/useRates';
 import { displayCurrencyOptions } from '../utils/currency';
@@ -156,6 +157,7 @@ export const Settings = () => {
                 await authApi.deleteAccount();
                 alert('Your account has been successfully deleted. We are sorry to see you go!');
                 logout();
+                forgetAccount();
             } catch (err) {
                 console.error(err);
                 alert('Failed to delete account.');
@@ -315,7 +317,7 @@ export const Settings = () => {
                 </div>
             </div>
 
-            <CategoryTotals />
+            <CategorySettings />
 
             <div className="glass-panel p-8 mb-8">
                 <h2 className="text-xl font-semibold mb-2">Backup your Piggy Banks</h2>

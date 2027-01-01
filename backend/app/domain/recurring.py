@@ -225,6 +225,57 @@ def _post_run(db: Session, rule: RecurringRule, scheduled: str, amounts: List[in
     return posted
 
 
+def _estimates(db: Session, rule: RecurringRule, amounts: List[int], rates) -> List[Optional[int]]:
+    """Each account's amount in its PiggyBank's currency; None without a saved rate."""
+    return [
+        amount if account.piggy_bank.currency == rule.currency
+        else estimate_minor(amount, rule.currency, account.piggy_bank.currency, rates)
+        for account, amount in zip(rule.accounts, amounts)
+    ]
+
+
+def _has_run(db: Session, rule: RecurringRule, day: str) -> bool:
+    return db.query(RecurringExecution.id).filter(
+        RecurringExecution.rule_id == rule.id, RecurringExecution.scheduled_date == day,
+    ).first() is not None
+
+
+def restart(rule: RecurringRule, today: Optional[str] = None) -> None:
+    """Make a stopped schedule active again from today on, without the runs it missed."""
+    today = today or date.today().isoformat()
+    # A varying date is staged on its period's first day, so the current period still counts.
+    earliest = period_start(today, rule.frequency) if rule.flexible_date else today
+    while rule.next_run_date < earliest:
+        rule.next_run_date = advance_date(
+            rule.next_run_date, rule.frequency, rule.interval, anchor_day=rule.anchor_day
+        )
+    if rule.end_date and rule.end_date < rule.next_run_date:
+        rule.end_date = None
+    rule.status = "active"
+
+
+def run_now(db: Session, rule: RecurringRule, today: Optional[str] = None) -> None:
+    """Run a schedule once, dated today, whatever its status; its next date does not move.
+
+    Raises ValueError with a reason for the user when it cannot run.
+    """
+    today = today or date.today().isoformat()
+    if not rule.is_covered:
+        raise ValueError("Choose PiggyBanks that pay the whole amount first.")
+    if _has_run(db, rule, today):
+        raise ValueError("This schedule already ran today.")
+    amounts = _run_amounts(db, rule, today)
+    if not any(amounts):
+        raise ValueError("The balance gives an amount of 0.00, so there is nothing to record.")
+    if rule_requires_confirmation(rule):
+        estimates = _estimates(db, rule, amounts, rates_to_ntd(db, rule.user_id))
+        if None in estimates:
+            raise ValueError("Save an exchange rate for this currency in Settings first.")
+        _stage_run(db, rule, today, amounts, estimates)
+    else:
+        _post_run(db, rule, today, amounts)
+
+
 def process_due_recurring_rules(
     db: Session,
     user_id: int,
@@ -266,26 +317,14 @@ def process_due_recurring_rules(
             del remaining[rule]
             continue
 
-        ran = (
-            db.query(RecurringExecution.id)
-            .filter(
-                RecurringExecution.rule_id == rule.id,
-                RecurringExecution.scheduled_date == scheduled,
-            )
-            .first()
-        )
-        if ran is None:
+        if not _has_run(db, rule, scheduled):
             amounts = _run_amounts(db, rule, scheduled)
             if rule.balance_percent_micros is not None and not any(amounts):
                 _skip_run(db, rule, scheduled)
             elif rule_requires_confirmation(rule):
                 if rates is None:
                     rates = rates_to_ntd(db, user_id)
-                estimates = [
-                    amount if account.piggy_bank.currency == rule.currency
-                    else estimate_minor(amount, rule.currency, account.piggy_bank.currency, rates)
-                    for account, amount in zip(rule.accounts, amounts)
-                ]
+                estimates = _estimates(db, rule, amounts, rates)
                 if None in estimates:
                     del remaining[rule]  # No rate yet: leave the whole run due until one is saved.
                     continue

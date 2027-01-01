@@ -14,6 +14,10 @@ export const notificationsApi = {
         const res = await apiClient.post('/notifications/read-all');
         return res.data;
     },
+    /** Deletes every notification up to this id; newer ones stay. */
+    clear: async (upTo: number): Promise<void> => {
+        await apiClient.delete('/notifications', { params: { up_to: upTo } });
+    },
     delete: async (id: number): Promise<void> => {
         await apiClient.delete(`/notifications/${id}`);
     },

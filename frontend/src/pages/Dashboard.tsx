@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { piggybanksApi } from '../api/piggybanks';
 import type { PiggyBank, Balance, SavingsGoal } from '../types';
-import { Plus, LogOut, ArrowRight, Settings, Eye, EyeOff, Pin } from 'lucide-react';
+import { Plus, Lock, ArrowRight, Settings, Eye, EyeOff, Pin } from 'lucide-react';
 import { FloatingTools } from '../components/FloatingTools';
 import { HeaderQuickTools } from '../components/HeaderQuickTools';
 import { ThemedSelect } from '../components/ThemedSelect';
+import { AddTransactionDialog } from '../components/AddTransactionDialog';
 import { SettingsDialog } from '../components/SettingsDialog';
 import { ConfirmModal, type ModalVariant } from '../components/ConfirmModal';
 import { formatMoney } from '../utils/money';
@@ -35,6 +36,10 @@ export const Dashboard = () => {
     const [goals, setGoals] = useState<SavingsGoal[]>([]);
     const [newCurrency, setNewCurrency] = useState('USD');
     const [settingsOpen, setSettingsOpen] = useState(false);
+    const [addOpen, setAddOpen] = useState(false);
+    const [addedMessage, setAddedMessage] = useState('');
+    const [quickToolsRefresh, setQuickToolsRefresh] = useState(0);
+    const addButtonRef = React.useRef<HTMLButtonElement>(null);
     const settingsButtonRef = React.useRef<HTMLButtonElement>(null);
 
     // Modal state
@@ -164,6 +169,11 @@ export const Dashboard = () => {
         catch (error) { console.error('Could not save net worth visibility', error); }
     };
 
+    const closeAdd = () => {
+        setAddOpen(false);
+        addButtonRef.current?.focus();
+    };
+
     if (isLoading) {
         return <div className="p-8 text-center text-muted animate-fade-in">Loading dashboard...</div>;
     }
@@ -176,12 +186,12 @@ export const Dashboard = () => {
                     <p className="welcome-subtext">Welcome back, {user?.username || user?.email}</p>
                 </div>
                 <div className="flex gap-3 dashboard-header-actions">
-                    <HeaderQuickTools>
+                    <HeaderQuickTools refreshSignal={quickToolsRefresh}>
                         <button ref={settingsButtonRef} type="button" onClick={() => setSettingsOpen(true)} className="btn btn-secondary dashboard-nav-btn">
                             <Settings size={18} /> Settings
                         </button>
                         <button onClick={logout} className="btn btn-secondary dashboard-nav-btn">
-                            <LogOut size={18} /> Logout
+                            <Lock size={18} /> Lock
                         </button>
                     </HeaderQuickTools>
                 </div>
@@ -256,17 +266,24 @@ export const Dashboard = () => {
             </div>
 
 
-            <div className="flex justify-between items-center mb-6">
+            <div className="dashboard-section-bar">
                 <h3 className="dashboard-section-title">Piggy Banks</h3>
-                <div className="flex items-center gap-3">
+                <div className="dashboard-section-actions">
+                    {piggyBanks.length > 0 && (
+                        <button ref={addButtonRef} type="button" onClick={() => { setAddedMessage(''); setAddOpen(true); }} className="btn btn-primary">
+                            <Plus size={18} /> Add Transaction
+                        </button>
+                    )}
                     <button
                         onClick={() => setShowCreate(!showCreate)}
-                        className="btn btn-primary"
+                        className={`btn ${piggyBanks.length > 0 ? 'btn-secondary' : 'btn-primary'}`}
                     >
                         <Plus size={18} /> New PiggyBank
                     </button>
                 </div>
             </div>
+
+            {addedMessage && <p className="mb-4 text-success" role="status">{addedMessage}</p>}
 
             {showCreate && (
                 <form onSubmit={handleCreate} className="glass-panel p-6 mb-8 flex flex-wrap gap-4 items-end animate-fade-in">
@@ -435,6 +452,19 @@ export const Dashboard = () => {
             )}
 
             <FloatingTools />
+
+            {addOpen && (
+                <AddTransactionDialog
+                    banks={piggyBanks}
+                    onClose={closeAdd}
+                    onSaved={message => {
+                        closeAdd();
+                        setAddedMessage(message);
+                        setQuickToolsRefresh(current => current + 1);
+                        loadData();
+                    }}
+                />
+            )}
 
             {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} opener={settingsButtonRef.current} />}
 

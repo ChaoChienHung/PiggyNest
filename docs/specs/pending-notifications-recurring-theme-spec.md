@@ -35,7 +35,7 @@ When editing a single non-PiggyBank-transfer transaction in `PiggyBankView.tsx`,
 The `notifications` table (`backend/app/models/notification.py`) serves as the user's in-app inbox and is designed to share event semantics with future SMTP email alerts (e.g., monthly budget threshold notifications).
 
 - **Stateful deduplication (`event_key`):** A composite unique constraint `UNIQUE(user_id, event_key)` guarantees that automated producers (recurring schedule runners, pending confirmation hooks, or future budget alerts) can call `create_notification(..., event_key=...)` safely across backend restarts or repeated API calls without ever creating duplicate letters.
-- **Per-user scoping:** Every endpoint (`GET /api/v1/notifications`, `PUT /{id}/read`, `POST /read-all`, `DELETE /{id}`) filters strictly by `current_user.id`.
+- **Per-user scoping:** Every endpoint (`GET /api/v1/notifications`, `PUT /{id}/read`, `POST /read-all`, `DELETE /{id}`, `DELETE ?up_to={id}` for **Clear all**, which keeps anything newer than what the user saw) filters strictly by `current_user.id`.
 - **Frontend Letter UX:** `NotificationCenterModal` displays unread count badges and a scannable inbox; clicking any item marks it read and opens a formatted popup letter view (`notification-letter-paper`) with kind tag, user-formatted date, multi-line body, and Back/Delete actions.
 
 ---
@@ -75,7 +75,9 @@ All schedule dates are stored as ISO `YYYY-MM-DD` strings rather than UTC timest
 
 ### Pause, Stop, Archive and Delete
 - **Pause (`status = "paused"`):** Skips future due runs while retaining `next_run_date`; can be resumed later.
-- **Stop (`status = "stopped"`):** Permanently halts future runs (also set automatically when `next_run_date > end_date`).
+- **Stop (`status = "stopped"`):** Halts future runs until restarted (also set automatically when `next_run_date > end_date`).
+- **Restart (`stopped → active`):** Continues on the schedule's own day from today on. Runs missed while it was stopped are not added, and an end date that has passed is removed.
+- **Run now (`POST /api/v1/recurring/{id}/run-now`):** Records one extra run dated today for an active, paused, or stopped schedule, in the ledger or the Pending Cart like any other run. Status and next date stay as they are. A schedule runs at most once per date, so a second try, or a run already due today, returns HTTP 409.
 - **Archive and restore:** Only stopped schedules have **Archive**. **Archived** lists them separately and **Restore** returns them to Recurring as stopped. `PUT /api/v1/recurring/{id}` accepts `stopped → archived` and `archived → stopped`, rejecting direct transitions between archived and active or paused with HTTP 409. Both actions preserve execution history and transaction links. The list API returns all statuses for statistics. Only active rules run.
 - **Delete (`DELETE /api/v1/recurring/{id}`):** The editor offers Delete for active, paused, stopped and archived schedules. A confirmation names the schedule. Permanent deletion clears `transactions.recurring_rule_id`, so past entries remain in the ledger and count as one-time transactions in statistics.
 - **Initial-entry attachment:** When a user creates a transaction with "Repeat automatically" enabled, the frontend passes `initial_transaction_id` to `POST /api/v1/recurring`, recording `start_date` in `recurring_executions` and advancing `next_run_date` by one interval so the first occurrence is never double-posted.

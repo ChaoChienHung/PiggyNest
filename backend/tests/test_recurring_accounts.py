@@ -1,10 +1,12 @@
 """Recurring plans: split accounts, editing, first-of-period staging, and merging."""
+from datetime import date
+
 import pytest
 from alembic import command
 from sqlalchemy import create_engine, inspect, text
 
 from app.db.migrations import _build_alembic_config, run_migrations
-from app.domain.recurring import period_start
+from app.domain.recurring import period_start, restart
 from app.domain.recurring_history import HistoryError, merge_schedules
 from app.models.recurring_rule import RecurringExecution, RecurringRule
 from app.models.user import User
@@ -264,3 +266,60 @@ def test_migration_0015_keeps_schedules_and_round_trips(tmp_path):
     with pytest.raises(RuntimeError):
         migrate(command.downgrade, "0014_plan_income_categories")
     engine.dispose()
+
+
+def _status(client, headers, rule_id, status):
+    return client.put(f"/api/v1/recurring/{rule_id}", headers=headers, json={"status": status})
+
+
+def test_restart_skips_missed_runs_and_an_old_end_date(client, db, rent):
+    headers, uob, _, create = rent
+    rule = create(frequency="daily", start_date="2020-01-31", end_date="2020-02-01").json()
+    assert (rule["status"], rule["execution_count"]) == ("stopped", 2)
+    restarted = _status(client, headers, rule["id"], "active").json()
+    today = date.today().isoformat()
+    assert (restarted["status"], restarted["next_run_date"], restarted["end_date"]) == ("active", today, None)
+    listed, = client.get("/api/v1/recurring", headers=headers).json()
+    assert listed["execution_count"] == 3  # Today's run only, none of the missed years.
+    assert len(_entries(client, headers, uob)) == 3
+
+    monthly = RecurringRule(frequency="monthly", interval=1, next_run_date="2026-01-31", anchor_day=31, flexible_date=False)
+    restart(monthly, "2026-04-15")
+    assert monthly.next_run_date == "2026-04-30"
+    varying = RecurringRule(frequency="monthly", interval=1, next_run_date="2026-01-01", anchor_day=1, flexible_date=True)
+    restart(varying, "2026-04-15")
+    assert varying.next_run_date == "2026-04-01"
+
+
+@pytest.mark.parametrize("status", ["active", "paused", "stopped"])
+@pytest.mark.parametrize("tx_type", ["expense", "transfer_out"])
+def test_run_now_posts_once_today_and_keeps_the_schedule(client, rent, status, tx_type):
+    headers, uob, cash, create = rent
+    rule = create(type=tx_type).json()
+    _status(client, headers, rule["id"], status)
+    url = f"/api/v1/recurring/{rule['id']}/run-now"
+    ran = client.post(url, headers=headers).json()
+    assert (ran["status"], ran["next_run_date"], ran["execution_count"]) == (status, "2099-01-05", 1)
+    for bank_id, amount in ((uob, -600), (cash, -400)):
+        entry, = _entries(client, headers, bank_id)
+        assert (entry["amount"], entry["type"], entry["date"][:10], entry["recurring_rule_id"]) == (
+            amount, tx_type, date.today().isoformat(), rule["id"])
+    assert client.post(url, headers=headers).status_code == 409
+    assert len(_entries(client, headers, uob)) == 1
+
+
+def test_run_now_stages_when_confirmation_is_needed_and_is_guarded(client, rent):
+    headers, uob, _, create = rent
+    rule = create(requires_confirmation=True).json()
+    url = f"/api/v1/recurring/{rule['id']}/run-now"
+    assert client.post(url, headers=_login(client, "run_now_other")).status_code == 404
+    assert client.post(url, headers=headers).status_code == 200
+    assert (len(_pending(client, headers)), _entries(client, headers, uob)) == (2, [])
+    _status(client, headers, rule["id"], "stopped")
+    _status(client, headers, rule["id"], "archived")
+    assert client.post(url, headers=headers).status_code == 409
+
+    empty = client.post("/api/v1/recurring", headers=headers, json={
+        "piggy_bank_id": uob, "balance_percent": 1, "type": "income", "start_date": "2099-01-31"}).json()
+    nothing = client.post(f"/api/v1/recurring/{empty['id']}/run-now", headers=headers)
+    assert nothing.status_code == 409 and "0.00" in nothing.json()["detail"]

@@ -69,6 +69,22 @@ def mark_all_notifications_read(
     return {"updated_count": updated}
 
 
+@router.delete("")
+def clear_notifications(
+    up_to: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete the user's notifications up to an id, so one that arrives meanwhile is kept."""
+    deleted = (
+        db.query(Notification)
+        .filter(Notification.user_id == current_user.id, Notification.id <= up_to)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return {"deleted_count": deleted}
+
+
 @router.delete("/{notification_id}")
 def delete_notification(
     notification_id: int,

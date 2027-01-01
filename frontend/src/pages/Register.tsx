@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { authApi } from '../api/auth';
 import { getApiError } from '../api/client';
 import { UserPlus } from 'lucide-react';
+import { useAuth } from '../context/useAuth';
 import { PiggyAnimation } from '../components/PiggyCartoon';
 
 export const Register = () => {
@@ -14,6 +15,8 @@ export const Register = () => {
     const [isLoading, setIsLoading] = useState(false);
 
     const navigate = useNavigate();
+    const { login } = useAuth();
+    const firstAccount = useLocation().state?.firstAccount === true;
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -28,9 +31,21 @@ export const Register = () => {
 
         try {
             await authApi.register(username, email, password);
-            navigate('/login');
         } catch (err: unknown) {
-            setError(getApiError(err, 'Failed to create account. Email may already be taken.'));
+            setError(getApiError(err, 'Could not create the account.'));
+            setIsLoading(false);
+            return;
+        }
+
+        try {
+            // Open PiggyNest at once; the password was typed twice already.
+            const { access_token } = await authApi.login(email, password);
+            localStorage.setItem('piggy_token', access_token);
+            login(access_token, await authApi.testToken());
+            navigate('/');
+        } catch {
+            localStorage.removeItem('piggy_token');
+            navigate('/login');
         } finally {
             setIsLoading(false);
         }
@@ -63,12 +78,13 @@ export const Register = () => {
                         >
                             <UserPlus size={24} />
                         </div>
-                        <h1 className="text-2xl font-bold" style={{ fontSize: '1.5rem', marginBottom: '0.25rem' }}>Create Account</h1>
-                        <p className="text-muted text-sm font-semibold">Start your savings journey with PiggyNest</p>
+                        <h1 className="text-2xl font-bold" style={{ fontSize: '1.5rem', marginBottom: '0.25rem' }}>{firstAccount ? 'Set Up PiggyNest' : 'Create Account'}</h1>
+                        <p className="text-muted text-sm font-semibold">{firstAccount ? 'Choose a password; after this you only need it to unlock' : 'Start your savings journey with PiggyNest'}</p>
                     </div>
 
                     {error && (
                         <div 
+                            role="alert"
                             className="text-xs text-center font-semibold animate-fade-in"
                             style={{ 
                                 color: 'var(--danger)',
@@ -81,8 +97,10 @@ export const Register = () => {
 
                     <form onSubmit={handleSubmit} className="flex flex-col gap-3">
                         <div>
-                            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Username</label>
+                            <label htmlFor="register-username" className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Username</label>
                             <input
+                                id="register-username"
+                                autoComplete="nickname"
                                 type="text"
                                 required
                                 className="input-field"
@@ -93,8 +111,10 @@ export const Register = () => {
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Email Address</label>
+                            <label htmlFor="register-email" className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Email Address</label>
                             <input
+                                id="register-email"
+                                autoComplete="username"
                                 type="email"
                                 required
                                 className="input-field"
@@ -105,8 +125,10 @@ export const Register = () => {
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Password</label>
+                            <label htmlFor="register-password" className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Password</label>
                             <input
+                                id="register-password"
+                                autoComplete="new-password"
                                 type="password"
                                 required
                                 className="input-field"
@@ -117,8 +139,10 @@ export const Register = () => {
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Confirm Password</label>
+                            <label htmlFor="register-confirm" className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Confirm Password</label>
                             <input
+                                id="register-confirm"
+                                autoComplete="new-password"
                                 type="password"
                                 required
                                 className="input-field"
@@ -139,12 +163,14 @@ export const Register = () => {
                         </button>
                     </form>
 
-                    <p className="text-center text-xs font-semibold" style={{ marginTop: '1.75rem', color: 'var(--text-secondary)' }}>
-                        Already have an account?{' '}
-                        <Link to="/login" className="font-bold" style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}>
-                            Sign in
-                        </Link>
-                    </p>
+                    {!firstAccount && (
+                        <p className="text-center text-xs font-semibold" style={{ marginTop: '1.75rem', color: 'var(--text-secondary)' }}>
+                            Already have an account?{' '}
+                            <Link to="/login" className="font-bold" style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}>
+                                Sign in
+                            </Link>
+                        </p>
+                    )}
                 </div>
             </div>
         </div>

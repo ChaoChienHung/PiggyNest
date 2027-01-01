@@ -8,7 +8,59 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
 
 ## Awaiting review
 
-- [ ] T-061 Choose which categories count as income and spending
+- [ ] T-067 Clear all notifications
+  - **Context:** Notifications could only be deleted one by one.
+  - **Acceptance:** One button, after a confirmation, deletes every notification shown; transactions and Pending are untouched.
+  - **Deliverables:**
+    - [x] Clear all in the notification window; a notification that arrives meanwhile is kept.
+  - **Evidence:** 204 backend tests, frontend lint and build; browser check on a throwaway database at 375px.
+  - **Review focus:** None beyond trying it.
+
+- [ ] T-066 Restart a stopped schedule, and run one now
+  - **Context:** A stopped schedule could only be archived, and nothing could trigger a run on demand.
+  - **Acceptance:** A stopped schedule can continue without adding the runs it missed; any schedule can be run once today without moving its next date.
+  - **Deliverables:**
+    - [x] Restart and Run now on the schedule cards, and in the CLI (option 2 with `active`, and option 6).
+  - **Evidence:** 204 backend tests, frontend node tests, lint, and build; browser checks on a throwaway database at 375px.
+  - **Review focus:** Run now is an extra run: the next scheduled run still happens.
+
+- [ ] T-065 Use PiggyNest from the phone over Tailscale, with the computer on
+  - **Context:** The first step of T-009, chosen by the owner on 2027-01-01.
+  - **Acceptance:** With the computer on, the owner can sign in, browse, and add a transaction from the phone. The address does not open outside the tailnet, and the desktop workflow is unchanged.
+  - **Deliverables:**
+    - [x] One address — `npm run phone` serves the built pages and passes `/api` on, answering only the host names listed in `frontend/.env`.
+    - [x] Installable — manifest and icons; an ended session returns to the unlock page.
+    - [x] Steps and limits — `docs/workflows/phone-access-workflow.md`.
+  - **Evidence:** Unlisted host names get 403; the HTTPS address answers from the computer; every page checked at 375px for sideways overflow. Not tried on a real phone.
+  - **Review focus:** Open it on the phone, add it to the home screen, and add a transaction.
+
+- [ ] T-064 Unlock with only the password
+  - **Context:** The owner planned this together with Vellichor's unlock dialog, but it was never recorded here.
+  - **Acceptance:** A browser that has been used before asks only for the password; the first use asks for a password and its confirmation.
+  - **Deliverables:**
+    - [x] Unlock page — remembers the last account's email and username in that browser, with Use another account to switch; Logout on the Dashboard is now Lock.
+    - [x] First use — a PiggyNest without accounts opens setup directly and goes to the Dashboard after it. Email stays because it identifies the account and receives password resets.
+  - **Evidence:** Backend tests, frontend node tests, lint, and build; browser checks on a throwaway database at desktop width and 375px.
+  - **Review focus:** Whether setup should ask for less than username, email, and password.
+
+- [ ] T-063 Rename and delete categories in Settings
+  - **Context:** The browser could not rename or delete a category, and renaming left older entries under the old name.
+  - **Acceptance:** A rename reaches every entry; deleting a category in use first asks where its entries go; no transaction, amount, or balance is lost.
+  - **Deliverables:**
+    - [x] Settings → Categories — rename and delete beside each income-and-spending checkbox; the CLI asks the same question before deleting.
+    - [x] One change everywhere — transactions, pending items, recurring schedules, and plans move together (`backend/app/domain/category_changes.py`).
+  - **Evidence:** 195 backend tests, frontend node tests, lint, and build; browser checks on a throwaway database at desktop width and 375px.
+  - **Review focus:** Rename a category, then delete one that is in use.
+
+- [ ] T-062 Add a transaction from the Dashboard
+  - **Context:** Adding an entry needed the PiggyBank's page to be opened first.
+  - **Acceptance:** The PiggyBank can be chosen while adding, without leaving the Dashboard.
+  - **Deliverables:**
+    - [x] Add Transaction dialog — one-time, pending, and PiggyBank transfers, including between currencies; starts on the PiggyBank used last.
+  - **Evidence:** Frontend lint and build; browser checks on a throwaway database at desktop width and 375px.
+  - **Review focus:** Whether recurring schedules are missed here; they stay on the PiggyBank page.
+
+- [x] T-061 Choose which categories count as income and spending
   - **Context:** Money that only passes through, such as loans or money held for someone, inflated income and spending.
   - **Acceptance:** The user can leave any category out of income and spending in Settings; balances keep every transaction; no category name is assumed.
   - **Deliverables:**
@@ -25,7 +77,7 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
   - **Evidence:** Backend and node tests, lint, build; browser checks on a throwaway database at 1440px and 375px.
   - **Review focus:** Whether confirming once per cycle is easy enough.
 
-- [ ] T-013 "Reserved" for goal money
+- [x] T-013 "Reserved" for goal money
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.
   - **Deliverables:**
@@ -33,7 +85,7 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
   - **Evidence:** Node tests that the amount to reach never changes the figure; backend tests, frontend lint and build; browser checks on a throwaway database at 1440px and 375px.
   - **Review focus:** Whether the wording is clear at a glance.
 
-- [ ] T-014 Amounts as a percentage of the balance
+- [x] T-014 Amounts as a percentage of the balance
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.
   - **Deliverables:**
@@ -49,7 +101,7 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
   - **Evidence:** 148 backend tests, frontend lint, build, and node tests; vault changes rehearsed on a copy with every transaction identical; browser checks on a throwaway database at 1440px and 375px.
   - **Review focus:** Edit Rental, split it, and confirm the January runs in Pending.
 
-- [ ] T-016 Goals across PiggyBanks, separate from targets
+- [x] T-016 Goals across PiggyBanks, separate from targets
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.
   - **Deliverables:**
@@ -81,7 +133,7 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
   - **Evidence:** Frontend lint, build, and node tests; browser checks on a throwaway database at 1440px and 375px (dark) with enabled, disabled, future, and actual-income plans.
   - **Review focus:** Check Monthly Financial Plan while it is disabled.
 
-- [ ] T-020 Financial Planning: new name, balance-based targets, surplus carry-over, and switching between plans
+- [x] T-020 Financial Planning: new name, balance-based targets, surplus carry-over, and switching between plans
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.
   - **Deliverables:**
@@ -121,7 +173,7 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
   - **Evidence:** Frontend lint, build, and node tests; backend suite; browser checks on a throwaway database at 1440px and 375px.
   - **Review focus:** Write a note over a PiggyBank page, close and reopen the dialog, then edit a real plan and try leaving with unsaved changes.
 
-- [ ] T-025 Available Balance (`Current Balance + Pending`) across API, Dashboard, PiggyBankView, and CLI
+- [x] T-025 Available Balance (`Current Balance + Pending`) across API, Dashboard, PiggyBankView, and CLI
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.
   - **Deliverables:**
@@ -133,7 +185,7 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
   - **Evidence:** Backend pytest suite, `cd frontend && npm run lint && npm run build`, and Node `ledgerAnalytics` / `reportMath` tests passed; browser visual verification awaits human review.
   - **Review focus:** Check `Current Balance` + `Available Balance` side-by-side layout on Dashboard Net Worth, Dashboard PiggyBank cards, and PiggyBankView (desktop & mobile, light & dark modes) with 0 pending items and with multiple pending items; toggle `Hide Net Worth` in Dashboard to verify pending net worth totals are masked too.
 
-- [ ] T-026 Pending Cart (delayed transactions), In-App Notification Center (popup letters), Recurring Transactions, Soft Dark-Plum Dark Mode, and Architecture Docs
+- [x] T-026 Pending Cart (delayed transactions), In-App Notification Center (popup letters), Recurring Transactions, Soft Dark-Plum Dark Mode, and Architecture Docs
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.
   - **Deliverables:**
@@ -224,7 +276,7 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
   - **Evidence:** Frontend build and lint passed; `git diff --check` passed. Visual behavior awaits review.
   - **Review focus:** Try multiple categories and clear the selection in both analysis views; check the pie details button beneath the chart and FAB placement on forms, analysis, and reports.
 
-- [ ] T-036 Numeric chart and report dates, and simpler transaction types
+- [x] T-036 Numeric chart and report dates, and simpler transaction types
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.
   - **Deliverables:**
@@ -288,7 +340,7 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
   - **Evidence:** Frontend build/lint passed. Isolated 1280px/390px browser checks exercised chip selection, empty state, metric switching, live rate updates, and no horizontal overflow. Ledger calculation tests cover PiggyBank and bank transfers and conversion through NTD.
   - **Review focus:** Compare the ending balance with Total Net Worth when all banks are selected and no date range is active; try chip and date filters on a real ledger.
 
-- [ ] T-044 Numeric Reports view
+- [x] T-044 Numeric Reports view
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.
   - **Deliverables:**
@@ -328,7 +380,7 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
   - **Evidence:** Backend suite passed (50), including pair creation, editing, account isolation, backup round-trip, bank transfers, and deletion. Frontend build and lint passed. Bob-only desktop/mobile browser checks created an SGD → NTD transfer and edited it on mobile to `-S$12` / `NT$276`, with no horizontal overflow.
   - **Review focus:** Try the transfer form on both screen sizes, confirm the date and implied rate, then edit from either PiggyBank. The browser check also exposed and fixed profile loading for the README Bob account's `.test` email.
 
-- [ ] T-049 Compact Type and Category selects
+- [x] T-049 Compact Type and Category selects
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.
   - **Deliverables:**
@@ -336,7 +388,7 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
   - **Evidence:** Frontend build and lint passed; Bob-only desktop/mobile form checks found no horizontal overflow and measured compact control widths of 223 and 251 pixels.
   - **Review focus:** Confirm the arrows sit near the selected text and long category labels remain readable.
 
-- [ ] T-050 Shared themed dropdowns
+- [x] T-050 Shared themed dropdowns
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.
   - **Deliverables:**
@@ -376,7 +428,7 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
   - **Evidence:** `npm run build` and `npm run lint` passed; desktop and mobile screenshots showed no overflow, and the Import Excel button opened the file chooser in an isolated browser check.
   - **Review focus:** Confirm the button appearance and placement in Account Settings on desktop and mobile.
 
-- [ ] T-055 Inline transaction editor
+- [x] T-055 Inline transaction editor
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.
   - **Deliverables:**
@@ -417,7 +469,7 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
   - **Evidence:** `pytest tests -q` passed (45), including per-user API tests and CLI prompt/parse/reject tests; parser checked in Asia/Singapore and America/Los_Angeles; `npm run build` and `npm run lint` passed. Not yet checked in a browser.
   - **Review focus:** Switch formats, edit a transaction, and confirm its date stays the same; check the Display section and the form on desktop and mobile.
 
-- [ ] T-060 Cleaner PiggyBank balance chart
+- [x] T-060 Cleaner PiggyBank balance chart
   - **Context:** Not recorded.
   - **Acceptance:** Not recorded.
   - **Deliverables:**

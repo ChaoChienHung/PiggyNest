@@ -589,7 +589,7 @@ def manage_categories():
         new_name = input("New name: ").strip()
         res = api_put(f"/categories/{cat_id}", json_data={"name": current_name or new_name, "new_name": new_name})
         if isinstance(res, dict) and "id" in res:
-            print(f"✅ Renamed to '{res['name']}'.")
+            print(f"✅ Renamed to '{res['name']}', including everything that used it.")
         else:
             print("❌ Failed:", res)
     elif choice == "3":
@@ -598,7 +598,22 @@ def manage_categories():
         except ValueError:
             print("Input Error: Enter a valid numeric ID.")
             return
-        res = api_delete(f"/categories/{cat_id}")
+        usage = api_get(f"/categories/{cat_id}/usage")
+        if not isinstance(usage, dict) or "transactions" not in usage:
+            print("❌ Failed:", usage)
+            return
+        query = ""
+        if any(usage.values()):
+            print("In use by: " + ", ".join(f"{count} {name}" for name, count in usage.items() if count))
+            target = input("Move them to category ID ('-' = no category, Enter = cancel): ").strip()
+            if not target:
+                print("Cancelled.")
+                return
+            if target != "-" and not target.isdigit():
+                print("Input Error: Enter a valid numeric ID.")
+                return
+            query = "?clear=true" if target == "-" else f"?move_to={target}"
+        res = api_delete(f"/categories/{cat_id}{query}")
         if isinstance(res, dict) and res.get("success"):
             print("✅ Category deleted.")
         else:
@@ -1523,6 +1538,7 @@ def manage_recurring_rules():
     print("(3) Run due schedules now")
     print("(4) Delete recurring schedule")
     print("(5) Change amount and PiggyBanks")
+    print("(6) Run one schedule now")
     print("(b) Back")
     choice = input("> ").strip().lower()
 
@@ -1587,6 +1603,18 @@ def manage_recurring_rules():
         res = api_post("/recurring/run-due", json_data={})
         if isinstance(res, dict) and "posted_count" in res:
             print(f"✅ Posted {res['posted_count']} due recurring transaction(s).")
+        else:
+            print("❌ Run failed:", res)
+
+    elif choice == "6":
+        try:
+            rule_id = int(input("Recurring Rule ID to run now: "))
+        except ValueError:
+            print("Input Error: Enter a valid numeric Rule ID.")
+            return
+        res = api_post(f"/recurring/{rule_id}/run-now", json_data={})
+        if isinstance(res, dict) and "id" in res:
+            print("✅ Added to the Pending Cart." if res["requires_confirmation"] else "✅ Posted one entry dated today.")
         else:
             print("❌ Run failed:", res)
 

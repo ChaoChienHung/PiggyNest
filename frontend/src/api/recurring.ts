@@ -41,6 +41,11 @@ export const recurringApi = {
         const res = await apiClient.put(`/recurring/${id}`, payload);
         return res.data;
     },
+    /** Records one extra run dated today; the schedule keeps its dates. */
+    runNow: async (id: number): Promise<RecurringRule> => {
+        const res = await apiClient.post(`/recurring/${id}/run-now`);
+        return res.data;
+    },
     runDue: async (asOf?: string): Promise<{ posted_count: number; transaction_ids: number[] }> => {
         const res = await apiClient.post('/recurring/run-due', asOf ? { as_of: asOf } : {});
         return res.data;

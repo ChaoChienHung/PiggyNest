@@ -17,6 +17,12 @@ export const authApi = {
         return data;
     },
 
+    /** Whether this PiggyNest has no account yet, so the first one must be created. */
+    needsSetup: async (): Promise<boolean> => {
+        const { data } = await apiClient.get('/auth/setup');
+        return data.needs_setup;
+    },
+
     /**
      * Registers a new user into the database and returns their profile.
      */

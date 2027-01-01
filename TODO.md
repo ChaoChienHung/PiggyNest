@@ -5,7 +5,7 @@ Unfinished work. Completed work awaiting review is in [REVIEW.md](REVIEW.md). En
 ## Task rules
 
 - Write one task per checkbox with a clear outcome and acceptance criteria.
-- Give each task the next free `T-001` id, shared with `REVIEW.md` and kept when the task moves there; never reuse one. The last id used is T-061.
+- Give each task the next free `T-001` id, shared with `REVIEW.md` and kept when the task moves there; never reuse one. The last id used is T-067.
 - Record scope and dependencies only when they affect implementation.
 - Keep long-term ideas here until they are accepted, rejected, or completed. Completed work awaiting human review belongs in [REVIEW.md](REVIEW.md); the current stopping point belongs in the private vault's `HANDOFF.md` when one is mounted, otherwise in [HANDOFF.md](HANDOFF.md).
 - Completed engineering backlog upgrades (Alembic migrations, configuration/legacy cleanup, frontend route-based code splitting, and bytecode cleanup) are recorded in [engineering optimizations](docs/tech/engineering-optimizations.md).
@@ -77,14 +77,10 @@ Unfinished work. Completed work awaiting review is in [REVIEW.md](REVIEW.md). En
   - **Scope:** Allow setting an optional target amount and target date on a PiggyBank (e.g. `Travel Fund`), displaying a progress bar and required monthly savings pace on the Dashboard card and PiggyBank header.
   - **Acceptance:** Users can set, edit, or clear a PiggyBank's goal; progress updates dynamically with balance changes and integrates cleanly with monthly planning later.
 
-- [ ] T-009 Use PiggyNest from the phone over Tailscale.
-  - **Priority:** Recorded at the owner's request on 2026-12-31; not started.
-  - **Context:** Mentorion and Noema already do this: `tailscale serve` gives the phone an HTTPS address inside the owner's own tailnet, and the computer must be on. Reference: `docs/specs/phone-access-spec.md` in the Mentorion repo. Here the browser calls `VITE_API_BASE_URL` (default `http://127.0.0.1:8000/api/v1`), which on a phone means the phone itself, so the frontend and the API have to share one address.
-  - [ ] Phone access: serve the built frontend and proxy `/api` from one local port, allow only the exact Tailscale host name, and make the app installable. Never use `tailscale funnel` (it is public), and pick an HTTPS port the owner's other apps do not use.
-    - **Acceptance:** With the computer on, the owner can sign in, browse, and add a transaction from the phone. The address does not open outside the tailnet, and the desktop workflow is unchanged.
-  - [ ] Decide on offline use after trying the first step.
-    - **Decision needed:** Suggested scope is adding transactions only: they wait on the phone and are sent once, like Mentorion's queued records. Editing or deleting offline needs the stable IDs and conflict handling in [data synchronization](docs/specs/data-sync-spec.md#offline-sync-alternative). Also decide whether balances may be stored on the phone.
-    - **Acceptance:** The decision is recorded; if accepted, sending the same transaction twice never books it twice.
+- [ ] T-009 Use PiggyNest from the phone with the computer off.
+  - **Context:** Phone access with the computer on is done (T-065). The owner chose that as the first step; the owner's Companion App specification describes the full version.
+  - **Decision needed:** Offline scope. Adding transactions only: they wait on the phone and are sent once, like Mentorion's queued records. The full specification runs the same ledger rules on both sides, and those are in Python today. Editing or deleting offline needs the stable IDs and conflict handling in [data synchronization](docs/specs/data-sync-spec.md#offline-sync-alternative). Also decide whether balances may be stored on the phone.
+  - **Acceptance:** The decision is recorded; if accepted, sending the same transaction twice never books it twice.
   - **Dependencies:** Comfortable daily use also needs the mobile layout task below.
 
 - [ ] T-010 Polish the mobile layout after the desktop flows are settled.

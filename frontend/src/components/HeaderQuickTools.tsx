@@ -12,8 +12,8 @@ interface HeaderQuickToolsProps {
 }
 
 /**
- * Shared header action layout (right-edge inward: Settings/Logout -> Dark Mode -> Ledger Queue -> Notifications):
- * [Notifications] [Ledger Queue] [Dark Mode] [Settings / Logout]
+ * Shared header action layout (right-edge inward: Settings/Lock -> Dark Mode -> Ledger Queue -> Notifications):
+ * [Notifications] [Ledger Queue] [Dark Mode] [Settings / Lock]
  */
 export const HeaderQuickTools: React.FC<HeaderQuickToolsProps> = ({
     refreshSignal = 0,

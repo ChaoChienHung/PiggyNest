@@ -150,7 +150,14 @@ def test_pending_transaction_lifecycle_and_notifications(client, user_a, user_b)
 
     del_res = client.delete(f"/api/v1/notifications/{first_id}", headers=headers_a)
     assert del_res.status_code == 200
-    assert len(client.get("/api/v1/notifications", headers=headers_a).json()["items"]) == 1
+    remaining, = client.get("/api/v1/notifications", headers=headers_a).json()["items"]
+
+    # Clear all stays inside the account and keeps what arrived after the list was loaded
+    clear = lambda headers, up_to: client.delete(f"/api/v1/notifications?up_to={up_to}", headers=headers).json()
+    assert clear(headers_b, remaining["id"]) == {"deleted_count": 0}
+    assert clear(headers_a, remaining["id"] - 1) == {"deleted_count": 0}
+    assert clear(headers_a, remaining["id"]) == {"deleted_count": 1}
+    assert client.get("/api/v1/notifications", headers=headers_a).json() == {"items": [], "unread_count": 0}
 
 
 def test_recurring_rule_idempotent_runs_pause_stop_and_history_preservation(client, user_a, user_b):

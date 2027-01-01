@@ -771,3 +771,21 @@ def test_cli_switches_a_category_out_of_reports(monkeypatch, client, capsys):
     assert "'Held' is now left out of income and spending" in capsys.readouterr().out
     rows = cli.api_get(f"/piggy-banks/{pb_id}/transactions")
     assert {tx["category"]: cli._counts_in_totals(tx) for tx in rows} == {"Held": False, "Salary": True}
+
+
+def test_cli_delete_category_asks_where_entries_go(monkeypatch, client, capsys):
+    cli = make_inprocess_cli(monkeypatch, client)
+    login_cli(monkeypatch, cli)
+    pb_id = cli.api_post("/piggy-banks", json_data={"name": "Cat_Delete", "currency": "NTD"})["id"]
+    old = cli.api_post("/categories", json_data={"name": "Old"})
+    new = cli.api_post("/categories", json_data={"name": "New"})
+    cli.api_post(f"/piggy-banks/{pb_id}/transactions", json_data={
+        "amount": -5, "type": "expense", "category": "Old", "date": "2026-11-19T00:00:00"})
+    answers = iter(["3", str(old["id"]), "", "3", str(old["id"]), str(new["id"])])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    cli.manage_categories()
+    assert "In use by: 1 transactions" in capsys.readouterr().out
+    assert len(cli.api_get("/categories")) == 2
+    cli.manage_categories()
+    assert "Category deleted" in capsys.readouterr().out
+    assert cli.api_get(f"/piggy-banks/{pb_id}/transactions")[0]["category"] == "New"

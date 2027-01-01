@@ -1,14 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { authApi } from '../api/auth';
 import { getApiError } from '../api/client';
-import { LogIn, Moon, Sun } from 'lucide-react';
+import { Lock, LogIn, Moon, Sun } from 'lucide-react';
 import { PiggyAnimation } from '../components/PiggyCartoon';
 import { useTheme } from '../context/ThemeContext';
+import { forgetAccount, getRememberedAccount } from '../utils/rememberedAccount';
 
 export const Login = () => {
-    const [email, setEmail] = useState('');
+    const [account, setAccount] = useState(getRememberedAccount);
+    const [email, setEmail] = useState(account?.email ?? '');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
     const [isLoading, setIsLoading] = useState(false);
@@ -16,6 +18,23 @@ export const Login = () => {
     const { login } = useAuth();
     const { theme, toggleTheme } = useTheme();
     const navigate = useNavigate();
+
+    // The very first visit creates the account and its password instead.
+    useEffect(() => {
+        let active = true;
+        authApi.needsSetup().then(needed => {
+            if (active && needed) navigate('/register', { replace: true, state: { firstAccount: true } });
+        }).catch(() => { /* signing in reports connection problems */ });
+        return () => { active = false; };
+    }, [navigate]);
+
+    const switchAccount = () => {
+        forgetAccount();
+        setAccount(null);
+        setEmail('');
+        setPassword('');
+        setError('');
+    };
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -29,7 +48,8 @@ export const Login = () => {
             login(data.access_token, user);
             navigate('/');
         } catch (err: unknown) {
-            setError(getApiError(err, 'Failed to login. Please check your credentials.'));
+            const message = getApiError(err, 'Could not reach PiggyNest. Check that it is running.');
+            setError(account && message === 'Incorrect email or password' ? 'Incorrect password' : message);
             localStorage.removeItem('piggy_token');
         } finally {
             setIsLoading(false);
@@ -70,14 +90,15 @@ export const Login = () => {
                                 marginBottom: '0.75rem'
                             }}
                         >
-                            <LogIn size={24} />
+                            {account ? <Lock size={24} /> : <LogIn size={24} />}
                         </div>
-                        <h1 className="text-2xl font-bold" style={{ fontSize: '1.5rem', marginBottom: '0.25rem' }}>Welcome Back</h1>
-                        <p className="text-muted text-sm font-semibold">Sign in to your PiggyNest</p>
+                        <h1 className="text-2xl font-bold" style={{ fontSize: '1.5rem', marginBottom: '0.25rem', overflowWrap: 'anywhere' }}>{account ? `Welcome back, ${account.username}` : 'Welcome Back'}</h1>
+                        <p className="text-muted text-sm font-semibold">{account ? 'Enter your password to unlock PiggyNest' : 'Sign in once; after that this browser only asks for your password'}</p>
                     </div>
 
                     {error && (
                         <div 
+                            role="alert"
                             className="text-xs text-center font-semibold animate-fade-in"
                             style={{ 
                                 color: 'var(--danger)',
@@ -89,10 +110,13 @@ export const Login = () => {
                     )}
 
                     <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
-                        <div>
-                            <label className="block text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>Email Address</label>
+                        {/* Kept in the form while hidden so password managers know which account this is. */}
+                        <div hidden={!!account}>
+                            <label htmlFor="login-email" className="block text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>Email Address</label>
                             <input
+                                id="login-email"
                                 type="email"
+                                autoComplete="username"
                                 required
                                 className="input-field"
                                 value={email}
@@ -102,9 +126,12 @@ export const Login = () => {
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>Password</label>
+                            <label htmlFor="login-password" className="block text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>Password</label>
                             <input
+                                id="login-password"
                                 type="password"
+                                autoComplete="current-password"
+                                autoFocus={!!account}
                                 required
                                 className="input-field"
                                 value={password}
@@ -120,21 +147,25 @@ export const Login = () => {
                             className="btn btn-primary w-full"
                             style={{ marginTop: '1.75rem', padding: '0.75rem 1.25rem', borderRadius: '14px' }}
                         >
-                            {isLoading ? 'Signing in...' : 'Sign In'}
+                            {account ? (isLoading ? 'Unlocking...' : 'Unlock') : (isLoading ? 'Signing in...' : 'Sign In')}
                         </button>
                     </form>
 
                     <div className="flex justify-center gap-4 text-xs font-semibold" style={{ marginTop: '1rem', color: 'var(--accent-primary)' }}>
-                        <Link to="/recover-username">Forgot username?</Link>
+                        {!account && <Link to="/recover-username">Forgot username?</Link>}
                         <Link to="/reset-password">Forgot password?</Link>
                     </div>
 
-                    <p className="text-center text-xs font-semibold" style={{ marginTop: '1.75rem', color: 'var(--text-secondary)' }}>
-                        Don't have an account?{' '}
-                        <Link to="/register" className="font-bold" style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}>
-                            Create account
-                        </Link>
-                    </p>
+                    {account ? (
+                        <button type="button" className="auth-text-button" onClick={switchAccount}>Use another account</button>
+                    ) : (
+                        <p className="text-center text-xs font-semibold" style={{ marginTop: '1.75rem', color: 'var(--text-secondary)' }}>
+                            Don't have an account?{' '}
+                            <Link to="/register" className="font-bold" style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}>
+                                Create account
+                            </Link>
+                        </p>
+                    )}
                 </div>
             </div>
         </div>

@@ -16,7 +16,9 @@ from app.domain.recurring import (
     parse_iso_date,
     period_start,
     process_due_recurring_rules,
+    restart,
     rule_requires_confirmation,
+    run_now,
 )
 from app.models.piggy_bank import PiggyBank
 from app.models.recurring_rule import RecurringExecution, RecurringRule, RecurringRuleAccount
@@ -273,6 +275,8 @@ def update_recurring_rule(
     if rule.status == "archived" and status not in {None, "archived", "stopped"}:
         raise HTTPException(status_code=409, detail="Archived schedules can only be restored to stopped.")
 
+    restarting = status == "active" and rule.status == "stopped"
+
     next_type = data.get("type", rule.type)
     percent = data.get("balance_percent")
     if percent is None and data.get("amount") is None:
@@ -333,6 +337,8 @@ def update_recurring_rule(
         rule.requires_confirmation = True
         rule.next_run_date = period_start(rule.next_run_date, rule.frequency)
         rule.anchor_day = parse_iso_date(rule.next_run_date).day
+    if restarting:
+        restart(rule)
 
     if rule.end_date and rule.end_date < rule.start_date:
         raise HTTPException(status_code=400, detail="End date must be on or after start date")
@@ -356,6 +362,29 @@ def run_due_recurring_rules(
         "posted_count": len(created),
         "transaction_ids": [tx.id for tx in created],
     }
+
+
+@router.post("/{rule_id}/run-now", response_model=RecurringRuleRead)
+def run_recurring_rule_now(
+    rule_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Record one extra run dated today, in the ledger or the Pending Cart; the schedule keeps its dates."""
+    rule = _get_user_rule(db, rule_id, current_user.id)
+    if rule.status == "archived":
+        raise HTTPException(status_code=409, detail="Restore the schedule before running it.")
+    # A run that is already due today must not be recorded a second time.
+    process_due_recurring_rules(db, current_user.id)
+    try:
+        run_now(db, rule)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    db.commit()
+    db.refresh(rule)
+    counts = execution_counts(db, current_user.id)
+    return serialize_rule(db, rule, counts.get(rule.id, 0), rates_to_ntd(db, current_user.id))
 
 
 @router.delete("/{rule_id}")

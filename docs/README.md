@@ -16,6 +16,7 @@ This page maps `docs/` by purpose and routes each feature to its starting docume
 | Feature overview and where each workflow is implemented | `backend/`, `frontend/` | [specs/features-spec.md](specs/features-spec.md) |
 | System architecture, transactions, PiggyBank vs. bank transfers, currencies, persistence | `backend/app/`, `frontend/src/api/` | [specs/architecture-spec.md](specs/architecture-spec.md), [design/design-decisions.md](design/design-decisions.md) |
 | Historical transfer repair (`entry:<id>` classification) | `backend/` (`repair_transfer_ids.py`) | [workflows/transfer-repair-workflow.md](workflows/transfer-repair-workflow.md) |
+| Phone access over Tailscale, installable app | `frontend/` (`vite.config.ts`) | [workflows/phone-access-workflow.md](workflows/phone-access-workflow.md) |
 | Excel backup, multi-location shared backend, future offline sync | `backend/`, `frontend/`, `cli.py` | [specs/data-sync-spec.md](specs/data-sync-spec.md) |
 | Account recovery (email reset codes, attempt limits, token invalidation) | `backend/`, `frontend/` | [specs/account-recovery-spec.md](specs/account-recovery-spec.md) |
 | Pending cart, notifications, recurring schedules (accounts, editing, merging), dark mode | `backend/app/`, `frontend/src/` | [specs/pending-notifications-recurring-theme-spec.md](specs/pending-notifications-recurring-theme-spec.md) |

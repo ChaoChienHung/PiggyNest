@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CATEGORY_TOTALS_CHANGED } from '../api/categories';
+import { CATEGORIES_CHANGED } from '../api/categories';
 import { piggybanksApi } from '../api/piggybanks';
 import { transactionsApi } from '../api/transactions';
 import type { PiggyBank, Transaction } from '../types';
@@ -22,8 +22,8 @@ export const useLedgerEntries = (bankId?: number, enabled = true): LedgerEntries
 
     useEffect(() => {
         const reload = () => setRevision(current => current + 1);
-        window.addEventListener(CATEGORY_TOTALS_CHANGED, reload);
-        return () => window.removeEventListener(CATEGORY_TOTALS_CHANGED, reload);
+        window.addEventListener(CATEGORIES_CHANGED, reload);
+        return () => window.removeEventListener(CATEGORIES_CHANGED, reload);
     }, []);
 
     useEffect(() => {

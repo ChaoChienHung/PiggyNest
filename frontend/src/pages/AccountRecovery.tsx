@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 import { Mail } from 'lucide-react';
 import { authApi } from '../api/auth';
 import { getApiError } from '../api/client';
+import { getRememberedAccount } from '../utils/rememberedAccount';
 import { PiggyAnimation } from '../components/PiggyCartoon';
 
 export const AccountRecovery = ({ mode }: { mode: 'username' | 'password' }) => {
-    const [email, setEmail] = useState('');
+    const [email, setEmail] = useState(() => getRememberedAccount()?.email ?? '');
     const [code, setCode] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
@@ -93,7 +94,7 @@ export const AccountRecovery = ({ mode }: { mode: 'username' | 'password' }) => 
                             <button type="button" className="text-sm font-semibold" style={{ color: 'var(--accent-primary)', background: 'none', border: 'none', cursor: 'pointer' }} onClick={() => setCodeRequested(false)}>Request another code</button>
                         </form>
                     )}
-                    <p className="text-center text-sm mt-6"><Link to="/login" style={{ color: 'var(--accent-primary)' }}>Back to sign in</Link></p>
+                    <p className="text-center text-sm mt-6"><Link to="/login" style={{ color: 'var(--accent-primary)' }}>Back</Link></p>
                 </div>
             </div>
         </div>

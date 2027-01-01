@@ -1,6 +1,8 @@
 import { useState, useEffect, type ReactNode } from 'react';
 import type { User } from '../types';
 import { authApi } from '../api/auth';
+import { SESSION_ENDED } from '../api/client';
+import { rememberAccount } from '../utils/rememberedAccount';
 import { AuthContext } from './auth-context';
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
@@ -26,6 +28,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         checkToken();
     }, [token]);
 
+    // Also covers a renamed user and sessions that started before accounts were remembered.
+    useEffect(() => {
+        if (user) rememberAccount(user);
+    }, [user]);
+
     const login = (newToken: string, newUser: User) => {
         setToken(newToken);
         setUser(newUser);
@@ -37,6 +44,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setUser(null);
         localStorage.removeItem('piggy_token');
     };
+
+    // An installed phone app has no reload button, so an ended session must lead to the unlock page.
+    useEffect(() => {
+        window.addEventListener(SESSION_ENDED, logout);
+        return () => window.removeEventListener(SESSION_ENDED, logout);
+    }, []);
 
     const updateUser = (updatedUser: User) => {
         setUser(updatedUser);

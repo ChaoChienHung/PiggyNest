@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { piggybanksApi } from '../api/piggybanks';
 import { transactionsApi } from '../api/transactions';
-import { categoriesApi } from '../api/categories';
+import { CATEGORIES_CHANGED, categoriesApi } from '../api/categories';
 import { pendingApi } from '../api/pending';
 import { getApiError } from '../api/client';
 import { recurringApi } from '../api/recurring';
@@ -197,6 +197,13 @@ export const PiggyBankView = () => {
 
     useEffect(() => {
         loadData();
+    }, [loadData]);
+
+    // Settings opens over this page and can rename or delete categories.
+    useEffect(() => {
+        const reload = () => { loadData({ silent: true }); };
+        window.addEventListener(CATEGORIES_CHANGED, reload);
+        return () => window.removeEventListener(CATEGORIES_CHANGED, reload);
     }, [loadData]);
 
     /**

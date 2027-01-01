@@ -4,13 +4,14 @@ PiggyNest is a personal finance app for tracking money across separate PiggyBank
 
 ## Features
 
-- **Accounts:** Register and sign in with email. With SMTP configured, users can receive a username reminder or a code to reset a forgotten password.
-- **PiggyBanks and transactions:** Keep a balance for each PiggyBank and currency. Add, categorize, and edit transactions by ID in the browser or CLI; a new entry can be a percentage of the current balance.
+- **Accounts:** Set a password the first time, then unlock with just that password in the same browser; other accounts sign in with email. With SMTP configured, users can receive a username reminder or a code to reset a forgotten password.
+- **PiggyBanks and transactions:** Keep a balance for each PiggyBank and currency. Add, categorize, and edit transactions by ID in the browser or CLI, or add one straight from the Dashboard; a new entry can be a percentage of the current balance.
 - **Transfers:** Move money between owned PiggyBanks with two linked transactions, or record a transfer to or from an outside account with one transaction.
-- **Recurring and pending:** Schedule repeating entries, on a day you pick, and edit them anytime, including which PiggyBanks pay and how much each, or a percentage of the balance worked out at each run; bills whose amount, date, or currency varies wait in the Pending Cart until you confirm what your bank charged; stage delayed payments before they settle.
-- **Reports:** Compare PiggyBanks in one display currency with daily web exchange rates or your own, view combined charts, inspect daily, monthly, and yearly numeric summaries, and choose which categories count as income and spending.
+- **Recurring and pending:** Schedule repeating entries, on a day you pick, and edit them anytime, including which PiggyBanks pay and how much each, or a percentage of the balance worked out at each run; restart a stopped schedule or run one right away; bills whose amount, date, or currency varies wait in the Pending Cart until you confirm what your bank charged; stage delayed payments before they settle.
+- **Reports:** Compare PiggyBanks in one display currency with daily web exchange rates or your own, view combined charts, inspect daily, monthly, and yearly numeric summaries, and choose which categories count as income and spending. Rename or delete a category and its entries follow.
 - **Financial planning:** Save multiple financial plans (turning one active at a time or disabling all without deleting); set spending caps and savings targets as a percentage or amount of income, each on its own daily, weekly, monthly, or yearly cycle from a start date, track rollover, set aside money for goals across PiggyBanks, and view the planned shares in a pie chart.
 - **Backups:** Export and import Excel backups. Import adds new PiggyBanks; it does not merge independently edited copies of an existing PiggyBank.
+- **Phone:** Open the same app on a phone through your own Tailscale network and add it to the home screen; the computer must be on.
 - **Multiple locations:** Point browser and CLI clients at one shared backend to use the same ledger from different places.
 
 See the [feature guide](docs/specs/features-spec.md) for the implementation areas and links to each feature's detailed behavior.
@@ -39,6 +40,8 @@ npm run dev
 ```
 
 Open `http://localhost:5173`. For account recovery email, configure the backend using [`.env.example`](backend/.env.example) and the [recovery guide](docs/specs/account-recovery-spec.md). To connect from multiple locations, use the [shared backend configuration](docs/specs/data-sync-spec.md#shared-backend-configuration); a reachable backend must be deployed separately.
+
+To use PiggyNest from your phone while the computer is on, follow [phone access over Tailscale](docs/workflows/phone-access-workflow.md).
 
 ## CLI
 

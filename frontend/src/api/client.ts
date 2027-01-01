@@ -7,7 +7,13 @@ export const getApiError = (error: unknown, fallback: string): string => {
     return fallback;
 };
 
-const BACKEND_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api/v1').replace(/\/$/, '');
+// The phone build is served together with the API, so it calls the address it was opened from.
+const BACKEND_URL = import.meta.env.MODE === 'phone'
+    ? '/api/v1'
+    : (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api/v1').replace(/\/$/, '');
+
+/** Sent when the session has ended, so the app can show the unlock page. */
+export const SESSION_ENDED = 'piggynest:session-ended';
 
 export const apiClient = axios.create({
     baseURL: BACKEND_URL,
@@ -29,7 +35,7 @@ apiClient.interceptors.response.use(
     (error) => {
         if (error.response?.status === 401) {
             localStorage.removeItem('piggy_token');
-            // Redirect handled in AuthContext or App routing
+            window.dispatchEvent(new Event(SESSION_ENDED));
         }
         return Promise.reject(error);
     }

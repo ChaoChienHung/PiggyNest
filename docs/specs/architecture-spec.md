@@ -22,12 +22,19 @@ Categories describe purpose, not money movement. `Transfer` is not a user catego
 
 ### Categories left out of totals
 
-`categories.counts_in_totals` (`0018_category_counts_in_totals`, on by default) is the user's choice, made under Settings → Income and spending or in the CLI's category menu. No category name is treated specially. Turning it off suits money that only passes through, such as loans or money held for someone.
+`categories.counts_in_totals` (`0018_category_counts_in_totals`, on by default) is the user's choice, made under Settings → Categories or in the CLI's category menu. No category name is treated specially. Turning it off suits money that only passes through, such as loans or money held for someone.
 
 - **Left out of:** income, spending, category charts, recurring totals, and a plan's income and caps, for past and future entries alike. Turning it on again restores them.
 - **Still included in:** balances, net worth, net change, and a plan's PiggyBank targets, because the money really moved.
 - **One rule:** `Transaction.counts_in_totals` works it out from the owner's category with the same name (ignoring case) and every transaction response carries it, so the browser (`isMoneyFlow`), CLI, and `/statistics` cannot disagree. An entry without a category, or whose category was deleted, counts.
-- Renaming a category does not rename it on existing transactions, so those entries count again until they are moved to the new name.
+
+### Renaming and deleting categories
+
+Transactions, pending items, recurring schedules, and plans store a category's name, so `app/domain/category_changes.py` changes them together, ignoring case and only for the owner. Amounts, dates, and balances never change, and PiggyBank transfers keep their system labels.
+
+- **Rename** (`PUT /api/v1/categories/{id}` with `new_name`) reaches everything that uses the category and keeps its income-and-spending choice. Two categories may not differ only by case.
+- **Delete** (`DELETE /api/v1/categories/{id}`) removes an unused category at once. One in use returns HTTP 409 until the caller passes `move_to=<category id>` or `clear=true` (no category); `GET /api/v1/categories/{id}/usage` counts what uses it. Moved entries then count as their new category does.
+- **Plans:** a category belongs to one cap, so when the new category already has a cap, that cap keeps it. Clearing puts `Uncategorized` in the plan, so it keeps following the same entries.
 
 Older `type=transfer` transactions may lack `transfer_group_id`; some are historical PiggyBank transfers and others may represent bank transfers. `domain/transfer_links.py` identifies PiggyBank pairs only when amount, timestamp, source and target PiggyBank names, categories, and description agree uniquely. The [repair program](../workflows/transfer-repair-workflow.md) audits them and can persist shared IDs. For an unresolved transaction, a person can explicitly link a reviewed debit and credit or mark it as a bank transfer. Until classified, editing or deleting that transaction, or deleting its PiggyBank, returns HTTP 409. Excel import rejects unclassified `type=transfer` transactions; run the repair before exporting data that will be imported elsewhere.
 

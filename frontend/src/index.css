@@ -808,16 +808,29 @@ table tr:last-child td:last-child {
 
 .settings-category-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
-  gap: 0.25rem 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 0.25rem 2rem;
+  list-style: none;
+}
+
+.settings-category-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  min-height: 2.75rem;
+}
+
+.settings-category-row.is-open {
+  grid-column: 1 / -1;
 }
 
 .settings-category-option {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 0.6rem;
   min-width: 0;
-  min-height: 2.5rem;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
@@ -827,6 +840,47 @@ table tr:last-child td:last-child {
   width: 1.1rem;
   height: 1.1rem;
   accent-color: var(--accent-primary);
+}
+
+.settings-category-action {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.settings-category-action:hover,
+.settings-category-action:focus-visible {
+  background: color-mix(in srgb, var(--accent-primary) 15%, transparent);
+  color: var(--text-primary);
+}
+
+.settings-category-form {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.75rem 0;
+}
+
+.settings-category-form p {
+  flex-basis: 100%;
+}
+
+.settings-category-form .input-field,
+.settings-category-form .themed-select {
+  flex: 1 1 12rem;
+  width: auto;
+  min-width: 0;
 }
 
 .settings-rates {
@@ -2592,6 +2646,51 @@ table tr:last-child td:last-child {
   background: var(--bg-secondary);
 }
 
+.auth-text-button {
+  display: block;
+  margin: 1.5rem auto 0;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--accent-primary);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.dashboard-section-bar,
+.dashboard-section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.dashboard-section-bar {
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+}
+
+.add-transaction-dialog:focus {
+  outline: none;
+}
+
+.add-transaction-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.add-transaction-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
 .utility-modal-header {
   display: flex;
   align-items: flex-start;
@@ -2599,6 +2698,10 @@ table tr:last-child td:last-child {
   gap: 1rem;
   padding-bottom: 1rem;
   border-bottom: 1px solid var(--glass-border);
+}
+
+.notification-header {
+  flex-wrap: wrap;
 }
 
 .utility-icon-close {

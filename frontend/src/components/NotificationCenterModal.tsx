@@ -5,6 +5,7 @@ import { notificationsApi } from '../api/notifications';
 import { getApiError } from '../api/client';
 import type { AppNotification } from '../types';
 import { useAuth } from '../context/useAuth';
+import { ConfirmModal } from './ConfirmModal';
 import { asDateFormat, formatDate } from '../utils/dates';
 
 interface NotificationCenterModalProps {
@@ -32,6 +33,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
     const [items, setItems] = useState<AppNotification[]>([]);
     const [unreadCount, setUnreadCount] = useState(0);
     const [activeLetter, setActiveLetter] = useState<AppNotification | null>(null);
+    const [confirmClear, setConfirmClear] = useState(false);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -55,14 +57,15 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
+            // The confirmation closes itself first.
+            if (e.key === 'Escape' && !confirmClear) {
                 if (activeLetter) setActiveLetter(null);
                 else onClose();
             }
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [activeLetter, onClose]);
+    }, [activeLetter, confirmClear, onClose]);
 
     const openLetter = async (note: AppNotification) => {
         setActiveLetter(note);
@@ -88,6 +91,17 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             onUnreadChange(0);
         } catch (err) {
             setError(getApiError(err, 'Failed to mark notifications as read.'));
+        }
+    };
+
+    const handleClearAll = async () => {
+        setConfirmClear(false);
+        setError('');
+        try {
+            await notificationsApi.clear(Math.max(...items.map((n) => n.id)));
+            await loadAll();
+        } catch (err) {
+            setError(getApiError(err, 'Failed to clear notifications.'));
         }
     };
 
@@ -119,7 +133,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                 aria-modal="true"
                 aria-labelledby="notifications-modal-title"
             >
-                <div className="utility-modal-header">
+                <div className="utility-modal-header notification-header">
                     <div className="flex items-center gap-3">
                         <Bell size={22} className="text-accent-primary" />
                         <div>
@@ -140,6 +154,16 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                                 onClick={handleMarkAllRead}
                             >
                                 <CheckCheck size={15} /> Mark all read
+                            </button>
+                        )}
+                        {items.length > 0 && !activeLetter && (
+                            <button
+                                type="button"
+                                className="btn btn-secondary"
+                                style={{ padding: '0.4rem 0.8rem', fontSize: '0.84rem' }}
+                                onClick={() => setConfirmClear(true)}
+                            >
+                                <Trash2 size={15} /> Clear all
                             </button>
                         )}
                         <button type="button" className="btn btn-secondary utility-icon-close" onClick={onClose} aria-label="Close Notifications">
@@ -240,6 +264,15 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                     )}
                 </div>
             </div>
+            <ConfirmModal
+                isOpen={confirmClear}
+                title="Clear all notifications?"
+                message={`${items.length === 1 ? 'The notification' : `All ${items.length} notifications`} will be deleted for good. Transactions and items in Pending stay as they are.`}
+                variant="danger"
+                confirmText="Clear all"
+                onConfirm={() => void handleClearAll()}
+                onCancel={() => setConfirmClear(false)}
+            />
         </div>,
         document.body,
     );
