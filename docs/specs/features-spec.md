@@ -40,6 +40,15 @@ The browser combines selected PiggyBanks in the account's display currency using
 
 Look in [`frontend/`](../../frontend/) for charts and report views, and [`backend/`](../../backend/) for calculations and tests.
 
+## Phone layout
+
+One responsive app serves every screen; at 640px and narrower it changes layout, and features stay in one codebase. `usePhoneLayout.ts` and the phone block at the end of `index.css` must use the same width.
+
+- **Bottom bar** (`MobileNav.tsx`): Home, Queue with the pending count, Add, Planning, and More (Graph Analysis, Reports, Finance Notes, Settings, theme, Lock). It replaces the floating tools and the header buttons except Notifications, and hides while typing.
+- **Add** uses the open page's own form on the Dashboard and a PiggyBank's page (`ledgerEvents.ts`); elsewhere it opens the Add Transaction dialog and reloads the page after saving.
+- **Lists:** PiggyBanks are rows, with pinning and deleting behind Edit. Entries take two lines without their ID, which search still finds.
+- **Filters** are closed until opened, and the button counts those in use.
+
 ## Pending cart, notifications, recurring schedules, and dark mode
 
 - **Pending Cart:** Users can stage delayed payments (such as credit-card authorizations with undecided settlement dates) without affecting PiggyBank balances, then confirm them with a final date and amount to post atomically to the ledger.

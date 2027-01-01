@@ -9,6 +9,7 @@ import { recurringApi } from '../api/recurring';
 import type { Transaction, PiggyBank, Balance, Category, RecurrenceStatus } from '../types';
 import { ArrowLeft, ArrowUpRight, ArrowDownRight, ArrowRight, Plus, Pencil, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
 import { ConfirmModal, type ModalVariant } from '../components/ConfirmModal';
+import { FilterToggle } from '../components/FilterToggle';
 import { FloatingTools } from '../components/FloatingTools';
 import { HeaderQuickTools } from '../components/HeaderQuickTools';
 import { ThemedSelect } from '../components/ThemedSelect';
@@ -16,6 +17,7 @@ import { SettingsDialog } from '../components/SettingsDialog';
 import { DateTextField } from '../components/DateTextField';
 import { RecurringFields } from '../components/RecurringFields';
 import { FilterPicker } from '../components/FilterPicker';
+import { ADD_ENTRY_EVENT } from '../utils/ledgerEvents';
 import { formatMoney, impliedRateLabel } from '../utils/money';
 import { useAuth } from '../context/useAuth';
 import { useRates } from '../context/useRates';
@@ -98,6 +100,8 @@ export const PiggyBankView = () => {
     const [recDraft, setRecDraft] = useState<RecurringDraft>(newRecurringDraft);
     // Currency a new recurring schedule is charged in; '' means this PiggyBank's currency.
     const [recCurrency, setRecCurrency] = useState('');
+    const [filtersOpen, setFiltersOpen] = useState(false);
+    const addFormRef = React.useRef<HTMLDivElement>(null);
     const [quickToolsRefresh, setQuickToolsRefresh] = useState(0);
     const [ruleActionMsg, setRuleActionMsg] = useState('');
     const [editingRuleStatus, setEditingRuleStatus] = useState<RecurrenceStatus>();
@@ -166,6 +170,19 @@ export const PiggyBankView = () => {
      * A silent refresh keeps the current page rendered, so saving or deleting
      * a transaction does not replace the list with a loader and reset scroll.
      */
+    // The phone's bottom bar adds through this page's form, above the list.
+    useEffect(() => {
+        const openAdd = (event: Event) => {
+            event.preventDefault();
+            // An open editor shares the same fields, so it keeps them until it is saved or cancelled.
+            if (editingTxId === null) setShowAdd(true);
+            requestAnimationFrame(() => (editingTxId === null ? addFormRef.current : document.querySelector('.transaction-edit-row'))
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+        };
+        window.addEventListener(ADD_ENTRY_EVENT, openAdd);
+        return () => window.removeEventListener(ADD_ENTRY_EVENT, openAdd);
+    }, [editingTxId]);
+
     const loadData = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
         if (!id) return;
         if (!silent) setIsLoading(true);
@@ -852,7 +869,7 @@ export const PiggyBankView = () => {
                 </div>
             </div>
 
-            <div className="glass-panel balance-card mb-8">
+            <div className="glass-panel balance-card piggy-card mb-8">
                 <div className="balance-card-header">
                     <h1 className="balance-card-title">{bank.name}</h1>
                     <p className="balance-card-subtitle">PiggyBank Details & Savings Nest</p>
@@ -947,7 +964,7 @@ export const PiggyBankView = () => {
                                 setShowAdd(!showAdd);
                             }
                         }}
-                        className="btn btn-primary"
+                        className="btn btn-primary page-add-btn"
                     >
                         <Plus size={16} /> Add Transaction
                     </button>
@@ -955,10 +972,10 @@ export const PiggyBankView = () => {
             </div>
 
             <div role="tabpanel" aria-label="Transactions">
-                {showAdd && editingTxId === null && transactionForm}
+                <div ref={addFormRef} className="transaction-add-slot">{showAdd && editingTxId === null && transactionForm}</div>
 
-                <div className="glass-panel transaction-filter-panel mb-8">
-                    <div className="transaction-filter-grid">
+                <div className={`glass-panel transaction-filter-panel mb-8${filtersOpen ? '' : ' is-collapsed'}`}>
+                    <div className="transaction-filter-grid" id="transaction-filters">
                         <div>
                             <label htmlFor="transaction-sort" className="text-sm font-medium text-text-secondary">Sort by</label>
                             <ThemedSelect
@@ -983,7 +1000,7 @@ export const PiggyBankView = () => {
                         <FilterPicker label="Categories" options={filterCategories.map(category => ({ value: category, label: category || 'Uncategorized' }))}
                             selected={selectedFilterCategories} onChange={values => { setCategoryFilters(values); setPage(1); }}
                             emptyLabel="None" allLabel="Select all" clearLabel="Clear" />
-                        <div>
+                        <div className="filter-search-field">
                             <label htmlFor="filter-search" className="text-sm font-medium text-text-secondary">Search</label>
                             <input
                                 id="filter-search"
@@ -1002,7 +1019,9 @@ export const PiggyBankView = () => {
                     {dateRangeError && <p className="text-sm text-danger" role="alert">{dateRangeError} The previous valid range remains applied.</p>}
                     <div className="transaction-filter-footer">
                         <p className="text-sm text-muted">{matchingTransactions.length} matching transactions.</p>
-                        <button type="button" className="btn btn-secondary text-sm" onClick={() => {
+                        <FilterToggle open={filtersOpen} onToggle={() => setFiltersOpen(current => !current)} controls="transaction-filters"
+                            active={[sortField !== 'date' || sortDirection !== 'desc', typeFilters !== null, categoryFilters !== null, !!appliedFrom || !!appliedTo].filter(Boolean).length} />
+                        <button type="button" className="btn btn-secondary text-sm filter-clear-btn" onClick={() => {
                             setSortField('date');
                             setSortDirection('desc');
                             setCategoryFilters(null);
@@ -1133,7 +1152,7 @@ export const PiggyBankView = () => {
                                         <React.Fragment key={tx.id}>
                                             <tr className={`transaction-entry-row border-b border-glass-border hover:bg-white hover:bg-opacity-5 transition-colors${showAdd && editingTxId === tx.id ? ' transaction-entry-row-active' : ''}${selectionMode && activeSelectedSet.has(tx.id) ? ' transaction-entry-row-selected' : ''}`}>
                                                 {selectionMode && (
-                                                    <td className="p-4 text-center">
+                                                    <td className="p-4 text-center tx-cell-select">
                                                         <input
                                                             type="checkbox"
                                                             className="tx-select-checkbox"
@@ -1143,25 +1162,25 @@ export const PiggyBankView = () => {
                                                         />
                                                     </td>
                                                 )}
-                                                <td className="p-4 whitespace-nowrap">
+                                                <td className="p-4 whitespace-nowrap tx-cell-date">
                                                     {formatDate(tx.date, dateFormat)}
-                                                    <div className="text-xs text-muted">ID #{tx.id}</div>
+                                                    <div className="text-xs text-muted tx-cell-id">ID #{tx.id}</div>
                                                 </td>
-                                                <td className="p-4">
+                                                <td className={`p-4 tx-cell-type${isTransfer ? ' is-transfer' : ''}`}>
                                                     <div className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${badgeClass}`}>
                                                         {icon}
                                                         {typeLabel}
                                                     </div>
                                                 </td>
-                                                <td className="p-4">
+                                                <td className="p-4 tx-cell-category">
                                                     {tx.category ? (
                                                         <span className="inline-block px-2 py-1 bg-white bg-opacity-5 border border-glass-border rounded text-xs">
                                                             {tx.category}
                                                         </span>
                                                     ) : '-'}
                                                 </td>
-                                                <td className="p-4 text-text-secondary">{tx.description || '-'}</td>
-                                                <td className={`p-4 text-right font-medium ${textClass}`}>
+                                                <td className="p-4 text-text-secondary tx-cell-description">{tx.description || '-'}</td>
+                                                <td className={`p-4 text-right font-medium tx-cell-amount ${textClass}`}>
                                                     {formatMoney(tx.amount, bank.currency, true)}
                                                     {tx.original_amount != null && tx.original_currency && (
                                                         <span

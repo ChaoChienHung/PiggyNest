@@ -11,6 +11,7 @@ import { formatMoney } from '../utils/money';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { FilterPicker } from '../components/FilterPicker';
 import { DateTextField } from '../components/DateTextField';
+import { FilterToggle } from '../components/FilterToggle';
 import { FloatingTools } from '../components/FloatingTools';
 import { displayCurrencyOptions, rateSummary } from '../utils/currency';
 
@@ -33,6 +34,7 @@ export const Reports = () => {
     const [toText, setToText] = useState('');
     const [from, setFrom] = useState<string | null>(null);
     const [to, setTo] = useState<string | null>(null);
+    const [filtersOpen, setFiltersOpen] = useState(false);
     const dateFormat = asDateFormat(user?.date_format);
     const displayCurrency = user?.display_currency ?? 'NTD';
     const hidden = user?.net_worth_hidden ?? false;
@@ -69,8 +71,10 @@ export const Reports = () => {
                 onChange={async value => { try { updateUser(await authApi.updateDisplayCurrency(value)); } catch (err) { console.error(err); } }}
                 options={displayCurrencyOptions(banks.map(bank => bank.currency), displayCurrency)} />
         </header>
-        <section className="glass-panel p-6 mb-8 reports-filter-panel" aria-label="Report filters">
-            <div className="reports-filter-grid">
+        <section className={`glass-panel p-6 mb-8 reports-filter-panel${filtersOpen ? '' : ' is-collapsed'}`} aria-label="Report filters">
+            <FilterToggle open={filtersOpen} onToggle={() => setFiltersOpen(current => !current)} controls="report-filters"
+                active={[selectedIds !== null, categories !== null, !!from || !!to].filter(Boolean).length} />
+            <div className="reports-filter-grid" id="report-filters">
                 <FilterPicker label="PiggyBanks" options={banks.map(bank => ({ value: bank.id, label: `${bank.name} (${bank.currency})` }))}
                     selected={selected} onChange={values => { setSelectedIds(values); setCategories(null); }} emptyLabel="None" clearLabel="Clear all" />
                 <FilterPicker label="Categories" options={categoryOptions.map(category => ({ value: category, label: category || 'Uncategorized' }))}

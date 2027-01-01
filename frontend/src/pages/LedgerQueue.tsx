@@ -11,6 +11,7 @@ import { RecurringPlans } from '../components/RecurringPlans';
 import { useAuth } from '../context/useAuth';
 import type { PendingTransaction, PiggyBank, RecurringRule } from '../types';
 import { asDateFormat } from '../utils/dates';
+import { announceLedgerChange } from '../utils/ledgerEvents';
 
 const SECTIONS = { pending: 'Pending', recurring: 'Recurring' } as const;
 type Section = keyof typeof SECTIONS;
@@ -58,7 +59,7 @@ export const LedgerQueue = () => {
     };
 
     return (
-        <main className="container page-layout-container with-floating-tools animate-fade-in">
+        <main className="container page-layout-container with-floating-tools animate-fade-in nav-root-page ledger-queue-page">
             <header className="reports-header">
                 <div>
                     <Link to={backTarget} className="text-accent-primary">← Back</Link>
@@ -94,7 +95,7 @@ export const LedgerQueue = () => {
             ) : (
                 <div role="tabpanel" aria-label={SECTIONS[section]}>
                     {section === 'pending' ? (
-                        <PendingQueue items={pending} banks={banks} dateFormat={dateFormat} onChanged={load} />
+                        <PendingQueue items={pending} banks={banks} dateFormat={dateFormat} onChanged={() => { announceLedgerChange(); return load(); }} />
                     ) : (
                         <RecurringPlans
                             rules={rules}
@@ -103,7 +104,7 @@ export const LedgerQueue = () => {
                             hidden={user?.net_worth_hidden ?? false}
                             dateFormat={dateFormat}
                             // A new or changed schedule can already be due, which adds to Pending.
-                            onChange={next => { setRules(next); load(); }}
+                            onChange={next => { setRules(next); load().then(announceLedgerChange); }}
                         />
                     )}
                 </div>

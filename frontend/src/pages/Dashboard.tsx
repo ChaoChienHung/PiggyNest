@@ -16,6 +16,7 @@ import { goalsApi } from '../api/goals';
 import { convertAmount, displayCurrencyOptions } from '../utils/currency';
 import { savingsPool } from '../utils/goals';
 import { authApi } from '../api/auth';
+import { ADD_ENTRY_EVENT, announceLedgerChange } from '../utils/ledgerEvents';
 
 interface PiggyBankWithBalance extends PiggyBank {
     details?: Balance;
@@ -37,6 +38,7 @@ export const Dashboard = () => {
     const [newCurrency, setNewCurrency] = useState('USD');
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [addOpen, setAddOpen] = useState(false);
+    const [editingBanks, setEditingBanks] = useState(false);
     const [addedMessage, setAddedMessage] = useState('');
     const [quickToolsRefresh, setQuickToolsRefresh] = useState(0);
     const addButtonRef = React.useRef<HTMLButtonElement>(null);
@@ -94,6 +96,20 @@ export const Dashboard = () => {
     useEffect(() => {
         loadData();
     }, []);
+
+    // The phone's bottom bar adds through this page's dialog, or its first PiggyBank form.
+    const hasBanks = piggyBanks.length > 0;
+    useEffect(() => {
+        const openAdd = (event: Event) => {
+            event.preventDefault();
+            if (isLoading) return;
+            setAddedMessage('');
+            if (hasBanks) setAddOpen(true);
+            else setShowCreate(true);
+        };
+        window.addEventListener(ADD_ENTRY_EVENT, openAdd);
+        return () => window.removeEventListener(ADD_ENTRY_EVENT, openAdd);
+    }, [hasBanks, isLoading]);
 
     /**
      * Form submission handler to dispatch the create API call for a new PiggyBank.
@@ -197,7 +213,7 @@ export const Dashboard = () => {
                 </div>
             </header>
 
-            <div className="glass-panel p-8 mb-10 networth-card">
+            <div className="glass-panel p-8 mb-10 networth-card piggy-card">
                 <div className="networth-main">
                     <div className="networth-top-row">
                         <div className="networth-metrics">
@@ -270,8 +286,14 @@ export const Dashboard = () => {
                 <h3 className="dashboard-section-title">Piggy Banks</h3>
                 <div className="dashboard-section-actions">
                     {piggyBanks.length > 0 && (
-                        <button ref={addButtonRef} type="button" onClick={() => { setAddedMessage(''); setAddOpen(true); }} className="btn btn-primary">
+                        <button ref={addButtonRef} type="button" onClick={() => { setAddedMessage(''); setAddOpen(true); }} className="btn btn-primary page-add-btn">
                             <Plus size={18} /> Add Transaction
+                        </button>
+                    )}
+                    {piggyBanks.length > 0 && (
+                        <button type="button" className="btn btn-secondary piggybank-edit-btn" aria-pressed={editingBanks}
+                            onClick={() => setEditingBanks(current => !current)}>
+                            {editingBanks ? 'Done' : 'Edit'}
                         </button>
                     )}
                     <button
@@ -338,28 +360,27 @@ export const Dashboard = () => {
                     </button>
 
                     {/* Smooth Horizontal Carousel Scrollbar Container */}
-                    <div className="carousel-container" ref={carouselRef}>
+                    <div className={`carousel-container${editingBanks ? ' is-editing' : ''}`} ref={carouselRef}>
                         {piggyBanks.map((pb) => (
                             <Link
                                 key={pb.id}
                                 to={`/piggybanks/${pb.id}`}
                                 className={`glass-panel hover-bounce p-6 group block carousel-card${pb.is_pinned ? ' carousel-card-pinned' : ''}`}
-                                style={{ display: 'flex', flexDirection: 'column', minHeight: '250px' }}
                             >
-                                <div className="flex justify-between items-start mb-4">
-                                    <h4 className="font-semibold text-text-primary" style={{ fontSize: '1.5rem' }}>{pb.name}</h4>
+                                <div className="flex justify-between items-start mb-4 carousel-card-head">
+                                    <h4 className="font-semibold text-text-primary carousel-card-name">{pb.name}{!!pb.is_pinned && <Pin className="carousel-card-pin-mark" size={13} role="img" aria-label="Pinned" />}</h4>
                                     <ArrowRight size={18} className="text-muted group-hover:text-accent-primary transition-colors" />
                                 </div>
 
-                                <p className="text-text-secondary mb-1" style={{ fontSize: '0.9rem', fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Current Balance</p>
-                                <p className="font-bold text-text-primary" style={{ fontSize: '1.6rem' }}>{formatMoney(pb.details?.balance ?? 0, pb.currency)}</p>
-                                {pb.currency !== displayCurrency && <p className="text-sm text-text-secondary" title={convertedByBank.get(pb.id)?.explanation && convertedByBank.get(pb.id)?.rateSource
+                                <p className="text-text-secondary mb-1 carousel-card-label">Current Balance</p>
+                                <p className="font-bold text-text-primary carousel-card-balance">{formatMoney(pb.details?.balance ?? 0, pb.currency)}</p>
+                                {pb.currency !== displayCurrency && <p className="text-sm text-text-secondary carousel-card-converted" title={convertedByBank.get(pb.id)?.explanation && convertedByBank.get(pb.id)?.rateSource
                                     ? `${convertedByBank.get(pb.id)?.explanation}; ${convertedByBank.get(pb.id)?.rateSource}` : undefined}>
                                     {ratesLoading ? 'Loading rate…' : convertedByBank.get(pb.id)
                                         ? `≈ ${formatMoney(convertedByBank.get(pb.id)!.amount, displayCurrency)}` : 'Rate needed in Settings'}
                                 </p>}
 
-                                <div className="carousel-card-available">
+                                <div className={`carousel-card-available${(pb.details?.pending_count ?? 0) > 0 ? '' : ' has-no-pending'}`}>
                                     <p className="carousel-card-available-label">Available Balance</p>
                                     <p className="carousel-card-available-amount">
                                         {formatMoney(pb.details?.available_balance ?? pb.details?.balance ?? 0, pb.currency)}
@@ -384,8 +405,8 @@ export const Dashboard = () => {
                                     </p>
                                 </div>
 
-                                <div className="flex justify-between items-center mt-auto pt-4" style={{ marginTop: 'auto' }}>
-                                    <p className="text-muted" style={{ fontSize: '1.0rem' }}>
+                                <div className="flex justify-between items-center pt-4 carousel-card-foot">
+                                    <p className="text-muted carousel-card-count">
                                         {pb.details?.transaction_count || 0} transactions
                                     </p>
                                     <div className="flex items-center gap-2">
@@ -461,6 +482,7 @@ export const Dashboard = () => {
                         closeAdd();
                         setAddedMessage(message);
                         setQuickToolsRefresh(current => current + 1);
+                        announceLedgerChange();
                         loadData();
                     }}
                 />

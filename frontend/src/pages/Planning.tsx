@@ -690,7 +690,7 @@ export const Planning = () => {
     };
 
     return (
-        <main className="container page-layout-container with-floating-tools animate-fade-in planning-page">
+        <main className="container page-layout-container with-floating-tools animate-fade-in nav-root-page planning-page">
             <header className="reports-header">
                 <div>
                     <Link to="/" className="text-accent-primary">← Back</Link>

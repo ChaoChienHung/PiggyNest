@@ -8,6 +8,15 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
 
 ## Awaiting review
 
+- [ ] T-071 A layout made for phones
+  - **Context:** On phones the header filled three rows, cards were cut off, filters took a whole screen, and the floating pig covered content.
+  - **Acceptance:** Every page is easy to read and use at 375px, and the desktop layout stays the same.
+  - **Deliverables:**
+    - [x] Bottom bar with Add in the middle, compact lists, closed filters, and dialogs that rise from the bottom.
+    - [x] Buttons and inputs use the app's font on every screen.
+  - **Evidence:** 209 backend tests, frontend node tests, lint, and build; browser checks on a throwaway database at 320px, 375px, and 1280px, with dark mode checked at phone width.
+  - **Review focus:** Try it on a real phone, especially typing with the keyboard open.
+
 - [ ] T-070 Unlock a new browser or phone with only the password
   - **Context:** T-064 remembered the account per browser, so a phone still asked for the email the first time.
   - **Acceptance:** A new device asks only for the password, and nothing reveals whose account it is before that.

@@ -12,6 +12,7 @@ import { rateSummary } from '../utils/currency';
 import { ThemedSelect } from './ThemedSelect';
 import { ExpenseCategoryChart } from './ExpenseCategoryChart';
 import { FilterPicker } from './FilterPicker';
+import { FilterToggle } from './FilterToggle';
 import { DateTextField } from './DateTextField';
 import { PeriodTransactionsModal } from './PeriodTransactionsModal';
 
@@ -37,6 +38,7 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
     const [toText, setToText] = useState('');
     const [from, setFrom] = useState<string | null>(null);
     const [to, setTo] = useState<string | null>(null);
+    const [filtersOpen, setFiltersOpen] = useState(false);
     const [inspectedPeriod, setInspectedPeriod] = useState<string | null>(null);
     const [scope, setScope] = useState<RecurringScope>('all');
     const [reportInCharged, setReportInCharged] = useState(false);
@@ -203,7 +205,7 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
         return <div className="glass-panel p-6 mb-8 text-muted">PiggyBank not found.</div>;
     }
 
-    return <section className="glass-panel p-6 mb-8 animate-fade-in" aria-label="Financial analytics">
+    return <section className={`glass-panel p-6 mb-8 animate-fade-in analytics-panel${filtersOpen ? '' : ' is-collapsed'}`} aria-label="Financial analytics">
         <div className="analytics-heading">
             <h2 className="text-xl font-bold">{lockedBank ? `${lockedBank.name} Analytics` : 'Financial Analytics'}</h2>
             <div className="analytics-heading-actions">
@@ -243,7 +245,9 @@ export const StatisticsCharts = ({ lockedBankId, ledger, onOpenSettings }: Stati
             </div>
         </div>
         {error && <p role="alert" className="text-danger">{error}</p>}
-        <div className={`analytics-picker-row${isSingleBank ? ' analytics-picker-row--single' : ''}`}>
+        <FilterToggle open={filtersOpen} onToggle={() => setFiltersOpen(current => !current)} controls="analytics-filters"
+            active={[!isSingleBank && selectedIds !== null, categories !== null, !!from || !!to].filter(Boolean).length} />
+        <div id="analytics-filters" className={`analytics-picker-row${isSingleBank ? ' analytics-picker-row--single' : ''}`}>
             {!isSingleBank && (
                 <FilterPicker
                     label="PiggyBanks"
