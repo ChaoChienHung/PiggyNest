@@ -1,5 +1,5 @@
 """Recurring plans: split accounts, editing, first-of-period staging, and merging."""
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from alembic import command
@@ -323,3 +323,42 @@ def test_run_now_stages_when_confirmation_is_needed_and_is_guarded(client, rent)
         "piggy_bank_id": uob, "balance_percent": 1, "type": "income", "start_date": "2099-01-31"}).json()
     nothing = client.post(f"/api/v1/recurring/{empty['id']}/run-now", headers=headers)
     assert nothing.status_code == 409 and "0.00" in nothing.json()["detail"]
+
+
+@pytest.mark.parametrize("tx_type", ["expense", "transfer_out"])
+def test_reminder_comes_once_within_its_days_and_stays_cleared(client, rent, tx_type):
+    headers, uob, _, create = rent
+    soon = lambda days: (date.today() + timedelta(days=days)).isoformat()
+    reminders = lambda: [n for n in client.get("/api/v1/notifications", headers=headers).json()["items"]
+                         if n["kind"] == "recurring_reminder"]
+    assert create(type=tx_type, start_date=soon(3)).json()["remind_days"] is None
+    rule = create(type=tx_type, start_date=soon(4), remind_days=3).json()
+    url = f"/api/v1/recurring/{rule['id']}"
+    assert reminders() == []
+
+    client.put(url, headers=headers, json={"remind_days": 4})
+    note, = reminders()
+    assert note["title"] == "Coming up: Rental" and soon(4) in note["body"] and "UOB: -600.00 SGD" in note["body"]
+    assert len(reminders()) == 1
+    client.delete(f"/api/v1/notifications?up_to={note['id']}", headers=headers)
+    assert reminders() == []
+
+    # Another date is another run; a paused schedule or one without a reminder stays quiet.
+    client.put(url, headers=headers, json={"next_run_date": soon(2), "status": "paused"})
+    assert reminders() == []
+    client.put(url, headers=headers, json={"status": "active", "remind_days": None})
+    assert reminders() == []
+    client.put(url, headers=headers, json={"remind_days": 2})
+    assert len(reminders()) == 1
+    assert client.get("/api/v1/notifications", headers=_login(client, "remind_other")).json()["items"] == []
+    assert _entries(client, headers, uob) == []
+    assert client.put(url, headers=headers, json={"remind_days": 0}).status_code == 422
+
+
+def test_converted_entry_keeps_its_reminder(client, rent):
+    headers, uob, _, _ = rent
+    entry = client.post(f"/api/v1/piggy-banks/{uob}/transactions", headers=headers, json={
+        "amount": -10, "type": "expense", "date": f"{date.today().isoformat()}T00:00:00"}).json()
+    rule = client.post(f"/api/v1/transactions/{entry['id']}/convert-to-recurring", headers=headers, json={
+        "frequency": "weekly", "remind_days": 7}).json()
+    assert rule["remind_days"] == 7

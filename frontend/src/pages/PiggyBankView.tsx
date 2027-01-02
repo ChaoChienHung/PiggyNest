@@ -295,6 +295,7 @@ export const PiggyBankView = () => {
                         frequency: recDraft.frequency,
                         interval: draftInterval(recDraft),
                         end_date: parsedRecEnd,
+                        remind_days: recDraft.remindDays,
                     });
                     announceLedgerChange();
                 } else {

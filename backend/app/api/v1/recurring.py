@@ -135,6 +135,7 @@ def serialize_rule(db: Session, rule: RecurringRule, execution_count: int = 0, r
         estimated_amount=first.estimated_amount if first else None,
         requires_confirmation=rule_requires_confirmation(rule),
         flexible_date=bool(rule.flexible_date),
+        remind_days=rule.remind_days,
         type=rule.type,
         category=rule.category,
         description=rule.description,
@@ -222,6 +223,7 @@ def create_recurring_rule(
         currency=currency,
         requires_confirmation=payload.requires_confirmation or payload.flexible_date,
         flexible_date=payload.flexible_date,
+        remind_days=payload.remind_days,
         type=payload.type,
         category=canonical_category(payload.category),
         description=payload.description,
@@ -331,6 +333,8 @@ def update_recurring_rule(
         raise HTTPException(status_code=409, detail="Choose PiggyBanks that pay the whole amount before resuming.")
     if data.get("flexible_date") is not None:
         rule.flexible_date = data["flexible_date"]
+    if "remind_days" in data:
+        rule.remind_days = data["remind_days"]
     if data.get("requires_confirmation") is not None:
         rule.requires_confirmation = data["requires_confirmation"]
     if rule.flexible_date:

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { NotebookPen, Pencil, Pin, Plus, Save, Search, Trash2, X } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
 import { isDraftDirty, useNotes } from '../context/notes-context';
@@ -287,18 +286,15 @@ export const NotesWorkspace = ({ inDialog = false }: NotesWorkspaceProps) => {
                     )}
                 </section>
             </div>
-            {createPortal(
-                <ConfirmModal
-                    isOpen={deleteTarget !== null}
-                    title="Delete Note"
-                    message={deleteTarget ? `Delete "${deleteTarget.title}" permanently?` : ''}
-                    variant="danger"
-                    confirmText="Delete"
-                    onConfirm={handleConfirmDelete}
-                    onCancel={() => setDeleteTarget(null)}
-                />,
-                document.body,
-            )}
+            <ConfirmModal
+                isOpen={deleteTarget !== null}
+                title="Delete Note"
+                message={deleteTarget ? `Delete "${deleteTarget.title}" permanently?` : ''}
+                variant="danger"
+                confirmText="Delete"
+                onConfirm={handleConfirmDelete}
+                onCancel={() => setDeleteTarget(null)}
+            />
         </>
     );
 };

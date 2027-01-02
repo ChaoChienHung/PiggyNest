@@ -8,6 +8,31 @@ Completed work awaiting human review. Unfinished work is in [TODO.md](TODO.md); 
 
 ## Awaiting review
 
+- [ ] T-077 Softer light mode
+  - **Context:** Light mode was too bright.
+  - **Acceptance:** Pages and panels are less bright but still pink, text stays readable, and dark mode is unchanged.
+  - **Deliverables:**
+    - [x] Softer page and panel colors, with slightly darker secondary text.
+  - **Evidence:** Build and browser checks at 1280px and 375px.
+  - **Review focus:** Whether the brightness feels right on your own screens.
+
+- [ ] T-076 Optional reminder before a recurring run
+  - **Context:** Nothing said that a bill was about to run.
+  - **Acceptance:** Each schedule can notify some days ahead, off by default, once per run.
+  - **Deliverables:**
+    - [x] **Remind me** in the add forms and the schedule editor; the list shows the choice.
+    - [x] Migration `0019`; a cleared reminder does not come back.
+  - **Evidence:** `test_recurring_accounts.py` (expense and bank transfer), the full backend suite, and a browser check on a throwaway database.
+  - **Review focus:** Reminders show only inside PiggyNest, not as phone notifications.
+
+- [ ] T-075 Confirmation windows always in the middle of the screen
+  - **Context:** On a long page, deleting a transaction or a PiggyBank opened the confirmation partly or wholly off screen.
+  - **Acceptance:** Every confirmation opens in the middle of the screen.
+  - **Deliverables:**
+    - [x] `ConfirmModal` renders outside the page, so each place that uses it is covered.
+  - **Evidence:** Measured in the browser on scrolled pages: Dashboard, PiggyBank, Recurring, Planning, Goals, Finance Notes, and Notifications; PiggyBank also at 375px.
+  - **Review focus:** None beyond a quick look.
+
 - [ ] T-074 Drag across a chart to zoom, and period details in the middle of the screen
   - **Context:** Looking closer at part of a chart meant typing two dates, and the details window opened in the middle of the long panel, often out of sight.
   - **Acceptance:** Holding, dragging, and letting go zooms to that stretch, and the details window always opens on screen.

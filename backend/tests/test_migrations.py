@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.migrations import _build_alembic_config, run_migrations
 
-HEAD_REVISION = "0018_category_counts_in_totals"
+HEAD_REVISION = "0019_recurring_reminders"
 
 
 EXPECTED_TABLES = {

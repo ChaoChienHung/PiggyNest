@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
+from app.domain.recurring import remind_upcoming
 from app.models.notification import Notification
 from app.models.user import User
 from app.schemas.notification import NotificationListResponse, NotificationRead
@@ -17,7 +18,8 @@ def list_notifications(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """List in-app notifications for the authenticated user, newest first."""
+    """Add any reminder that is due, then list the user's notifications, newest first."""
+    remind_upcoming(db, current_user.id)
     items = (
         db.query(Notification)
         .filter(Notification.user_id == current_user.id)

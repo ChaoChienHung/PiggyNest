@@ -42,6 +42,11 @@ class RecurringRule(Base):
     # empty, and the owner enters the real date when confirming. Implies requires_confirmation.
     flexible_date: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
 
+    # Days ahead to notify the owner of the next run; null for no reminder.
+    remind_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # The run already announced, so a cleared reminder does not come back.
+    reminded_run_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+
     # 'daily' | 'weekly' | 'monthly' | 'yearly'
     frequency: Mapped[str] = mapped_column(String(20), nullable=False, default="monthly")
     interval: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")

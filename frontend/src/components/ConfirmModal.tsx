@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 export type ModalVariant = 'danger' | 'warning' | 'info' | 'success';
 
@@ -65,7 +66,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 
     if (!isOpen) return null;
 
-    return (
+    // On the body: inside a page or panel, its animation or blur would center this on that, not on the screen.
+    return createPortal(
         <div className="confirm-modal-backdrop" onClick={onCancel}>
             <div
                 ref={panelRef}
@@ -109,6 +111,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
                     </button>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body,
     );
 };

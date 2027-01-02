@@ -55,6 +55,8 @@ class RecurringRuleCreate(BaseModel):
     currency: Optional[Currency] = None
     requires_confirmation: bool = False
     flexible_date: bool = False
+    # Days ahead to notify the owner of each run; null for no reminder.
+    remind_days: Optional[int] = Field(default=None, ge=1, le=30)
     # When attaching a rule to an already-created transaction, pass its ID so that
     # start_date is recorded as already executed instead of double-posting.
     initial_transaction_id: Optional[int] = None
@@ -105,6 +107,8 @@ class RecurringRuleUpdate(BaseModel):
     currency: Optional[Currency] = None
     requires_confirmation: Optional[bool] = None
     flexible_date: Optional[bool] = None
+    # Sending null turns the reminder off.
+    remind_days: Optional[int] = Field(default=None, ge=1, le=30)
     # Replaces every account. Without it, a new amount follows only when one PiggyBank pays.
     accounts: Optional[List[RecurringAccountInput]] = Field(default=None, min_length=1)
 
@@ -172,6 +176,7 @@ class RecurringRuleRead(BaseModel):
     # Effective values: true whenever runs wait in the Pending Cart (always for cross-currency).
     requires_confirmation: bool = False
     flexible_date: bool = False
+    remind_days: Optional[int] = None
     type: str
     category: Optional[str] = None
     description: Optional[str] = None

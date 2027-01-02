@@ -18,6 +18,7 @@ const kindLabel = (kind: string) => {
         case 'pending_created': return 'Pending Cart';
         case 'pending_confirmed': return 'Confirmed';
         case 'recurring_posted': return 'Recurring';
+        case 'recurring_reminder': return 'Coming up';
         case 'budget_alert': return 'Budget Alert';
         default: return 'Notice';
     }

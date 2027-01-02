@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Pause, Pencil, PiggyBank as PiggyBankIcon, Play, Plus, Square, X, Zap } from 'lucide-react';
 import { getApiError } from '../api/client';
 import { recurringApi } from '../api/recurring';
@@ -12,6 +11,7 @@ import { MONTH_DAYS, MONTH_NAMES, WEEKDAYS, daysInMonthNoLeap, nextRunOn, repeat
 import { ConfirmModal } from './ConfirmModal';
 import { DateTextField } from './DateTextField';
 import { PlanEditorDialog } from './PlanEditorDialog';
+import { ReminderSelect } from './ReminderSelect';
 import { ThemedSelect } from './ThemedSelect';
 
 interface RecurringPlansProps {
@@ -43,6 +43,7 @@ interface Draft {
     end: string;
     flexible: boolean;
     confirm: boolean;
+    remindDays: number | null;
     accounts: AccountDraft[];
 }
 
@@ -83,7 +84,7 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
         setError('');
         setDraft({
             rule: null, name: '', type: 'expense', amount: '', percent: false, currency: banks[0]?.currency ?? 'NTD', category: '',
-            frequency: 'monthly', interval: '1', pick: repeatDayFrom(today), end: '', flexible: false, confirm: false,
+            frequency: 'monthly', interval: '1', pick: repeatDayFrom(today), end: '', flexible: false, confirm: false, remindDays: null,
             accounts: [{ bankId: banks[0] ? String(banks[0].id) : '', amount: '' }],
         });
     };
@@ -104,6 +105,7 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
             end: rule.end_date ? formatDate(rule.end_date, dateFormat) : '',
             flexible: !!rule.flexible_date,
             confirm: !!rule.requires_confirmation,
+            remindDays: rule.remind_days ?? null,
             accounts: rule.accounts.length > 0
                 ? rule.accounts.map(account => ({ bankId: String(account.piggy_bank_id), amount: String(Math.abs(account.amount)) }))
                 : [{ bankId: '', amount: '' }],
@@ -177,6 +179,7 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
             end_date: end,
             flexible_date: draft.flexible,
             requires_confirmation: pending,
+            remind_days: draft.remindDays,
             accounts: draft.accounts.map(account => ({
                 piggy_bank_id: Number(account.bankId),
                 ...(draft.percent ? {} : { amount: signed(isSplit ? account.amount : draft.amount) }),
@@ -309,6 +312,7 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
                                             {ended ? 'No future runs' : rule.status === 'paused' ? 'On hold'
                                                 : `${rule.requires_confirmation ? 'To Pending' : 'Posts'} on ${formatDate(rule.next_run_date, dateFormat)}`}
                                             {!ended && rule.flexible_date ? ' · date varies' : ''}
+                                            {!ended && rule.remind_days ? ` · Reminds ${rule.remind_days} ${rule.remind_days === 1 ? 'day' : 'days'} before` : ''}
                                             {rule.end_date ? ` · Ends ${formatDate(rule.end_date, dateFormat)}` : ''}
                                             {` · Run ${rule.execution_count}×`}
                                         </p>
@@ -634,41 +638,38 @@ export const RecurringPlans = ({ rules, banks, categories, hidden, dateFormat, o
                                 Next: {formatDate(nextRun, dateFormat)}
                                 {nextRun <= today && ' (as soon as you save)'}
                             </p>
+                            <div className="planning-field">
+                                <label htmlFor="recurring-remind" className="text-sm">Remind me (optional)</label>
+                                <ReminderSelect id="recurring-remind" value={draft.remindDays} onChange={remindDays => patch({ remindDays })} />
+                            </div>
                         </fieldset>
                     </form>
                 </PlanEditorDialog>
             )}
 
-            {/* Outside the panel, whose blur would trap a fixed overlay inside it. */}
-            {createPortal(
-                <ConfirmModal
-                    isOpen={runTarget !== null}
-                    title={`Run ${runTarget ? nameOf(runTarget) : ''} now?`}
-                    message={runTarget
-                        ? `${runTarget.requires_confirmation ? 'One entry goes to Pending for you to confirm' : 'One entry is added to the ledger'}, dated today. ${runTarget.status === 'active' ? `The next run stays on ${formatDate(runTarget.next_run_date, dateFormat)}.` : `The schedule stays ${runTarget.status}.`}`
-                        : ''}
-                    variant="info"
-                    confirmText="Run now"
-                    onConfirm={() => void runNow()}
-                    onCancel={() => setRunTarget(null)}
-                />,
-                document.body,
-            )}
+            <ConfirmModal
+                isOpen={runTarget !== null}
+                title={`Run ${runTarget ? nameOf(runTarget) : ''} now?`}
+                message={runTarget
+                    ? `${runTarget.requires_confirmation ? 'One entry goes to Pending for you to confirm' : 'One entry is added to the ledger'}, dated today. ${runTarget.status === 'active' ? `The next run stays on ${formatDate(runTarget.next_run_date, dateFormat)}.` : `The schedule stays ${runTarget.status}.`}`
+                    : ''}
+                variant="info"
+                confirmText="Run now"
+                onConfirm={() => void runNow()}
+                onCancel={() => setRunTarget(null)}
+            />
 
-            {createPortal(
-                <ConfirmModal
-                    isOpen={deleteTarget !== null}
-                    title="Delete schedule permanently?"
-                    message={deleteTarget
-                        ? `Deleting “${nameOf(deleteTarget)}” cannot be undone. Past entries stay in your ledger and count as one-time in statistics.`
-                        : ''}
-                    variant="danger"
-                    confirmText="Delete"
-                    onConfirm={() => void remove()}
-                    onCancel={() => setDeleteTarget(null)}
-                />,
-                document.body,
-            )}
+            <ConfirmModal
+                isOpen={deleteTarget !== null}
+                title="Delete schedule permanently?"
+                message={deleteTarget
+                    ? `Deleting “${nameOf(deleteTarget)}” cannot be undone. Past entries stay in your ledger and count as one-time in statistics.`
+                    : ''}
+                variant="danger"
+                confirmText="Delete"
+                onConfirm={() => void remove()}
+                onCancel={() => setDeleteTarget(null)}
+            />
         </section>
     );
 };

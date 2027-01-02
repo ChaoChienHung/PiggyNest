@@ -515,6 +515,7 @@ def convert_transaction_to_recurring(
         next_run_date=next_run,
         anchor_day=anchor_day,
         end_date=payload.end_date,
+        remind_days=payload.remind_days,
         status=initial_status,
     )
     rule.amount = final_amount

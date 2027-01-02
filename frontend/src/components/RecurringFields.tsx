@@ -3,6 +3,7 @@ import { formatDate, parseDate, todayIsoDate, type DateFormat } from '../utils/d
 import { MONTH_DAYS, MONTH_NAMES, WEEKDAYS, daysInMonthNoLeap, repeatDayFrom, runAfter, type RepeatDay } from '../utils/recurrence';
 import { draftInterval, firstRunOf, type RecurringDraft, type WhenDue } from '../utils/recurringDraft';
 import { DateTextField } from './DateTextField';
+import { ReminderSelect } from './ReminderSelect';
 import { ThemedSelect } from './ThemedSelect';
 
 interface RecurringFieldsProps {
@@ -103,6 +104,10 @@ export const RecurringFields = ({ idPrefix, draft, onChange, entryDate, dateForm
                 )}
                 <DateTextField id={`${idPrefix}-end`} label="End Date (optional)" value={draft.end}
                     onChange={value => patch({ end: value })} dateFormat={dateFormat} />
+                <div>
+                    <label htmlFor={`${idPrefix}-remind`}>Remind me (optional)</label>
+                    <ReminderSelect id={`${idPrefix}-remind`} value={draft.remindDays} onChange={remindDays => patch({ remindDays })} />
+                </div>
             </div>
             <p className="recurring-fields-summary" role="status">{summary}</p>
         </div>

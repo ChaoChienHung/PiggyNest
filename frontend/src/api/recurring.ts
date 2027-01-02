@@ -17,6 +17,8 @@ export type RecurringPlanPayload = EntrySize & {
     end_date?: string | null;
     requires_confirmation?: boolean;
     flexible_date?: boolean;
+    /** null for no reminder. */
+    remind_days?: number | null;
 };
 
 export const recurringApi = {

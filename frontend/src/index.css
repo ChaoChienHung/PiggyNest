@@ -2,13 +2,13 @@
 
 :root {
   /* Cute Soft Pastel Palette */
-  --bg-primary: #fff8fa;
-  --bg-secondary: #ffffff;
-  --bg-tertiary: #fff1f4;
+  --bg-primary: #f6e9ed;
+  --bg-secondary: #fffafb;
+  --bg-tertiary: #faeaee;
 
   --text-primary: #4a3e4b;
-  --text-secondary: #8c768f;
-  --text-muted: #bda2c0;
+  --text-secondary: #79647c;
+  --text-muted: #a184a5;
 
   --accent-primary: #ff8da1; /* Cute Piglet Pink */
   --accent-hover: #ff738c;
@@ -21,12 +21,12 @@
   --coin-gold: #ffd166; /* Shiny Gold Coin Yellow */
   --coin-gold-hover: #ffc233;
 
-  --glass-bg: rgba(255, 255, 255, 0.75);
+  --glass-bg: rgba(255, 250, 251, 0.78);
   --glass-border: rgba(255, 141, 161, 0.15);
 
-  --chart-tooltip-bg: rgba(255, 255, 255, 0.96);
+  --chart-tooltip-bg: rgba(255, 250, 251, 0.96);
   --chart-grid: rgba(255, 141, 161, 0.15);
-  --chart-axis: #8c768f;
+  --chart-axis: #79647c;
   --chart-area-fill: #ffe5ea;
 
   /* Plan Report: caps (spend at most) are warm, targets (save at least) are blue */
@@ -171,7 +171,7 @@ body {
   /* Safari-compatible silky smooth animated drifting gradient background */
   background: radial-gradient(circle at 10% 20%, rgba(255, 229, 234, 0.6) 0%, rgba(255, 229, 234, 0) 65%),
               radial-gradient(circle at 90% 80%, rgba(255, 244, 214, 0.5) 0%, rgba(255, 244, 214, 0) 65%),
-              #fff8fa;
+              var(--bg-primary);
   background-size: 200% 200%;
   animation: softDrift 16s ease infinite alternate;
 }
@@ -245,7 +245,7 @@ a:hover {
 .input-field {
   width: 100%;
   padding: 0.8rem 1.2rem;
-  background-color: rgba(255, 255, 255, 0.9);
+  background-color: var(--bg-secondary);
   border: 2px solid rgba(255, 141, 161, 0.15);
   border-radius: 16px;
   color: var(--text-primary);
@@ -259,7 +259,7 @@ a:hover {
 .input-field:focus {
   border-color: var(--accent-primary);
   box-shadow: 0 0 0 4px rgba(255, 141, 161, 0.18);
-  background-color: #ffffff;
+  background-color: var(--bg-secondary);
   transform: translateY(-1px);
 }
 
@@ -284,7 +284,7 @@ input[type="number"] {
   display: inline-flex;
   align-items: center;
   width: 100%;
-  background-color: rgba(255, 255, 255, 0.9);
+  background-color: var(--bg-secondary);
   border: 2px solid rgba(255, 141, 161, 0.15);
   border-radius: 16px;
   overflow: hidden;
@@ -294,7 +294,7 @@ input[type="number"] {
 .number-stepper:focus-within {
   border-color: var(--accent-primary);
   box-shadow: 0 0 0 4px rgba(255, 141, 161, 0.18);
-  background-color: #ffffff;
+  background-color: var(--bg-secondary);
 }
 
 .number-stepper-btn {
@@ -397,7 +397,7 @@ input[type="number"] {
   padding: 0.85rem;
   border: 2px solid var(--accent-light);
   border-radius: 20px;
-  background: #fff;
+  background: var(--bg-secondary);
   box-shadow: 0 16px 36px rgba(74, 62, 75, 0.14);
 }
 
@@ -1293,7 +1293,7 @@ table tr:last-child td:last-child {
   padding: 0.7rem 1rem;
   border: 2px solid rgba(255, 141, 161, 0.18);
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.95);
+  background: var(--bg-secondary);
   color: var(--text-primary);
   font: inherit;
   font-size: 1.05rem;
@@ -2392,14 +2392,17 @@ table tr:last-child td:last-child {
 }
 
 .confirm-modal-panel {
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 250, 251, 0.96);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   border: 1px solid var(--glass-border);
   border-radius: 24px;
-  padding: 2.5rem 2.5rem 2rem;
+  padding: clamp(1rem, 5vw, 2.25rem);
   max-width: 420px;
   width: 90vw;
+  max-height: 90dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   box-shadow:
     0 24px 80px rgba(255, 141, 161, 0.12),
     0 8px 32px rgba(74, 62, 75, 0.08),
@@ -2897,13 +2900,6 @@ table tr:last-child td:last-child {
 .utility-tabs {
   margin-top: 0.9rem;
   align-self: flex-start;
-}
-
-.modal-backdrop > .confirm-modal-backdrop .confirm-modal-panel {
-  max-height: 90dvh;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-  padding: clamp(1rem, 5vw, 2rem);
 }
 
 .schedule-main .utility-card-info > .flex {

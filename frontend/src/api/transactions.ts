@@ -112,6 +112,7 @@ export const transactionsApi = {
             frequency: RecurrenceFrequency;
             interval: number;
             end_date?: string | null;
+            remind_days?: number | null;
         },
     ): Promise<RecurringRule> => {
         const { data } = await apiClient.post(`/transactions/${transactionId}/convert-to-recurring`, payload);

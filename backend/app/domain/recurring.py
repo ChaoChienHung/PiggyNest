@@ -276,6 +276,53 @@ def run_now(db: Session, rule: RecurringRule, today: Optional[str] = None) -> No
         _post_run(db, rule, today, amounts)
 
 
+def remind_upcoming(db: Session, user_id: int, today: Optional[str] = None) -> None:
+    """Notify the owner once of each active schedule whose next run is within its `remind_days`."""
+    day = parse_iso_date(today) if today else date.today()
+    rules = (
+        db.query(RecurringRule)
+        .filter(
+            RecurringRule.user_id == user_id,
+            RecurringRule.status == "active",
+            RecurringRule.remind_days.isnot(None),
+            RecurringRule.next_run_date > day.isoformat(),
+        )
+        .all()
+    )
+    for rule in rules:
+        run_date = rule.next_run_date
+        if (parse_iso_date(run_date) - day).days > rule.remind_days or not rule.is_covered:
+            continue
+        # Claimed in one statement, so two requests at once cannot both announce the run.
+        claimed = (
+            db.query(RecurringRule)
+            .filter(RecurringRule.id == rule.id, RecurringRule.reminded_run_date.is_distinct_from(run_date))
+            .update({RecurringRule.reminded_run_date: run_date}, synchronize_session=False)
+        )
+        if not claimed:
+            continue
+        lines = "\n".join(
+            f"{account.piggy_bank.name}: {from_minor_units(amount_minor):+.2f} {rule.currency}{_percent_note(rule)}"
+            for account, amount_minor in zip(rule.accounts, estimated_amounts(db, rule))
+        )
+        if rule.flexible_date:
+            outcome = "It will wait in Pending from that day until you enter its real date."
+        elif rule_requires_confirmation(rule):
+            outcome = "It will wait in Pending for you to confirm."
+        else:
+            outcome = "It will be added to the ledger by itself."
+        label = rule.description or rule.category or rule.type.title()
+        create_notification(
+            db,
+            user_id=user_id,
+            kind="recurring_reminder",
+            title=f"Coming up: {label}"[:200],
+            body=f"Next run: {run_date}\n{lines}\n\n{outcome}",
+            event_key=f"recurring_reminder:{rule.id}:{run_date}",
+        )
+    db.commit()
+
+
 def process_due_recurring_rules(
     db: Session,
     user_id: int,

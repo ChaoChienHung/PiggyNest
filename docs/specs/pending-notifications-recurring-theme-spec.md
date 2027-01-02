@@ -90,6 +90,11 @@ All schedule dates are stored as ISO `YYYY-MM-DD` strings rather than UTC timest
 - **`flexible_date`:** the real date varies, so no day is picked: each run is staged on the first day of its period (the 1st, Monday, or 1 January; `period_start`), and `0015` moved existing schedules there. A schedule switched to this while still due in the current period is staged at once. The pending item's `expected_date` stays empty, the API exposes the run's `recurring_scheduled_date` so the Ledger Queue shows "Dec 2026 run · date undecided", and the confirm form starts with an empty date so the real charge date must be entered; the posted transaction carries that date. Implies `requires_confirmation`.
 - An entry added together with a new schedule is still posted as that period's run (`initial_transaction_id`), except across currencies, where nothing is posted until confirmed. Both flags default to false, so existing rules keep posting automatically.
 
+### Reminders (`0019_recurring_reminders`)
+- `recurring_rules.remind_days` (1–30, null by default) is how many days before a run to notify the owner in the app; nothing is sent to a phone or by email. **Remind me** sets it in the add forms and the schedule editor, and `PUT` with null turns it off.
+- `GET /api/v1/notifications` adds due reminders (`remind_upcoming`) before listing, so they appear whenever the bell refreshes. Only active, fully covered schedules with a later next run count. The amount shown is today's estimate.
+- Each run is announced once: `reminded_run_date` remembers it, so clearing the notification does not bring it back. Moving the next run to another date allows a new reminder.
+
 ### Attaching Reviewed History to a New Schedule
 `backend/attach_recurring_history.py` (logic in `backend/app/domain/recurring_history.py`, tested in `backend/tests/test_recurring_history.py`) turns owner-reviewed past transactions into a new schedule's history: it creates the rule (its `start_date` fixes the anchor day; `next_run_date` is the first future run; `--status stopped` archives an ended schedule) and gives each listed transaction `recurring_rule_id` plus a `RecurringExecution` on its own date. Amounts are never changed. It refuses another user's entries, PiggyBank transfers, entries already in a schedule, entries on or after `next_run_date`, and two entries on one date. Options `--currency`, `--requires-confirmation`, and `--flexible-date` set the new rule's flags. `--balance-percent` replaces `--amount`, and `--interval` repeats every N periods. Dry run by default; `--apply` commits. It runs migrations first, so point it only at a database you mean to upgrade.
 
@@ -108,7 +113,8 @@ A schedule can be charged in a currency other than its PiggyBank's (e.g. an NTD 
 
 ### Token Architecture
 PiggyNest uses semantic CSS custom properties in `frontend/src/index.css`:
-- `:root` defines the default Light (Soft Pastel) palette.
+- `:root` defines the default Light (Soft Pastel) palette: a soft pink page with off-white panels rather than pure white, which was too bright. The page color is repeated in `index.html`, `ThemeContext.tsx`, and `manifest.webmanifest`; change them together.
+- Confirmation windows (`ConfirmModal.tsx`) render on `document.body`, because a panel's blur or a page's entry animation would otherwise center them on that element instead of the screen.
 - `[data-theme="dark"]` overrides the same variables with a **Soft Dark-Plum** palette (`#1a131d` / `#251b2a` / `#312437` backgrounds, `#f5edf7` / `#cbb8d0` text, `#ff8da1` coral-pink accent, `#ffd166` gold coin) derived directly from the dark-plum favicon (`frontend/public/piggynest.svg`).
 - Chart tokens (`--chart-tooltip-bg`, `--chart-grid`, `--chart-axis`, `--chart-area-fill`) ensure Recharts tooltips and grids adapt automatically without hardcoded white backgrounds.
 

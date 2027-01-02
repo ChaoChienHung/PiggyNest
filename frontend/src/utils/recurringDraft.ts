@@ -15,10 +15,12 @@ export interface RecurringDraft {
     whenDue: WhenDue;
     /** End date as typed, in the user's date format. */
     end: string;
+    /** Days ahead to be notified; null for no reminder. */
+    remindDays: number | null;
 }
 
 export const newRecurringDraft = (): RecurringDraft =>
-    ({ frequency: 'monthly', interval: '1', day: null, whenDue: 'post', end: '' });
+    ({ frequency: 'monthly', interval: '1', day: null, whenDue: 'post', end: '', remindDays: null });
 
 export const draftInterval = (draft: RecurringDraft) =>
     Math.min(365, Math.max(1, Math.trunc(Number(draft.interval)) || 1));
@@ -45,6 +47,7 @@ export const addRecurringEntry = async ({ bankId, size, currency, type, category
         start_date: firstRunOf(draft, date), end_date: end,
         requires_confirmation: !!currency || draft.whenDue !== 'post',
         flexible_date: draft.whenDue === 'varies',
+        remind_days: draft.remindDays,
     };
     if (currency) return recurringApi.create({ ...schedule, currency });
     const entry = await transactionsApi.create(bankId, size, type, description, category, `${date}T00:00:00`);

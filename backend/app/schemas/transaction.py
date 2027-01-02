@@ -162,6 +162,7 @@ class TransactionConvertToRecurring(BaseModel):
     frequency: Literal["daily", "weekly", "monthly", "yearly"] = "monthly"
     interval: int = Field(default=1, ge=1, le=365)
     end_date: Optional[str] = None
+    remind_days: Optional[int] = Field(default=None, ge=1, le=30)
 
     @field_validator("amount")
     @classmethod

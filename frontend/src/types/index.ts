@@ -109,6 +109,8 @@ export interface RecurringRule {
   requires_confirmation?: boolean;
   /** The real date varies: runs are staged on the first day of each period with the date left open. */
   flexible_date?: boolean;
+  /** Days ahead to notify the owner of each run; null for no reminder. */
+  remind_days?: number | null;
   type: string;
   category?: string | null;
   description?: string | null;

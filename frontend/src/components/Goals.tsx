@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Pencil, Plus } from 'lucide-react';
 import { getApiError } from '../api/client';
 import { goalsApi } from '../api/goals';
@@ -239,19 +238,15 @@ export const Goals = ({ goals, pool, displayCurrency, heldCurrencies, hidden, on
                 </PlanEditorDialog>
             )}
 
-            {/* Outside the panel, whose blur would trap a fixed overlay inside it. */}
-            {createPortal(
-                <ConfirmModal
-                    isOpen={deleteTarget !== null}
-                    title="Delete Goal"
-                    message={deleteTarget ? `Delete "${deleteTarget.name}"? Its money stays in your PiggyBanks as unassigned.` : ''}
-                    variant="danger"
-                    confirmText="Delete"
-                    onConfirm={() => void remove()}
-                    onCancel={() => setDeleteTarget(null)}
-                />,
-                document.body,
-            )}
+            <ConfirmModal
+                isOpen={deleteTarget !== null}
+                title="Delete Goal"
+                message={deleteTarget ? `Delete "${deleteTarget.name}"? Its money stays in your PiggyBanks as unassigned.` : ''}
+                variant="danger"
+                confirmText="Delete"
+                onConfirm={() => void remove()}
+                onCancel={() => setDeleteTarget(null)}
+            />
         </section>
     );
 };
